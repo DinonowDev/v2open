@@ -3134,6 +3134,11 @@ impl Core {
             return 0;
         }
         let port = if port == 0 { 443 } else { port };
+        if data["protocol"].as_str() == Some("openvpn") && data["network"].as_str() != Some("tcp") {
+            // OpenVPN over UDP has no TCP port to connect to; ICMP is the only probe that needs no key material.
+            let ms = icmp_ping_ms(host);
+            return if ms > 0 { ms } else { 0 };
+        }
         let timeout = Duration::from_secs(3);
         let prefer_ipv6 = self.settings["prefer_ipv6"].as_bool().unwrap_or(false);
         if let Some(ms) = tcp_connect_ms(host, port, timeout, prefer_ipv6) {

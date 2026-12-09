@@ -270,9 +270,36 @@ pub fn openvpn_dial(profile: &mut Value) -> Vec<String> {
     ips
 }
 
-fn openvpn(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running), String> {
+/// Stop earlier OpenVPN runs under `base` and remove their folders.
+/// A previous run's root script cleans up its own files when it exits; giving each run
+/// its own folder keeps that cleanup from deleting the files of the run starting now.
+fn reap_openvpn_runs(base: &Path) {
+    let Ok(entries) = fs::read_dir(base) else { return };
+    let runs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with("run-")).unwrap_or(false)).collect();
+    for run in &runs {
+        let _ = fs::remove_file(run.join("openvpn.hold"));
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    for run in &runs {
+        loop {
+            let pid: u32 = fs::read_to_string(run.join("openvpn.pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            if pid == 0 || !crate::platform::alive(pid) || std::time::Instant::now() > deadline {
+                break;
+            }
+            thread::sleep(Duration::from_millis(150));
+        }
+        let _ = fs::remove_dir_all(run);
+    }
+}
+
+fn openvpn(profile: &Value, singbox: &Path, base: &Path) -> Result<(Value, Running), String> {
     let bin = tool(singbox, "openvpn")?;
-    let _ = fs::create_dir_all(work);
+    let _ = fs::create_dir_all(base);
+    reap_openvpn_runs(base);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let work_dir = base.join(format!("run-{stamp}"));
+    let work = work_dir.as_path();
+    fs::create_dir_all(work).map_err(|e| e.to_string())?;
     let mut owned = profile.clone();
     if owned.get("_ovpn_dialed").and_then(|v| v.as_array()).map(|a| a.is_empty()).unwrap_or(true) {
         openvpn_dial(&mut owned);
@@ -737,14 +764,30 @@ mod tests {
         let probe = std::env::var("V2OPEN_OVPN_PROBE").unwrap_or_else(|_| "http://10.8.0.1:8080/".into());
         let out = Command::new("curl").args(["-s", "--max-time", "10", "--socks5-hostname", &format!("127.0.0.1:{port}"), &probe]).output().unwrap();
         let body = String::from_utf8_lossy(&out.stdout).to_string();
-        let dev = fs::read_to_string(work.join("b0/openvpn.ready")).unwrap_or_default();
+        let run = fs::read_dir(work.join("b0")).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("run-")).unwrap();
+        let dev = fs::read_to_string(run.join("openvpn.ready")).unwrap_or_default();
         stop(&mut running);
         thread::sleep(Duration::from_secs(4));
-        let pid: u32 = fs::read_to_string(work.join("b0/openvpn.pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        let pid: u32 = fs::read_to_string(run.join("openvpn.pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
         println!("device={} body={body:?} pid_after_stop={pid}", dev.trim());
         assert!(body.contains(std::env::var("V2OPEN_OVPN_EXPECT").as_deref().unwrap_or("vpn-ok")), "probe failed: {body:?} {}", String::from_utf8_lossy(&out.stderr));
-        assert!(!work.join("b0/openvpn.hold").exists());
+        assert!(!run.join("openvpn.hold").exists());
         assert!(pid == 0 || !crate::platform::alive(pid), "openvpn still running");
+    }
+
+    #[test]
+    fn reap_openvpn_runs_clears_old_runs_only() {
+        let base = std::env::temp_dir().join(format!("v2open-reap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let old = base.join("run-1");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("openvpn.hold"), "1").unwrap();
+        fs::write(old.join("openvpn.pid"), "999999").unwrap();
+        fs::write(base.join("keep.txt"), "x").unwrap();
+        reap_openvpn_runs(&base);
+        assert!(!old.exists());
+        assert!(base.join("keep.txt").exists());
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

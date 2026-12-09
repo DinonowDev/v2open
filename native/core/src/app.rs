@@ -541,7 +541,7 @@ impl Core {
             runtime: Runtime::default(),
             child: None,
             stop_traffic: Arc::new(Mutex::new(false)),
-            bridges: crate::sidecar::Running { children: Vec::new(), stops: Vec::new(), elevated: Vec::new() },
+            bridges: crate::sidecar::Running { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() },
             unlocked: HashSet::new(),
             hold_routes: false,
             direct_bridge: 0,
@@ -2728,6 +2728,14 @@ impl Core {
         if smart {
             self.race_profiles(&mut profiles);
         }
+        if profiles.len() > 1 {
+            // Each OpenVPN profile is its own root client; Smart keeps at most one, and only when nothing else is left.
+            if profiles.iter().any(|p| p["protocol"].as_str() != Some("openvpn")) {
+                profiles.retain(|p| p["protocol"].as_str() != Some("openvpn"));
+            } else {
+                profiles.truncate(1);
+            }
+        }
         if !group_id.is_empty() {
             self.settings["smart_group_id"] = json!(group_id);
         }
@@ -2737,6 +2745,10 @@ impl Core {
         let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let _ = fs::create_dir_all(&dir);
         let (extras, routed, stops) = self.front_xray(&mut profiles, &dir)?;
+        for profile in profiles.iter_mut().filter(|p| p["protocol"].as_str() == Some("openvpn")) {
+            let ips = crate::sidecar::openvpn_dial(profile);
+            self.bypass.extend(ips);
+        }
         for profile in profiles.iter().filter(|p| p["protocol"].as_str() == Some("naive")) {
             let host = profile["address"].as_str().unwrap_or("").to_string();
             let port = profile["port"].as_u64().unwrap_or(443).min(65535) as u16;
@@ -3172,7 +3184,8 @@ impl Core {
     }
 
     fn measure_profile(&mut self, id: &str, bench: bool) -> Result<(), String> {
-        if bench {
+        let openvpn = self.find_profile(id).map(|p| p["protocol"].as_str() == Some("openvpn")).unwrap_or(false);
+        if bench && !openvpn {
             match self.benchmark_profile(id) {
                 Ok((ms, down, up)) => self.set_metrics(id, ms, Some(down as i64), Some(up as i64)),
                 Err(_) => {

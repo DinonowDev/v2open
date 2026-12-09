@@ -64,7 +64,7 @@ Persian overview: [README.fa.md](README.fa.md)
 
 ## What it does
 
-- Import share links (`vless`, `vmess`, `trojan`, `ss`, `ssr`, `hy2`, `hysteria`, `tuic`, `anytls`, `naive`, `wireguard`, `warp`, `vpn`, `ssh`, `socks`, `dnstt`, `masterdns`, `ping`, `chain`, …) from clipboard, QR, file, or URL scheme.
+- Import share links (`vless`, `vmess`, `trojan`, `ss`, `ssr`, `hy2`, `hysteria`, `tuic`, `anytls`, `naive`, `wireguard`, `warp`, `vpn`, `ssh`, `socks`, `dnstt`, `masterdns`, `ping`, `chain`, …) from clipboard, QR, file, or URL scheme, plus OpenVPN `.ovpn` files.
 - Pull subscription groups and refresh them on a schedule.
 - Connect as a **system VPN tunnel** (Network Extension) or as **local SOCKS/HTTP proxy**.
 - Route traffic with presets (global, Iran, Russia, China white/black) or a custom rule editor.

@@ -75,11 +75,35 @@ enum SwiftTests {
         ])
         failed += check("matcher flatten geosite", flat.domains.contains("geosite:google"))
         failed += check("matcher flatten geoip", flat.ips.contains("geoip:ir"))
+        failed += ovpnChecks()
         if failed > 0 {
             fputs("swift-tests: \(failed) failed\n", stderr)
             exit(1)
         }
         print("swift-tests: ok")
+    }
+
+    static func ovpnChecks() -> Int {
+        var failed = 0
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("v2open-ovpn-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? "CA-PEM\n".write(to: dir.appendingPathComponent("ca.crt"), atomically: true, encoding: .utf8)
+        try? "TA-KEY\n".write(to: dir.appendingPathComponent("ta key.key"), atomically: true, encoding: .utf8)
+        try? "alice\npw\n".write(to: dir.appendingPathComponent("login.txt"), atomically: true, encoding: .utf8)
+        let conf = "client\nremote vpn.example.com 1194\nca ca.crt\ntls-auth \"ta key.key\" 1\nauth-user-pass login.txt\ncert missing.crt\n<key>\nca inside-block\n</key>\n"
+        let url = dir.appendingPathComponent("Office.ovpn")
+        let out = OvpnFile.inlined(conf, url: url)
+        failed += check("ovpn detect by extension", OvpnFile.isOvpn("x", pathExtension: "ovpn"))
+        failed += check("ovpn detect conf text", OvpnFile.isOvpn(conf, pathExtension: "conf"))
+        failed += check("ovpn wireguard is not ovpn", !OvpnFile.isOvpn("[Interface]\nremote x\nclient", pathExtension: "conf"))
+        failed += check("ovpn name hint", out.hasPrefix("# V2Open-Name: Office\n"))
+        failed += check("ovpn inline ca", out.contains("<ca>\nCA-PEM\n</ca>"))
+        failed += check("ovpn inline tls-auth", out.contains("<tls-auth>\nTA-KEY\n</tls-auth>\nkey-direction 1"))
+        failed += check("ovpn inline credentials", out.contains("<auth-user-pass>\nalice\npw\n</auth-user-pass>"))
+        failed += check("ovpn keeps missing file", out.contains("cert missing.crt"))
+        failed += check("ovpn block body untouched", out.contains("<key>\nca inside-block\n</key>"))
+        return failed
     }
 
     static func check(_ name: String, _ ok: Bool) -> Int {

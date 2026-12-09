@@ -333,6 +333,8 @@
   "clashConnections": "اتصال‌ها",
   "clashYaml": "فایل YAML کلش",
   "clashYamlHint": "لیست پروکسی Clash را وارد کن",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "فایل‌های ‎.ovpn را وارد کن؛ برای اتصال رمز مک را می‌پرسد",
   "hop": "هاپ",
   "addHop": "افزودن هاپ",
   "enabledDnsServer": "DNS فعال",

@@ -136,6 +136,11 @@ if need "$DEST/masterdns"; then
   fi
 fi
 
+if need "$DEST/openvpn"; then
+  echo "fetch-macos-engines: openvpn (built from source, $ARCH)"
+  "$ROOT/scripts/build-openvpn.sh" "$ARCH" "$DEST" || echo "fetch-macos-engines: openvpn build failed; OpenVPN profiles will not connect" >&2
+fi
+
 for tool in sing-box xray; do
   info="$(file "$DEST/$tool")"
   echo "fetch-macos-engines: $tool $info"

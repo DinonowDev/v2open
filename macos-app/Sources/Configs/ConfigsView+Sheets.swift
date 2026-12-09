@@ -15,6 +15,8 @@ extension ConfigsView {
                 VStack(spacing: 0) {
                     AddActionRow(icon: "doc.text", title: model.t("clashYaml"), hint: model.t("clashYamlHint"), tint: C.ping, action: importClashFile)
                     Rectangle().fill(C.line).frame(height: 1).padding(.leading, 64)
+                    AddActionRow(icon: "lock.shield", title: model.t("ovpnFile"), hint: model.t("ovpnFileHint"), tint: Color(red: 0.95, green: 0.45, blue: 0.2), action: importOvpnFile)
+                    Rectangle().fill(C.line).frame(height: 1).padding(.leading, 64)
                     AddActionRow(icon: "slider.horizontal.3", title: model.t("manual"), hint: model.t("manualHint"), tint: C.cyan, action: openManualEditor)
                     Rectangle().fill(C.line).frame(height: 1).padding(.leading, 64)
                     AddActionRow(icon: "cloud.fill", title: model.t("warpTitle"), hint: model.t("warpHint"), tint: Color(red: 0.96, green: 0.55, blue: 0.2), action: { addStep = .none; model.push("warp") })

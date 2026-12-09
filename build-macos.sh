@@ -58,7 +58,7 @@ for tool in sing-box xray; do
     exit 1
   fi
 done
-for tool in sing-box masterdns dnstt-client pingtunnel xray; do
+for tool in sing-box masterdns dnstt-client pingtunnel openvpn xray; do
   src="$V2OPEN_BINARIES_DIR/$tool"
   if [[ ! -f "$src" ]]; then
     echo "build-macos: optional engine not bundled: $tool" >&2

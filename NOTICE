@@ -38,6 +38,15 @@ dnstt-client
   License:  CC0 1.0
   Text:     binaries/dnstt-COPYING
 
+OpenVPN
+  Upstream: https://github.com/OpenVPN/openvpn (2.7.10, built by scripts/build-openvpn.sh)
+  License:  GPL-2.0 with the OpenSSL linking exception
+  Text:     binaries/openvpn-COPYING
+  Source:   https://github.com/OpenVPN/openvpn/releases/tag/v2.7.10
+  Bundled as a separate executable (Contents/MacOS/openvpn). Statically links
+  OpenSSL 3.5.10 (Apache-2.0), LZO 2.10 (GPL-2.0) and LZ4 1.10.0 (BSD-2-Clause);
+  exact source URLs and checksums are in scripts/build-openvpn.sh.
+
 pingtunnel
   Upstream: https://github.com/esrrhs/pingtunnel
   License:  MIT

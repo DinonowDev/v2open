@@ -128,7 +128,7 @@ sync_speedometer() {
 
 sync_cores() {
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/.dev-core-stamps"
-  for tool in sing-box masterdns dnstt-client pingtunnel xray sing-box-naive; do
+  for tool in sing-box masterdns dnstt-client pingtunnel openvpn xray sing-box-naive; do
     local src="$ROOT/binaries/macos/$tool"
     [[ "$tool" == "sing-box-naive" ]] && src="$ROOT/binaries/macos/sing-box.official"
     local dst="$APP/Contents/MacOS/$tool"

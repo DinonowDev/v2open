@@ -231,10 +231,38 @@ extension ConfigsView {
             return
         }
         if let text = String(data: data, encoding: .utf8) {
-            finishImport(text: text)
+            finishImport(text: OvpnFile.isOvpn(text, pathExtension: url.pathExtension) ? OvpnFile.inlined(text, url: url) : text)
             return
         }
         model.showToast(model.t("wrong"), tone: .warning)
+    }
+
+    func importOvpnFile() {
+        addStep = .none
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "ovpn") ?? .plainText, UTType(filenameExtension: "conf") ?? .plainText, .plainText]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        let texts = panel.urls.compactMap { url -> String? in
+            guard let text = try? String(contentsOf: url, encoding: .utf8), OvpnFile.isOvpn(text, pathExtension: url.pathExtension) else { return nil }
+            return OvpnFile.inlined(text, url: url)
+        }
+        guard !texts.isEmpty else {
+            model.showToast(model.t("wrong"), tone: .warning)
+            return
+        }
+        for (index, text) in texts.enumerated() {
+            if index == texts.count - 1 {
+                finishImport(text: text)
+            } else {
+                let response = model.call("import", ["text": text])
+                if response["ok"] as? Bool == false {
+                    model.showToast(model.importFailure(response["error"] as? String ?? ""), tone: .error)
+                    return
+                }
+            }
+        }
     }
 
     func confirmLockedImport() {

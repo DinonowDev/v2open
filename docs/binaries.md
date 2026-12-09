@@ -16,9 +16,11 @@ Licenses and upstream URLs: [NOTICE](../NOTICE). Process for replacing them is t
 | `binaries/macos/dnstt-client` | DNSTT sidecar | Yes |
 | `binaries/macos/masterdns` | MasterDNS sidecar | Yes |
 | `binaries/macos/pingtunnel` | ICMP sidecar | Yes |
+| `binaries/macos/openvpn` | OpenVPN 2.7 client (static OpenSSL / LZO / LZ4), from `scripts/build-openvpn.sh` | Yes |
 | `binaries/macos/geoip.dat` | GeoIP database | Yes → `Contents/Resources/` |
 | `binaries/macos/geosite.dat` | Geosite database | Yes → `Contents/Resources/` |
 | `binaries/dnstt-COPYING` | CC0 text for dnstt | No |
+| `binaries/openvpn-COPYING` | OpenVPN license text | No |
 | `binaries/macos/VERSIONS` | Recorded version strings | No |
 
 `dev-macos.sh` / `build-macos.sh` ad-hoc codesign each executable after copy.
@@ -34,6 +36,7 @@ There is no committed Intel tree. `V2OPEN_ARCH=x86_64 ./build-macos.sh` runs [sc
 | `sing-box` | Stock SagerNet `1.14.4` darwin/amd64 (not the extended arm64 build). Also copied to `sing-box.official` for the naive sidecar. |
 | `xray` | `26.10.21` `Xray-macos-64.zip` |
 | `pingtunnel` | `esrrhs/pingtunnel` `3.1` `darwin_amd64` |
+| `openvpn` | Built from source by `scripts/build-openvpn.sh x86_64` (OpenVPN 2.7.10, OpenSSL 3.5.10, LZO 2.10, LZ4 1.10.0; pinned SHA-256). Needs only Xcode command line tools. |
 | `dnstt-client` | `go install` of `www.bamsoftware.com/git/dnstt.git/dnstt-client@latest` when Go is on `PATH` |
 | `masterdns` | Not downloaded. Built from [MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN) tag `v2026.10.26.100415-5f83ee9` when Go is on `PATH`. Override with `MASTERDNS_REF` / `MASTERDNS_VERSION`. |
 

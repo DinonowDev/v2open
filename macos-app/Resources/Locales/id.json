@@ -332,6 +332,8 @@
   "clashConnections": "Koneksi",
   "clashYaml": "YAML Clash",
   "clashYamlHint": "Impor daftar proksi Clash",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "Impor file .ovpn; meminta kata sandi Mac saat menyambung",
   "hop": "Lompatan",
   "addHop": "Tambah hop",
   "enabledDnsServer": "Server DNS aktif",

@@ -333,6 +333,8 @@
   "clashConnections": "Connections",
   "clashYaml": "Clash YAML",
   "clashYamlHint": "Import a Clash proxies list",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "Import .ovpn files; asks for your Mac password to connect",
   "hop": "Hop",
   "addHop": "Add hop",
   "enabledDnsServer": "Enabled DNS server",

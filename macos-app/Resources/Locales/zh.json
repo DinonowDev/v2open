@@ -332,6 +332,8 @@
   "clashConnections": "连接",
   "clashYaml": "文档 Clash YAML",
   "clashYamlHint": "导入 Clash 代理列表",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "导入 .ovpn 文件；连接时需要输入 Mac 密码",
   "hop": "跳",
   "addHop": "添加跳",
   "enabledDnsServer": "已启用的 DNS 服务器",

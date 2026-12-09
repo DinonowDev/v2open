@@ -60,7 +60,7 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 ## قابلیت‌ها
 
-- ورود لینک اشتراک (`vless`، `vmess`، `trojan`، `ss`، `ssr`، `hy2`، `hysteria`، `tuic`، `anytls`، `naive`، `wireguard`، `warp`، `vpn`، `ssh`، `socks`، `dnstt`، `masterdns`، `ping`، `chain` و …) از کلیپ‌بورد، QR، فایل یا URL scheme
+- ورود لینک اشتراک (`vless`، `vmess`، `trojan`، `ss`، `ssr`، `hy2`، `hysteria`، `tuic`، `anytls`، `naive`، `wireguard`، `warp`، `vpn`، `ssh`، `socks`، `dnstt`، `masterdns`، `ping`، `chain` و …) از کلیپ‌بورد، QR، فایل یا URL scheme، و همچنین فایل‌های OpenVPN (`.ovpn`)
 - گروه اشتراک و به‌روزرسانی زمان‌بندی‌شده
 - اتصال به‌صورت تونل VPN سیستمی یا پروکسی SOCKS/HTTP محلی
 - روتینگ با پیش‌تنظیم (جهانی، ایران، روسیه، چین) یا ویرایشگر قانون

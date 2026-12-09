@@ -275,7 +275,7 @@ fn materialize(profile: &Value, prefix: &str, settings: &Value) -> Result<Vec<(S
 
 fn node(profile: &Value, tag: &str, settings: &Value) -> Result<(String, Value), String> {
     let protocol = s(profile, "protocol");
-    if matches!(protocol.as_str(), "dnstt" | "masterdns" | "ping" | "shadowsocksr" | "subscription") {
+    if matches!(protocol.as_str(), "dnstt" | "masterdns" | "ping" | "openvpn" | "shadowsocksr" | "subscription") {
         return Err(format!("{protocol} is saved, and this core does not run it"));
     }
     if protocol == "wireguard" {

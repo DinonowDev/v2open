@@ -332,6 +332,8 @@
   "clashConnections": "الاتصالات",
   "clashYaml": "YAML لـ Clash",
   "clashYamlHint": "استيراد قائمة وكلاء Clash",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "استورد ملفات ‎.ovpn؛ يطلب كلمة مرور الماك عند الاتصال",
   "hop": "قفزة",
   "addHop": "إضافة قفزة",
   "enabledDnsServer": "خادم DNS مفعّل",

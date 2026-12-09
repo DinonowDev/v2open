@@ -332,6 +332,8 @@
   "clashConnections": "Соединения",
   "clashYaml": "YAML Clash",
   "clashYamlHint": "Импорт списка прокси Clash",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "Импорт файлов .ovpn; при подключении запросит пароль Mac",
   "hop": "Хоп",
   "addHop": "Добавить хоп",
   "enabledDnsServer": "Включённый DNS-сервер",

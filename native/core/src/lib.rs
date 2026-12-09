@@ -10,6 +10,7 @@ mod diagnostics;
 mod dns_items;
 mod migrate;
 mod npv;
+mod openvpn;
 mod parser;
 mod platform;
 mod routing;

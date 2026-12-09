@@ -388,7 +388,10 @@ final class Model: ObservableObject {
                 importNpv(data, password: "")
                 return
             }
-            if let text = String(data: data, encoding: .utf8) {
+            if var text = String(data: data, encoding: .utf8) {
+                if OvpnFile.isOvpn(text, pathExtension: url.pathExtension) {
+                    text = OvpnFile.inlined(text, url: url)
+                }
                 let response = call("import", ["text": text])
                 if response["ok"] as? Bool == false {
                     showToast(importFailure(response["error"] as? String ?? t("failed")), tone: .error)

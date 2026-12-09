@@ -14,11 +14,13 @@ pub struct Running {
     pub children: Vec<std::process::Child>,
     pub stops: Vec<Arc<AtomicBool>>,
     pub elevated: Vec<u32>,
+    /// Files whose removal stops a supervised root helper (no second password prompt).
+    pub holds: Vec<PathBuf>,
 }
 
 impl Running {
     fn new() -> Self {
-        Self { children: Vec::new(), stops: Vec::new(), elevated: Vec::new() }
+        Self { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() }
     }
 }
 
@@ -33,6 +35,7 @@ pub fn adapt_all(profiles: &[Value], singbox: &Path, work: &Path, settings: &Val
                 running.children.extend(part.children);
                 running.stops.extend(part.stops);
                 running.elevated.extend(part.elevated);
+                running.holds.extend(part.holds);
             }
             Err(err) => {
                 stop(&mut running);
@@ -44,6 +47,9 @@ pub fn adapt_all(profiles: &[Value], singbox: &Path, work: &Path, settings: &Val
 }
 
 pub fn stop(running: &mut Running) {
+    for hold in running.holds.drain(..) {
+        let _ = fs::remove_file(hold);
+    }
     for flag in &running.stops {
         flag.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -71,6 +77,7 @@ fn adapt_one(profile: &Value, singbox: &Path, work: &Path, settings: &Value) -> 
         "dnstt" => dnstt(profile, singbox, work),
         "ping" => ping(profile, singbox, work),
         "naive" => naive(profile, singbox, work),
+        "openvpn" => openvpn(profile, singbox, work),
         _ => Ok((profile.clone(), Running::new())),
     }
 }
@@ -241,6 +248,247 @@ fn ping(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running)
     let mut running = Running::new();
     running.elevated.push(pid);
     Ok((socks(profile, port), running))
+}
+
+/// Remotes with their hosts resolved now, before any tunnel is up.
+/// Stored on the profile as `_ovpn_dialed` so the caller can exclude the same addresses.
+pub fn openvpn_dial(profile: &mut Value) -> Vec<String> {
+    let mut dialed = Vec::new();
+    let mut ips = Vec::new();
+    for remote in crate::openvpn::remotes(profile) {
+        for ip in crate::xray::dial_addresses(&remote.host, remote.port) {
+            if ip.parse::<std::net::IpAddr>().is_err() {
+                continue;
+            }
+            dialed.push(json!({"host": ip, "port": remote.port, "proto": remote.proto}));
+            if !ips.contains(&ip) {
+                ips.push(ip);
+            }
+        }
+    }
+    profile["_ovpn_dialed"] = Value::Array(dialed);
+    ips
+}
+
+fn openvpn(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running), String> {
+    let bin = tool(singbox, "openvpn")?;
+    let _ = fs::create_dir_all(work);
+    let mut owned = profile.clone();
+    if owned.get("_ovpn_dialed").and_then(|v| v.as_array()).map(|a| a.is_empty()).unwrap_or(true) {
+        openvpn_dial(&mut owned);
+    }
+    let dialed: Vec<crate::openvpn::Remote> = owned["_ovpn_dialed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(crate::openvpn::Remote {
+                host: r["host"].as_str()?.to_string(),
+                port: r["port"].as_u64().unwrap_or(1194).min(65535) as u16,
+                proto: r["proto"].as_str().unwrap_or("udp").to_string(),
+            })
+        })
+        .collect();
+    let auth = work.join("auth.txt");
+    let _ = fs::remove_file(&auth);
+    let user = text(profile, "username");
+    let auth_arg = if user.is_empty() {
+        None
+    } else {
+        write_private(&auth, &format!("{user}\n{}\n", text(profile, "password")))?;
+        Some(auth.display().to_string())
+    };
+    let runtime = crate::openvpn::runtime_config(profile, &dialed, auth_arg.as_deref())?;
+    let conf = work.join("client.ovpn");
+    write_private(&conf, &runtime.config)?;
+    let log = work.join("openvpn.log");
+    let pidfile = work.join("openvpn.pid");
+    let ready = work.join("openvpn.ready");
+    let hold = work.join("openvpn.hold");
+    let script = work.join("openvpn.sh");
+    for path in [&log, &ready] {
+        let _ = fs::remove_file(path);
+    }
+    fs::write(&hold, b"1").map_err(|e| e.to_string())?;
+    let mut hosts: Vec<String> = Vec::new();
+    for remote in &dialed {
+        if !hosts.contains(&remote.host) {
+            hosts.push(remote.host.clone());
+        }
+    }
+    let body = openvpn_script(&bin, &conf, &log, &pidfile, &ready, &hold, &auth, &hosts, std::process::id());
+    fs::write(&script, body).map_err(|e| e.to_string())?;
+    let _ = Command::new("chmod").arg("+x").arg(&script).status();
+    let osa = crate::platform::osa_run_bash_script(&script, "V2Open needs permission to start OpenVPN.");
+    let result = Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+    let fail = |msg: String| {
+        let _ = fs::remove_file(&hold);
+        Err(msg)
+    };
+    if !result.status.success() {
+        let err = String::from_utf8_lossy(&result.stderr);
+        return fail(if err.trim().is_empty() { "OpenVPN permission was denied".into() } else { err.trim().to_string() });
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(45);
+    let device = loop {
+        let state = crate::openvpn::read_log(&fs::read_to_string(&log).unwrap_or_default());
+        if !state.failure.is_empty() {
+            return fail(format!("OpenVPN: {}", state.failure));
+        }
+        if let Ok(dev) = fs::read_to_string(&ready) {
+            let dev = dev.trim().to_string();
+            if !dev.is_empty() {
+                break dev;
+            }
+        }
+        let pid: u32 = fs::read_to_string(&pidfile).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        if pid > 0 && !crate::platform::alive(pid) || !hold.exists() {
+            let detail = fs::read_to_string(&log).unwrap_or_default();
+            let last = detail.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("OpenVPN exited");
+            return fail(format!("OpenVPN: {}", last.trim()));
+        }
+        if std::time::Instant::now() > deadline {
+            return fail("OpenVPN did not connect within 45 seconds".into());
+        }
+        thread::sleep(Duration::from_millis(250));
+    };
+    let state = crate::openvpn::read_log(&fs::read_to_string(&log).unwrap_or_default());
+    let dns = state
+        .dns
+        .iter()
+        .find(|ip| state.ipv6 || !ip.contains(':'))
+        .cloned()
+        .unwrap_or_else(|| "1.1.1.1".into());
+    let port = free_port()?;
+    let doc = openvpn_bridge_document(&device, &dns, port);
+    let cfg = work.join("bridge.json");
+    fs::write(&cfg, serde_json::to_string_pretty(&doc).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let blog = File::create(work.join("bridge.log")).map_err(|e| e.to_string())?;
+    let berr = blog.try_clone().map_err(|e| e.to_string())?;
+    let mut child = match Command::new(singbox).arg("run").arg("-c").arg(&cfg).arg("-D").arg(work).stdout(Stdio::from(blog)).stderr(Stdio::from(berr)).spawn() {
+        Ok(child) => child,
+        Err(e) => return fail(e.to_string()),
+    };
+    if let Err(e) = wait_port(port, &mut child) {
+        let _ = child.kill();
+        return fail(e);
+    }
+    let mut running = Running::new();
+    running.children.push(child);
+    running.holds.push(hold);
+    Ok((socks(profile, port), running))
+}
+
+/// Local SOCKS/HTTP entry that sends everything, DNS included, out of the OpenVPN utun.
+pub fn openvpn_bridge_document(device: &str, dns: &str, port: u16) -> Value {
+    json!({
+        "log": {"level": "warn", "timestamp": true},
+        "dns": {"servers": [{"type": "udp", "tag": "vpn-dns", "server": dns, "bind_interface": device}]},
+        "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": port}],
+        "outbounds": [{"type": "direct", "tag": "vpn", "bind_interface": device}],
+        "route": {"final": "vpn", "default_domain_resolver": "vpn-dns"}
+    })
+}
+
+fn write_private(path: &Path, body: &str) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
+    file.write_all(body.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Server addresses that need a host route through the physical gateway.
+fn pinnable(host: &str) -> bool {
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => !(ip.is_loopback() || ip.is_unspecified() || ip.is_link_local() || ip.is_multicast()),
+        Ok(std::net::IpAddr::V6(ip)) => !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || (ip.segments()[0] & 0xffc0) == 0xfe80),
+        Err(_) => false,
+    }
+}
+
+/// Root script: pins the server addresses to the physical gateway, starts OpenVPN,
+/// adds interface-scoped default routes once it is up (only sockets bound to the
+/// utun use them), then tears everything down when the app or `hold` goes away.
+#[allow(clippy::too_many_arguments)]
+fn openvpn_script(bin: &Path, conf: &Path, log: &Path, pidfile: &Path, ready: &Path, hold: &Path, auth: &Path, hosts: &[String], app_pid: u32) -> String {
+    let hosts: Vec<String> = hosts.iter().filter(|h| pinnable(h)).cloned().collect();
+    format!(
+        r#"#!/bin/bash
+export NO_COLOR=1 CLICOLOR=0 TERM=dumb
+BIN={bin:?}
+CONF={conf:?}
+LOG={log:?}
+PIDFILE={pidfile:?}
+READY={ready:?}
+HOLD={hold:?}
+AUTH={auth:?}
+APP_PID={app_pid}
+HOSTS="{hosts}"
+GW4=$(route -n get -inet default 2>/dev/null | awk '/gateway:/{{print $2}}')
+IF4=$(route -n get -inet default 2>/dev/null | awk '/interface:/{{print $2}}')
+GW6=$(route -n get -inet6 default 2>/dev/null | awk '/gateway:/{{print $2}}')
+IF6=$(route -n get -inet6 default 2>/dev/null | awk '/interface:/{{print $2}}')
+pin() {{
+  for h in $HOSTS; do
+    case "$h" in
+      *:*) [ -n "$GW6" ] && route -q -n "$1" -inet6 -host "$h" "$GW6" >/dev/null 2>&1 || {{ [ -n "$IF6" ] && route -q -n "$1" -inet6 -host "$h" -interface "$IF6" >/dev/null 2>&1; }} ;;
+      *) [ -n "$GW4" ] && route -q -n "$1" -inet -host "$h" "$GW4" >/dev/null 2>&1 || {{ [ -n "$IF4" ] && route -q -n "$1" -inet -host "$h" -interface "$IF4" >/dev/null 2>&1; }} ;;
+    esac
+  done
+}}
+if [ -f "$PIDFILE" ]; then
+  OLD=$(tr -d '[:space:]' < "$PIDFILE" 2>/dev/null || true)
+  case "$(ps -p "$OLD" -o command= 2>/dev/null)" in
+    *"$BIN"*) kill -TERM "$OLD" 2>/dev/null; sleep 0.5 ;;
+  esac
+fi
+rm -f "$READY"
+pin add
+(
+  trap '' HUP
+  exec </dev/null
+  "$BIN" --config "$CONF" >>"$LOG" 2>&1 &
+  OV=$!
+  echo "$OV" > "$PIDFILE"
+  DEV=""
+  for _ in $(seq 1 180); do
+    kill -0 "$OV" 2>/dev/null || break
+    [ -f "$HOLD" ] || break
+    if grep -q "Initialization Sequence Completed" "$LOG" 2>/dev/null; then
+      DEV=$(grep -o "utun device utun[0-9]*" "$LOG" | tail -n 1 | awk '{{print $3}}')
+      break
+    fi
+    sleep 0.25
+  done
+  if [ -n "$DEV" ]; then
+    route -q -n add -inet 0.0.0.0/0 -interface "$DEV" -ifscope "$DEV" >/dev/null 2>&1 || true
+    if grep -q "ifconfig-ipv6" "$LOG" 2>/dev/null; then
+      route -q -n add -inet6 ::/0 -interface "$DEV" -ifscope "$DEV" >/dev/null 2>&1 || true
+    fi
+    echo "$DEV" > "$READY"
+    chmod 644 "$READY"
+    while kill -0 "$APP_PID" 2>/dev/null && kill -0 "$OV" 2>/dev/null && [ -f "$HOLD" ]; do
+      sleep 0.5
+    done
+  fi
+  kill -TERM "$OV" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    kill -0 "$OV" 2>/dev/null || break
+    sleep 0.2
+  done
+  kill -KILL "$OV" 2>/dev/null || true
+  pin delete
+  rm -f "$PIDFILE" "$HOLD" "$READY" "$AUTH"
+) >/dev/null 2>&1 &
+disown || true
+for _ in $(seq 1 30); do
+  PID=$(tr -d '[:space:]' < "$PIDFILE" 2>/dev/null || true)
+  [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && exit 0
+  sleep 0.1
+done
+exit 1
+"#,
+        hosts = hosts.join(" ")
+    )
 }
 
 fn socks(profile: &Value, port: u16) -> Value {
@@ -471,6 +719,60 @@ fn dial_socks(port: u16, request: &[u8]) -> std::io::Result<TcpStream> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// End to end against a real server; asks for the Mac password.
+    /// `V2OPEN_OVPN_IN=a.ovpn V2OPEN_OVPN_USER=u V2OPEN_OVPN_PASS=p V2OPEN_OVPN_PROBE=http://10.8.0.1:8080/ V2OPEN_OVPN_EXPECT=vpn-ok cargo test -- --ignored live_openvpn_connect`
+    #[test]
+    #[ignore]
+    fn live_openvpn_connect() {
+        let Ok(input) = std::env::var("V2OPEN_OVPN_IN") else { return };
+        let text = fs::read_to_string(input).unwrap();
+        let mut profile = crate::openvpn::parse_conf(&text, "live").unwrap();
+        profile["username"] = json!(std::env::var("V2OPEN_OVPN_USER").unwrap_or_default());
+        profile["password"] = json!(std::env::var("V2OPEN_OVPN_PASS").unwrap_or_default());
+        let singbox = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../binaries/macos/sing-box");
+        let work = std::env::temp_dir().join("v2open-openvpn-live");
+        let (nodes, mut running) = adapt_all(&[profile], &singbox, &work, &json!({})).expect("connect");
+        let port = nodes[0]["port"].as_u64().unwrap();
+        let probe = std::env::var("V2OPEN_OVPN_PROBE").unwrap_or_else(|_| "http://10.8.0.1:8080/".into());
+        let out = Command::new("curl").args(["-s", "--max-time", "10", "--socks5-hostname", &format!("127.0.0.1:{port}"), &probe]).output().unwrap();
+        let body = String::from_utf8_lossy(&out.stdout).to_string();
+        let dev = fs::read_to_string(work.join("b0/openvpn.ready")).unwrap_or_default();
+        stop(&mut running);
+        thread::sleep(Duration::from_secs(4));
+        let pid: u32 = fs::read_to_string(work.join("b0/openvpn.pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        println!("device={} body={body:?} pid_after_stop={pid}", dev.trim());
+        assert!(body.contains(std::env::var("V2OPEN_OVPN_EXPECT").as_deref().unwrap_or("vpn-ok")), "probe failed: {body:?} {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!work.join("b0/openvpn.hold").exists());
+        assert!(pid == 0 || !crate::platform::alive(pid), "openvpn still running");
+    }
+
+    #[test]
+    fn openvpn_bridge_passes_core_check() {
+        let doc = openvpn_bridge_document("utun9", "10.8.0.1", 18091);
+        assert_eq!(doc["outbounds"][0]["bind_interface"], "utun9");
+        for name in ["sing-box", "sing-box.official"] {
+            let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../binaries/macos").join(name);
+            if !bin.exists() {
+                continue;
+            }
+            let file = std::env::temp_dir().join(format!("v2open-openvpn-bridge-{name}.json"));
+            fs::write(&file, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+            let out = Command::new(&bin).args(["check", "-c"]).arg(&file).output().unwrap();
+            assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+
+    #[test]
+    fn openvpn_script_is_valid_bash_and_skips_loopback() {
+        let hosts = vec!["1.2.3.4".to_string(), "127.0.0.1".to_string(), "2001:db8::1".to_string(), "fe80::1".to_string()];
+        let body = openvpn_script(Path::new("/A pp/openvpn"), Path::new("/w/c.ovpn"), Path::new("/w/l"), Path::new("/w/p"), Path::new("/w/r"), Path::new("/w/h"), Path::new("/w/a"), &hosts, 42);
+        assert!(body.contains("HOSTS=\"1.2.3.4 2001:db8::1\""), "{body}");
+        let file = std::env::temp_dir().join("v2open-openvpn-script-check.sh");
+        fs::write(&file, &body).unwrap();
+        let out = Command::new("bash").arg("-n").arg(&file).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
 
     #[test]
     fn naive_document_passes_stock_core() {

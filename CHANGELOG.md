@@ -11,6 +11,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ### Added
 
+- OpenVPN profiles: import `.ovpn` files (Configs → Add → OpenVPN, the File importer, or Finder "Open With"); referenced `ca` / `cert` / `key` / `tls-auth` / `tls-crypt` / credential files next to the config are inlined. Connecting runs a bundled OpenVPN 2.7 client as root (one macOS password prompt) with `route-nopull`, so V2Open routing, presets and split tunnelling still decide what goes through it. Only an allowlist of client directives is kept; scripts, plugins, management, log paths and routes from the file are dropped. Profiles share as `openvpn://` links.
+- `scripts/build-openvpn.sh` builds the OpenVPN client with static OpenSSL 3.5, LZO and LZ4; `fetch-macos-engines.sh` runs it for Intel builds.
 - Visual routing editor with Clash-style matchers, quick templates, and Clash `rules:` import (merge or replace).
 - `hiddify://` and `sub://` deep links; Hiddify panel subscription headers (`Profile-Title`, `profile-update-interval`, `moved-permanently-to`, `profile-web-page-url`, `support-url`).
 - Settings toggle to send `X-HWID` on subscription refresh; engine updates for sing-box and Xray from **Settings → About**.

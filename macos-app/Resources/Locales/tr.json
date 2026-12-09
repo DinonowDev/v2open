@@ -332,6 +332,8 @@
   "clashConnections": "Bağlantılar",
   "clashYaml": "Clash YAML dosyası",
   "clashYamlHint": "Clash vekil listesini içe aktar",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": ".ovpn dosyalarını içe aktar; bağlanırken Mac parolasını ister",
   "hop": "Atlama",
   "addHop": "Hop ekle",
   "enabledDnsServer": "Etkin DNS sunucusu",

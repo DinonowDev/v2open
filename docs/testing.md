@@ -42,6 +42,15 @@ cargo test -p v2core engines_update_live_xray -- --ignored   # optional, downloa
 cargo test -p v2core -- --ignored --nocapture
 ```
 
+OpenVPN: `openvpn.rs` and `sidecar.rs` unit tests cover `.ovpn` parsing, the directive allowlist, links, log parsing, the bridge config (`sing-box check`) and the root script (`bash -n`). Two `#[ignore]` tests skip unless `V2OPEN_OVPN_IN` points to a real `.ovpn`:
+
+```bash
+# runtime config only, no root: then run binaries/macos/openvpn --config out.ovpn to see TLS/auth succeed
+V2OPEN_OVPN_IN=a.ovpn V2OPEN_OVPN_OUT=out.ovpn V2OPEN_OVPN_USER=u V2OPEN_OVPN_PASS=p cargo test -p v2core --lib -- --ignored live_runtime_config
+# full connect (asks for the Mac password), fetches V2OPEN_OVPN_PROBE through the bridge
+V2OPEN_OVPN_IN=a.ovpn V2OPEN_OVPN_PROBE=http://10.8.0.1:8080/ V2OPEN_OVPN_EXPECT=vpn-ok cargo test -p v2core --lib -- --ignored --nocapture live_openvpn_connect
+```
+
 When you change `parser`, `builder`, `routing`, DNS items, or Xray export, add or extend a **non-ignored** test with `example.com` and the sample UUID already used in `config.rs`.
 
 ---

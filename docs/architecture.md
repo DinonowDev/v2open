@@ -173,6 +173,9 @@ Protocols that are not native outbounds are adapted in `sidecar.rs` (and `ssr.rs
 | `dnstt` | `dnstt-client` | Local SOCKS |
 | `ping` | `pingtunnel` (may ask for admin via osascript) | Local SOCKS |
 | `naive` | `sing-box-naive` (stock sing-box build) | Local SOCKS; server IP bypassed in TUN mode |
+| `openvpn` | `openvpn` as root (osascript prompt) + a `sing-box` bridge | Local SOCKS whose outbound binds to the OpenVPN `utun` |
+
+OpenVPN details (`openvpn.rs`, `sidecar.rs`): the stored `.ovpn` is rebuilt from an allowlist of client directives with `route-nopull`, `script-security 1` and remotes resolved to IPs up front. The root script pins those IPs to the physical gateway with host routes (so the client's own packets never enter V2Open's tunnel), adds an interface-scoped default route (`-ifscope utunN`) that only sockets bound to the utun use, and tears everything down when `openvpn.hold` is removed or the app process exits — no second password prompt on disconnect. The bridge's DNS uses the server's pushed `dhcp-option DNS` over the utun.
 
 `adapt_all` runs before `build_config`. On disconnect, sidecar children are killed.
 

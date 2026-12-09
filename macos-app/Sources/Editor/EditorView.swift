@@ -14,8 +14,10 @@ struct EditorView: View {
             ZStack(alignment: .bottom) {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
-                        EditorSection(title: model.t("protocol")) {
-                            ProtocolChipPicker(value: proto) { model.draft["protocol"] = $0 }
+                        if proto != "openvpn" {
+                            EditorSection(title: model.t("protocol")) {
+                                ProtocolChipPicker(value: proto) { model.draft["protocol"] = $0 }
+                            }
                         }
                         EditorSection(title: model.t("server")) {
                             serverFields
@@ -75,7 +77,10 @@ struct EditorView: View {
 
     @ViewBuilder private var serverFields: some View {
         edit("remark", model.fa ? "نام" : "Name", latin: false, icon: "textformat")
-        if proto == "dnstt" || proto == "masterdns" {
+        if proto == "openvpn" {
+            // Servers, ports and keys live in the imported .ovpn; only the login is editable here.
+            EmptyView()
+        } else if proto == "dnstt" || proto == "masterdns" {
             edit("domain", "Domain", latin: true, icon: "globe")
             edit("dns_server", proto == "masterdns" ? "Resolver" : "DNS", latin: true, icon: "server.rack")
         } else {
@@ -92,10 +97,10 @@ struct EditorView: View {
         if proto == "tuic" {
             edit("uuid", "UUID", latin: true, icon: "key.fill")
         }
-        if proto == "naive" {
+        if proto == "naive" || proto == "openvpn" {
             edit("username", "User", latin: true, icon: "person.fill")
         }
-        if ["trojan", "shadowsocks", "hysteria2", "hysteria", "ssh", "socks", "http", "ping", "tuic", "anytls", "naive"].contains(proto) {
+        if ["trojan", "shadowsocks", "hysteria2", "hysteria", "ssh", "socks", "http", "ping", "tuic", "anytls", "naive", "openvpn"].contains(proto) {
             edit("password", "Password", latin: true, secure: true, icon: "lock.fill")
         }
         if proto == "tuic" {
@@ -524,7 +529,7 @@ struct EditorView: View {
     }
 
     private var hasCredentials: Bool {
-        ["vless", "vmess", "trojan", "shadowsocks", "shadowsocksr", "hysteria2", "hysteria", "tuic", "anytls", "naive", "ssh", "socks", "http", "ping", "dnstt", "masterdns", "wireguard", "warp", "chain"].contains(proto)
+        ["vless", "vmess", "trojan", "shadowsocks", "shadowsocksr", "hysteria2", "hysteria", "tuic", "anytls", "naive", "ssh", "socks", "http", "ping", "dnstt", "masterdns", "wireguard", "warp", "chain", "openvpn"].contains(proto)
     }
 
     private func truthy(_ key: String) -> Bool {

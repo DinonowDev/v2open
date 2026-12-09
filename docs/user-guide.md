@@ -40,7 +40,8 @@ Import menu:
 | Subscription URL | `subscribe` |
 | Manual editor | `save_profile` after editing `draft` |
 | QR (camera or photo) | decoded text → `import` |
-| File (JSON, links, Clash YAML, `.npvt`, `.npvs`, `.v2box`) | `import` / `import_package` / `import_backup` |
+| File (JSON, links, Clash YAML, `.ovpn`, `.npvt`, `.npvs`, `.v2box`) | `import` / `import_package` / `import_backup` |
+| OpenVPN (`.ovpn`, several at once) | files next to the config are inlined by `OvpnFile`, then `import` |
 
 Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename_group`), pin (`pin_group`), lock (`lock_group` / `unlock_group`), export (`export_group`, `share_locked`).
 
@@ -70,6 +71,7 @@ Protocol notes:
 - **ECH** — toggle under Security (TLS, Hysteria, TUIC, AnyTLS, Naive). Leave the config empty to fetch it over DNS, or paste a base64 / PEM `ECHConfigList`. Links carry it as `ech=` (`1`, the config, or `name+https://dns/dns-query`). Xray gets `echConfigList`.
 - **AmneziaWG** — `awg_jc` … `awg_i5` on a WireGuard profile. Any non-empty value runs the profile on sing-box (`amnezia` block); plain WireGuard keeps going through Xray, which also honours `reserved`.
 - **WARP** — see below.
+- **OpenVPN** — import a `.ovpn` (TUN configs only; TAP is refused). Files it references (`ca`, `cert`, `key`, `tls-auth`, `tls-crypt`, `auth-user-pass`) are read from the same folder and inlined; inline `<auth-user-pass>` moves into the profile's User / Password, which is all the editor shows. Connecting asks for the Mac password once to start the bundled client as root; disconnecting or quitting stops it without another prompt. V2Open ignores the server's routes and DNS push for the system and sends traffic through the tunnel per your routing rules. Smart Connect skips OpenVPN profiles when anything else is in the group, and the throughput test only pings them. Share link: `openvpn://<base64url config>?user=…&pass=…#name`.
 - **Psiphon** is not available: no Psiphon core is bundled and sing-box has no Psiphon outbound.
 
 If you add a protocol, update this section, URL schemes below, `Info.plist`, `parse_link`, the editor picker, tests, locales, and `CHANGELOG.md`.
@@ -181,7 +183,7 @@ wireguard, ssh, socks, ping, dnstt, masterdns, chain
 
 Locked catalogs and iCloud packages include `route_sets.json` plus the active `routes.json` snapshot. Local **Backup** snapshots store full `route_sets` in the payload.
 
-`v2open://…?text=` can carry a payload. File types: JSON, YAML, `.npvt`, `.npvs`, `.v2box` (locked catalog, UTI `local.v2open.v2box`). Locked files start with magic `V2OPEN1`. NPV files use `NPVT1` / `NPVS`.
+`v2open://…?text=` can carry a payload. File types: JSON, YAML, `.ovpn` (imported UTI `net.openvpn.ovpn`, rank Alternate), `.npvt`, `.npvs`, `.v2box` (locked catalog, UTI `local.v2open.v2box`). Locked files start with magic `V2OPEN1`. NPV files use `NPVT1` / `NPVS`.
 
 Camera, photo library, and (for diagnostics BSSID) location usage strings are in Info.plist.
 

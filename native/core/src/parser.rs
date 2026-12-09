@@ -104,7 +104,7 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn b64_encode(data: &[u8]) -> String {
+pub(crate) fn b64_encode(data: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in data.chunks(3) {
@@ -143,7 +143,7 @@ fn qs(query: &str) -> HashMap<String, String> {
     out
 }
 
-fn decode(s: &str) -> String {
+pub(crate) fn decode(s: &str) -> String {
     let s = s.replace('+', " ");
     let bytes = s.as_bytes();
     let mut out = Vec::new();
@@ -162,7 +162,7 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -597,6 +597,7 @@ pub fn parse_link(link: &str) -> Result<Value, String> {
         "anytls" => parse_anytls(rest, &name)?,
         "naive+https" | "naive+quic" | "naive" => parse_naive(&scheme, rest, &name)?,
         "vpn" => parse_amnezia_vpn(rest, &name)?,
+        "openvpn" | "ovpn" => crate::openvpn::parse_link(rest, &name)?,
         "warp" => parse_warp(rest0, &name)?,
         "v2box" | "v2open" => {
             let mut n = blank("subscription");
@@ -1211,6 +1212,9 @@ pub(crate) fn parse_text_inner(text: &str) -> Vec<Value> {
     if let Some(node) = parse_wg_conf(&body, "") {
         return vec![node];
     }
+    if let Some(node) = crate::openvpn::parse_conf(&body, "") {
+        return vec![node];
+    }
     let clash = parse_clash_yaml(&body);
     if !clash.is_empty() {
         return clash;
@@ -1619,6 +1623,7 @@ pub fn build_link(node: &Value) -> String {
             let scheme = if protocol == "http" && s(node, "tls") == "tls" { "https" } else { protocol.as_str() };
             format!("{scheme}://{}:{}@{}:{port}#{remark}", encode(&s(node, "username")), encode(&s(node, "password")), host)
         }
+        "openvpn" => crate::openvpn::build_link(node),
         _ => s(node, "link"),
     }
 }

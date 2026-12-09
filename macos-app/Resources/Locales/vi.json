@@ -332,6 +332,8 @@
   "clashConnections": "Kết nối",
   "clashYaml": "YAML Clash",
   "clashYamlHint": "Nhập danh sách proxy Clash",
+  "ovpnFile": "OpenVPN (.ovpn)",
+  "ovpnFileHint": "Nhập tệp .ovpn; sẽ hỏi mật khẩu Mac khi kết nối",
   "hop": "Nhảy",
   "addHop": "Thêm hop",
   "enabledDnsServer": "Máy chủ DNS đã bật",

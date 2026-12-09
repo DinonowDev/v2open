@@ -9,6 +9,7 @@ struct AppsTunnelView: View {
     @State private var loading = true
     @State private var expanded: Set<String> = []
     @State private var drafts: [String: String] = [:]
+    @State private var draftActions: [String: String] = [:]
 
     var mode: String { model.settings["per_app_mode"] as? String ?? "off" }
     var listIdle: Bool { mode == "off" }
@@ -151,87 +152,162 @@ struct AppsTunnelView: View {
             HStack(spacing: 4) {
                 Image(systemName: "globe")
                     .font(.system(size: 11, weight: .bold))
-                if count > 0 {
-                    Mix(text: "\(count)", size: 11, weight: .semibold, color: C.cyan)
-                }
+                Mix(text: count > 0 ? "\(model.t("appsDomainsShort")) · \(count)" : model.t("appsDomainsShort"), size: 12, weight: .semibold, color: count > 0 ? C.cyan : C.text)
+                    .lineLimit(1)
                 Image(systemName: open ? "chevron.up" : "chevron.down")
                     .font(.system(size: 9, weight: .bold))
             }
-            .foregroundStyle(count > 0 ? C.cyan : C.muted)
-            .padding(.horizontal, 8)
-            .frame(height: 26)
+            .foregroundStyle(count > 0 ? C.cyan : C.text)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
             .background((count > 0 ? C.cyan : C.line).opacity(count > 0 ? 0.12 : 0.55))
             .clipShape(Capsule())
         }
+        .fixedSize()
         .buttonStyle(QuietPressStyle())
+        .help(model.t("appsDomains"))
         .accessibilityLabel(model.t("appsDomains"))
     }
 
     private func domainBlock(_ name: String) -> some View {
+        let key = name.lowercased()
         let rules = TunnelAppList.domainRules(in: model.settings["per_app_domains"], for: name)
         let draft = Binding<String>(
-            get: { drafts[name.lowercased()] ?? "" },
-            set: { drafts[name.lowercased()] = $0 }
+            get: { drafts[key] ?? "" },
+            set: { drafts[key] = $0 }
         )
-        return VStack(alignment: .leading, spacing: 8) {
-            Mix(text: model.t("appsDomains"), size: 12, weight: .semibold)
-            Mix(text: model.t("appsDomainsHint"), size: 11, color: C.muted)
+        let draftAction = draftActions[key] ?? TunnelAppList.defaultDomainAction(mode: mode)
+        return VStack(alignment: .leading, spacing: 10) {
+            Mix(text: model.t("appsDomainsHint"), size: 12, color: C.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if rules.isEmpty {
+                Mix(text: model.t("appsDomainsEmpty"), size: 12, color: C.muted)
+            }
             ForEach(rules) { rule in
-                domainRow(name, rule, in: rules)
+                domainCard(name, rule, in: rules)
             }
-            HStack(spacing: 8) {
-                V2Field(placeholder: model.t("appsDomainPlaceholder"), text: draft, latin: true)
+            VStack(alignment: .leading, spacing: 8) {
+                V2Field(placeholder: model.t("appsDomainPlaceholder"), text: draft, latin: true, icon: "globe")
                     .onSubmit { addDomain(name) }
-                SheetActionButton(title: model.t("appsDomainAdd"), compact: true, primary: true, icon: "plus") {
-                    addDomain(name)
+                HStack(spacing: 8) {
+                    actionSwitch(draftAction) { draftActions[key] = $0 }
+                    Spacer(minLength: 6)
+                    SheetActionButton(title: model.t("appsDomainAdd"), compact: true, primary: true, icon: "plus") {
+                        addDomain(name)
+                    }
+                    .disabled(TunnelAppList.normalizeDomain(draft.wrappedValue).isEmpty)
+                    .opacity(TunnelAppList.normalizeDomain(draft.wrappedValue).isEmpty ? 0.5 : 1)
                 }
-                .disabled(TunnelAppList.normalizeDomain(draft.wrappedValue).isEmpty)
             }
+            .padding(10)
+            .background(C.line.opacity(0.25))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .padding(.leading, 58)
-        .padding(.trailing, 14)
+        .padding(.horizontal, 14)
         .padding(.bottom, 12)
     }
 
-    private func domainRow(_ name: String, _ rule: AppDomainRule, in rules: [AppDomainRule]) -> some View {
-        let direct = rule.action == "direct"
-        return HStack(spacing: 8) {
-            Mix(text: rule.value, size: 13, weight: .medium)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 4)
-            Menu {
-                ForEach(domainMatches, id: \.0) { option in
-                    Button(option.1) { updateDomain(name, rule, in: rules) { $0.match = option.0 } }
+    /// One site rule: the domain on its own line, then a VPN | Direct switch and the match type.
+    private func domainCard(_ name: String, _ rule: AppDomainRule, in rules: [AppDomainRule]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "globe")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(C.muted)
+                Mix(text: rule.value, size: 14, weight: .semibold)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Spacer(minLength: 6)
+                Button {
+                    saveDomains(name, rules.filter { $0 != rule })
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(C.muted)
+                        .frame(width: 26, height: 26)
+                        .background(C.line.opacity(0.55))
+                        .clipShape(Circle())
                 }
-            } label: {
-                Mix(text: domainMatches.first { $0.0 == rule.match }?.1 ?? rule.match, size: 11, color: C.muted)
+                .buttonStyle(QuietPressStyle())
+                .help(model.t("delete"))
+                .accessibilityLabel(model.t("delete"))
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            Button {
-                updateDomain(name, rule, in: rules) { $0.action = direct ? "proxy" : "direct" }
-            } label: {
-                Mix(text: model.t(direct ? "appsDomainDirect" : "appsDomainVPN"), size: 11, weight: .bold, color: direct ? C.green : C.cyan)
-                    .padding(.horizontal, 9)
-                    .frame(height: 22)
-                    .background((direct ? C.green : C.cyan).opacity(0.14))
-                    .clipShape(Capsule())
+            HStack(spacing: 8) {
+                actionSwitch(rule.action) { picked in
+                    updateDomain(name, rule, in: rules) { $0.action = picked }
+                }
+                Spacer(minLength: 6)
+                matchMenu(rule.match) { picked in
+                    updateDomain(name, rule, in: rules) { $0.match = picked }
+                }
             }
-            .buttonStyle(QuietPressStyle())
-            Button {
-                saveDomains(name, rules.filter { $0 != rule })
-            } label: {
-                Image(systemName: "xmark")
+        }
+        .padding(10)
+        .background(C.fieldFill)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// Two always-visible choices, so it is clear which one is active.
+    private func actionSwitch(_ value: String, onPick: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 2) {
+            switchOption(value == "proxy", title: model.t("appsDomainVPN"), icon: "lock.shield.fill", tint: C.cyan) { onPick("proxy") }
+            switchOption(value == "direct", title: model.t("appsDomainDirect"), icon: "arrow.up.right", tint: C.green) { onPick("direct") }
+        }
+        .padding(2)
+        .background(C.line.opacity(0.55))
+        .clipShape(Capsule())
+        .fixedSize()
+    }
+
+    private func switchOption(_ on: Bool, title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .bold))
+                Mix(text: title, size: 12, weight: .semibold, color: on ? C.onAccent : C.muted)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(on ? C.onAccent : C.muted)
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(on ? tint : Color.clear)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(QuietPressStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func matchMenu(_ value: String, onPick: @escaping (String) -> Void) -> some View {
+        Menu {
+            ForEach(domainMatches, id: \.0) { option in
+                Button {
+                    onPick(option.0)
+                } label: {
+                    if option.0 == value {
+                        Label(option.1, systemImage: "checkmark")
+                    } else {
+                        Text(option.1)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Mix(text: domainMatches.first { $0.0 == value }?.1 ?? value, size: 12, color: C.text)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(C.muted)
-                    .frame(width: 20, height: 20)
-                    .background(C.line.opacity(0.55))
-                    .clipShape(Circle())
             }
-            .buttonStyle(QuietPressStyle())
-            .accessibilityLabel(model.t("delete"))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(C.line.opacity(0.55))
+            .clipShape(Capsule())
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(model.t("appsDomainMatch"))
     }
 
     private var domainMatches: [(String, String)] {
@@ -248,7 +324,7 @@ struct AppsTunnelView: View {
         guard !value.isEmpty else { return }
         var rules = TunnelAppList.domainRules(in: model.settings["per_app_domains"], for: name)
         rules.removeAll { $0.value == value && $0.match == "suffix" }
-        rules.append(AppDomainRule(value: value, action: TunnelAppList.defaultDomainAction(mode: mode)))
+        rules.append(AppDomainRule(value: value, action: draftActions[key] ?? TunnelAppList.defaultDomainAction(mode: mode)))
         saveDomains(name, rules)
         drafts[key] = ""
     }

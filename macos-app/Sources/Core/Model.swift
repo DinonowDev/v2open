@@ -522,9 +522,21 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Per-app rules need sing-box to see which app opened each connection; inside the Packet Tunnel
+    /// extension every connection belongs to the extension, so those rules could never match there.
+    private var needsProcessRouting: Bool {
+        TunnelAppList.needsProcessRouting(
+            mode: settings["per_app_mode"] as? String ?? "off",
+            text: settings["per_app_text"] as? String ?? ""
+        )
+    }
+
     private func performConnect(id: String, groupId: String, smart: Bool) async {
         defer { connectBusy = false }
-        guard Self.hasPacketTunnelExtension else {
+        if needsProcessRouting, TunnelManager.shared.usingSystem {
+            TunnelManager.shared.disconnect()
+        }
+        guard Self.hasPacketTunnelExtension, !needsProcessRouting else {
             let response = await Task.detached(priority: .userInitiated) {
                 var args: [String: Any] = ["id": id, "smart": smart]
                 if !groupId.isEmpty { args["group_id"] = groupId }

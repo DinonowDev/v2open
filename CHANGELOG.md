@@ -11,6 +11,7 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ### Added
 
+- App tunnel: **site rules** for browsers (Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi, …). Open the globe button on a browser in the per-app list and add domains or pasted links, each sent through the VPN or direct, matched as domain + subdomains, exact domain, or keyword. They override the browser's app-wide include/exclude. Saved as `per_app_domains` (kept in backups and exports) and built as sing-box rules that AND the browser's process with the domains; also applied when Xray is the engine, because sing-box fronts it.
 - Visual routing editor with Clash-style matchers, quick templates, and Clash `rules:` import (merge or replace).
 - `hiddify://` and `sub://` deep links; Hiddify panel subscription headers (`Profile-Title`, `profile-update-interval`, `moved-permanently-to`, `profile-web-page-url`, `support-url`).
 - Settings toggle to send `X-HWID` on subscription refresh; engine updates for sing-box and Xray from **Settings → About**.
@@ -40,6 +41,7 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ### Fixed
 
+- Per-app exclude/include had no effect on most apps: rules matched only the main executable name, but Chrome, Edge, Brave and Electron apps open their connections from `<Name> Helper` processes, and Safari from `com.apple.WebKit.Networking`. Rules now use `process_path_regex` on the executable, the app bundle (its path is saved as `per_app_paths`) and known helpers. Connecting with per-app rules skips the Packet Tunnel extension, which cannot tell apps apart, and per-app DNS rules no longer override `hosts` entries.
 - `clear_group` now removes local/custom groups entirely (not only their configs); delete toast shows name with Undo (`restore_group`).
 - Smart Connect no longer blocks the UI during group ping; toasts use system text so Persian labels render reliably.
 

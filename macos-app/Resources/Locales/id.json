@@ -131,7 +131,9 @@
   "assetName": "Nama File",
   "assetUrl": "URL Aset",
   "addRule": "Tambah Aturan",
-  "moveRoutes": "Pindahkan ke urutan rute",
+  "moveRoutes": "Urutan aturan — aturan pertama yang cocok yang dipakai",
+  "reorderRoutes": "Urutkan",
+  "reorderDone": "Selesai",
   "edit": "Sunting",
   "importPreset": "Impor ruleset siap pakai",
   "importRoutes": "Impor dari clipboard",
@@ -720,5 +722,14 @@
   "undo": "Undo",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "Atur ulang semua pengaturan ke default? Konfigurasi Anda tetap disimpan.",
+  "confirmErase": "Hapus semua konfigurasi dan langganan? Tindakan ini tidak dapat dibatalkan.",
+  "aboutTagline": "Klien macOS lokal. Konfigurasi Anda tetap di Mac ini.",
+  "engine": "Mesin",
+  "shareGroup": "Bagikan",
+  "copySubscriptionLink": "Salin tautan langganan",
+  "exportOriginalFile": "Ekspor file asli",
+  "exportOvpn": "Ekspor file .ovpn",
+  "nothingToShare": "Belum ada yang bisa dibagikan"
 }

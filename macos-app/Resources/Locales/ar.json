@@ -131,7 +131,9 @@
   "assetName": "اسم الملف",
   "assetUrl": "رابط الأصل",
   "addRule": "إضافة قاعدة",
-  "moveRoutes": "تحريك لترتيب المسارات",
+  "moveRoutes": "ترتيب القواعد — تُطبَّق أول قاعدة مطابقة",
+  "reorderRoutes": "إعادة الترتيب",
+  "reorderDone": "تم",
   "edit": "تعديل",
   "importPreset": "استيراد مجموعات قواعد جاهزة",
   "importRoutes": "الاستيراد من الحافظة",
@@ -720,5 +722,14 @@
   "undo": "Undo",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "إعادة جميع الإعدادات إلى الافتراضية؟ ستبقى الإعدادات المحفوظة.",
+  "confirmErase": "حذف جميع الإعدادات والاشتراكات؟ لا يمكن التراجع عن ذلك.",
+  "aboutTagline": "عميل محلي لنظام macOS. تبقى إعداداتك على هذا الجهاز.",
+  "engine": "المحرك",
+  "shareGroup": "مشاركة",
+  "copySubscriptionLink": "نسخ رابط الاشتراك",
+  "exportOriginalFile": "تصدير الملف الأصلي",
+  "exportOvpn": "تصدير ملف .ovpn",
+  "nothingToShare": "لا يوجد ما يمكن مشاركته"
 }

@@ -131,7 +131,9 @@
   "assetName": "Dosya Adı",
   "assetUrl": "Varlık URL’si",
   "addRule": "Kural Ekle",
-  "moveRoutes": "Rotaları sırala",
+  "moveRoutes": "Kural sırası — ilk eşleşen kural uygulanır",
+  "reorderRoutes": "Sırala",
+  "reorderDone": "Bitti",
   "edit": "Düzenle",
   "importPreset": "Hazır kural kümelerini içe aktar",
   "importRoutes": "Panodan içe aktar",
@@ -720,5 +722,14 @@
   "undo": "Undo",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "Tüm ayarlar varsayılana sıfırlansın mı? Yapılandırmalarınız korunur.",
+  "confirmErase": "Tüm yapılandırmalar ve abonelikler silinsin mi? Bu işlem geri alınamaz.",
+  "aboutTagline": "Yerel bir macOS istemcisi. Yapılandırmalarınız bu Mac'te kalır.",
+  "engine": "Motor",
+  "shareGroup": "Paylaş",
+  "copySubscriptionLink": "Abonelik bağlantısını kopyala",
+  "exportOriginalFile": "Orijinal dosyayı dışa aktar",
+  "exportOvpn": ".ovpn dosyasını dışa aktar",
+  "nothingToShare": "Paylaşılacak bir şey yok"
 }

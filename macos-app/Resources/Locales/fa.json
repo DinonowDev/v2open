@@ -131,7 +131,9 @@
   "assetName": "نام فایل",
   "assetUrl": "آدرس منبع",
   "addRule": "افزودن قانون",
-  "moveRoutes": "جابجایی به ترتیب مسیرها",
+  "moveRoutes": "ترتیب قانون‌ها — اولین قانونِ منطبق اجرا می‌شود",
+  "reorderRoutes": "مرتب‌سازی",
+  "reorderDone": "تمام",
   "edit": "ویرایش",
   "importPreset": "ورود قوانین آماده",
   "importRoutes": "ورود از کلیپ‌بورد",
@@ -720,5 +722,14 @@
   "renameRouteSet": "تغییر نام مجموعه",
   "speedUnitToggle": "واحد سرعت",
   "speedUnitMbpsHelp": "نمایش نتایج بر حسب مگابیت بر ثانیه (Mbps)",
-  "speedUnitMBpsHelp": "نمایش نتایج بر حسب مگابایت بر ثانیه (MB/s)"
+  "speedUnitMBpsHelp": "نمایش نتایج بر حسب مگابایت بر ثانیه (MB/s)",
+  "confirmReset": "همه تنظیمات به حالت پیش‌فرض برگردد؟ کانفیگ‌ها حفظ می‌شوند.",
+  "confirmErase": "همه کانفیگ‌ها و اشتراک‌ها حذف شوند؟ این کار قابل بازگشت نیست.",
+  "aboutTagline": "کلاینت محلی برای مک. کانفیگ‌ها فقط روی همین دستگاه می‌مانند.",
+  "engine": "موتور",
+  "shareGroup": "اشتراک‌گذاری",
+  "copySubscriptionLink": "کپی لینک سابسکریپشن",
+  "exportOriginalFile": "خروجی فایل اصلی",
+  "exportOvpn": "خروجی فایل .ovpn",
+  "nothingToShare": "چیزی برای اشتراک نیست"
 }

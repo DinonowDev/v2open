@@ -18,11 +18,16 @@ struct RootView: View {
             .frame(height: PageLayout.titleBar)
             .frame(maxWidth: .infinity)
 
-            Group {
-                if model.stack.isEmpty {
-                    mainTabStack
-                } else {
+            ZStack {
+                // Keep the tabs mounted under pushed pages so their scroll
+                // position survives a push/pop round trip.
+                mainTabStack
+                    .opacity(model.stack.isEmpty ? 1 : 0)
+                    .allowsHitTesting(model.stack.isEmpty)
+                    .accessibilityHidden(!model.stack.isEmpty)
+                if !model.stack.isEmpty {
                     stackedPage
+                        .zIndex(1)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -43,10 +48,13 @@ struct RootView: View {
         .environment(\.glassy, model.glassy)
         .preferredColorScheme(model.settings["theme"] as? String == "system" ? nil : (light ? .light : .dark))
         .overlay(alignment: .bottom) {
-            TabStrip()
+            if model.openSheets == 0 {
+                TabStrip().transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.18), value: model.openSheets == 0)
         .overlay(alignment: .bottomTrailing) {
-            if showFixedPower {
+            if showFixedPower && model.openSheets == 0 {
                 RootFixedPowerButton()
                     .padding(.trailing, 18)
                     .padding(.bottom, 92)
@@ -204,7 +212,9 @@ struct PageHeader<Trailing: View>: View {
             HStack(alignment: .center, spacing: 12) {
                 Mix(text: title, size: PageLayout.titleSize, weight: .bold)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    // Shrink rather than truncate when trailing controls are wide ("Speed test").
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
                 trailing
             }

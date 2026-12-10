@@ -126,12 +126,13 @@ extension ConfigsView {
             model.showToast(model.t("wrong"), tone: .warning)
             return
         }
-        finishImport(text: text)
+        finishImport(text: text, fileName: url.lastPathComponent)
     }
 
-    func finishImport(text: String, password: String = "") {
+    func finishImport(text: String, password: String = "", fileName: String = "") {
         var args: [String: Any] = ["text": text]
         if !password.isEmpty { args["password"] = password }
+        if !fileName.isEmpty { args["file_name"] = fileName }
         let response = model.call("import", args)
         if response["ok"] as? Bool == false {
             let err = response["error"] as? String ?? ""
@@ -150,8 +151,9 @@ extension ConfigsView {
         model.showToast(model.t("imported"), tone: .success)
     }
 
-    func finishNpv(data: Data, password: String) {
+    func finishNpv(data: Data, password: String, fileName: String = "") {
         var args: [String: Any] = ["password": password]
+        if !fileName.isEmpty { args["file_name"] = fileName }
         if let text = String(data: data, encoding: .utf8), ConfigFileKind.isNpvText(text) {
             args["text"] = text
         } else {
@@ -227,11 +229,11 @@ extension ConfigsView {
             return
         }
         if ConfigFileKind.isNpv(data, pathExtension: url.pathExtension) {
-            finishNpv(data: data, password: "")
+            finishNpv(data: data, password: "", fileName: url.lastPathComponent)
             return
         }
         if let text = String(data: data, encoding: .utf8) {
-            finishImport(text: OvpnFile.isOvpn(text, pathExtension: url.pathExtension) ? OvpnFile.inlined(text, url: url) : text)
+            finishImport(text: OvpnFile.isOvpn(text, pathExtension: url.pathExtension) ? OvpnFile.inlined(text, url: url) : text, fileName: url.lastPathComponent)
             return
         }
         model.showToast(model.t("wrong"), tone: .warning)
@@ -244,19 +246,20 @@ extension ConfigsView {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        let texts = panel.urls.compactMap { url -> String? in
+        let files = panel.urls.compactMap { url -> (text: String, name: String)? in
             guard let text = try? String(contentsOf: url, encoding: .utf8), OvpnFile.isOvpn(text, pathExtension: url.pathExtension) else { return nil }
-            return OvpnFile.inlined(text, url: url)
+            return (OvpnFile.inlined(text, url: url), url.lastPathComponent)
         }
+        let texts = files.map(\.text)
         guard !texts.isEmpty else {
             model.showToast(model.t("wrong"), tone: .warning)
             return
         }
         for (index, text) in texts.enumerated() {
             if index == texts.count - 1 {
-                finishImport(text: text)
+                finishImport(text: text, fileName: files[index].name)
             } else {
-                let response = model.call("import", ["text": text])
+                let response = model.call("import", ["text": text, "file_name": files[index].name])
                 if response["ok"] as? Bool == false {
                     model.showToast(model.importFailure(response["error"] as? String ?? ""), tone: .error)
                     return

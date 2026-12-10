@@ -34,6 +34,16 @@ extension ConfigsView {
                                 .padding(.vertical, 3)
                                 .background(C.cyan.opacity(0.14))
                                 .clipShape(Capsule())
+                            ForEach(group["families"] as? [String] ?? [], id: \.self) { family in
+                                Text(familyLabel(family))
+                                    .font(.custom("Inter", size: 10).weight(.semibold))
+                                    .foregroundStyle(C.muted)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .overlay(Capsule().stroke(C.line, lineWidth: 1))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
                         }
                         if !subtitle.isEmpty {
                             Mix(text: subtitle, size: 12, color: C.muted)
@@ -75,8 +85,8 @@ extension ConfigsView {
                 ConfigRowIconButton(systemName: "doc.on.doc", label: model.t("copyAllLinks")) {
                     copyGroupLinks(gid: gid)
                 }
-                ConfigRowIconButton(systemName: "square.and.arrow.up", label: model.t("exportGroup")) {
-                    exportGroup(gid: gid, name: name)
+                ConfigRowMoreMenu(systemName: "square.and.arrow.up", label: model.t("shareGroup"), closeOnTap: true) {
+                    groupShareMenu(gid: gid, name: name)
                 }
                 ConfigRowIconButton(systemName: "trash", label: clearGroupActionTitle(group)) {
                     clearGroup(gid: gid, group: group)
@@ -157,7 +167,7 @@ extension ConfigsView {
                     model.refresh()
                 } label: {
                     HStack(spacing: 10) {
-                        Text(String(proto.prefix(4)))
+                        Text(protocolBadge(proto))
                             .font(.custom("Inter", size: 10).weight(.heavy))
                             .foregroundStyle(selected ? C.cyan : C.muted)
                             .frame(width: 34, height: 34)
@@ -256,6 +266,12 @@ extension ConfigsView {
         }
         Button(model.t("copyJsonXray")) { copyProfileJSON(pid, key: "xray") }
         Button(model.t("copyJsonSing")) { copyProfileJSON(pid, key: "singbox") }
+        if (profile["protocol"] as? String) == "openvpn" {
+            Button(model.t("exportOvpn")) { ShareKit.exportOvpn(model: model, profile: profile) }
+        }
+        if let source = profile["source_file"] as? String, !source.isEmpty {
+            Button("\(model.t("exportOriginalFile")): \(source)") { saveProfileFile(pid: pid, fileName: source) }
+        }
         Button(model.t("showQr")) { qrProfile = profile }
         Button(model.t("copyQr")) { ShareKit.copyQR(profile["link"] as? String ?? "") }
         Button(model.t("share")) {
@@ -302,11 +318,57 @@ extension ConfigsView {
         model.showToast(response["ok"] as? Bool == false ? (response["error"] as? String ?? model.t("failed")) : model.t("saved"), tone: response["ok"] as? Bool == false ? .error : .success)
     }
 
+    /// Rows of the group share popover: subscription URL, current links, original files.
+    @ViewBuilder
+    func groupShareMenu(gid: String, name: String) -> some View {
+        let share = model.call("group_share", ["id": gid])["data"] as? [String: Any] ?? [:]
+        let url = share["url"] as? String ?? ""
+        let count = jsonInt(share["count"])
+        let files = share["files"] as? [[String: Any]] ?? []
+        if !url.isEmpty {
+            Button(model.t("copySubscriptionLink")) {
+                ShareKit.copy(url)
+                model.showToast(model.t("copied"), tone: .success)
+            }
+        }
+        if count > 0 {
+            Button("\(model.t("copyAllLinks")) (\(count))") { copyGroupLinks(gid: gid) }
+            Button(model.t("exportGroup")) { exportGroup(gid: gid, name: name) }
+        }
+        ForEach(files.indices, id: \.self) { i in
+            let fileName = files[i]["name"] as? String ?? "config"
+            Button("\(model.t("exportOriginalFile")): \(fileName)") {
+                saveGroupFile(gid: gid, index: jsonInt(files[i]["index"]), fileName: fileName)
+            }
+        }
+        if url.isEmpty && count == 0 && files.isEmpty {
+            Mix(text: model.t("nothingToShare"), size: 12, color: C.muted).padding(8)
+        }
+    }
+
+    func saveGroupFile(gid: String, index: Int, fileName: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileName
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let response = model.call("save_group_file", ["id": gid, "index": index, "path": url.path])
+        let failed = response["ok"] as? Bool == false
+        model.showToast(failed ? (response["error"] as? String ?? model.t("failed")) : model.t("saved"), tone: failed ? .error : .success)
+    }
+
+    func saveProfileFile(pid: String, fileName: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileName
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let response = model.call("save_profile_file", ["id": pid, "path": url.path])
+        let failed = response["ok"] as? Bool == false
+        model.showToast(failed ? (response["error"] as? String ?? model.t("failed")) : model.t("saved"), tone: failed ? .error : .success)
+    }
+
     func copyGroupLinks(gid: String) {
         let response = model.call("export_group", ["id": gid])
         let text = (response["data"] as? [String: Any])?["text"] as? String ?? ""
         ShareKit.copy(text)
-        model.showToast(model.t("saved"), tone: .success)
+        model.showToast(model.t("copied"), tone: .success)
     }
 
     func isRemoteGroup(_ group: [String: Any]) -> Bool {

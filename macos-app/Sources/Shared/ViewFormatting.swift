@@ -19,6 +19,28 @@ func jsonUInt(_ value: Any?) -> UInt64 {
     return 0
 }
 
+/// Short protocol tag shown on a config row (at most four letters).
+func protocolBadge(_ proto: String) -> String {
+    switch proto.lowercased() {
+    case "openvpn", "ovpn": return "OVPN"
+    case "wireguard": return "WG"
+    default: return String(proto.uppercased().prefix(4))
+    }
+}
+
+/// Badge text for a config family the core reports (`family` / `families` in state).
+func familyLabel(_ family: String) -> String {
+    switch family.lowercased() {
+    case "v2ray": return "V2Ray"
+    case "openvpn": return "OpenVPN"
+    case "wireguard": return "WireGuard"
+    case "npv": return "NPV"
+    case "ssh": return "SSH"
+    case "dnstt": return "DNSTT"
+    default: return family.uppercased()
+    }
+}
+
 func formatBytes(_ bytes: UInt64) -> String {
     if bytes == 0 { return "0 B" }
     return ByteCountFormatter.string(fromByteCount: Int64(min(bytes, UInt64(Int64.max))), countStyle: .binary)

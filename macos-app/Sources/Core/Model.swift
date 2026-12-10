@@ -15,6 +15,8 @@ final class Model: ObservableObject {
     @Published var stack: [String] = []
     @Published var draft: [String: Any] = [:]
     @Published var toast: AppToastItem?
+    /// Number of bottom sheets on screen; the tab bar hides while any is open.
+    @Published var openSheets = 0
     private var toastAction: (() -> Void)?
     @Published var pingingIds: Set<String> = []
     @Published var about: [String: Any] = [:]
@@ -101,7 +103,7 @@ final class Model: ObservableObject {
     func boot() {
         guard !booted else { return }
         booted = true
-        let support = FileManager.default.homeDirectoryForCurrentUser
+        let support = UISnapshot.dataDir ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/V2Open", isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         let rules = support.appendingPathComponent("rulesets")
@@ -113,6 +115,12 @@ final class Model: ObservableObject {
             }
         }
         if code != 0 { DevLog.error("boot", "init failed: \(code)") }
+        if UISnapshot.active {
+            // Automated UI check: render only, no locks, schedulers, updaters or network.
+            refresh()
+            Task { await UISnapshot.run(self) }
+            return
+        }
         UILock.acquire()
         systemLight = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in
@@ -157,6 +165,16 @@ final class Model: ObservableObject {
 
     func call(_ method: String, _ args: [String: Any] = [:]) -> [String: Any] {
         v2RPC(method: method, args: args)
+    }
+
+    /// Same as `call`, but off the main thread. Use it for anything that may be slow (runs
+    /// shell commands, engine binaries or network) so the window keeps drawing meanwhile.
+    nonisolated func callAsync(_ method: String, _ args: [String: Any] = [:]) async -> [String: Any] {
+        let payload = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("{}".utf8)
+        return await Task.detached(priority: .userInitiated) {
+            let decoded = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+            return v2RPC(method: method, args: decoded)
+        }.value
     }
 
     private var needsLiveRuntime: Bool {
@@ -343,8 +361,12 @@ final class Model: ObservableObject {
         }
     }
 
+    /// `about` runs the engine binaries for their versions; never block the window on it.
     func refreshAbout() {
-        about = call("about")["data"] as? [String: Any] ?? [:]
+        Task {
+            let response = await callAsync("about")
+            about = response["data"] as? [String: Any] ?? [:]
+        }
     }
 
     func syncBackgroundScheduler() {

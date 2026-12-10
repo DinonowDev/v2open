@@ -29,60 +29,29 @@ enum ShareKit {
     }
 
     static func clashYAML(_ profile: [String: Any]) -> String {
-        let name = profile["remark"] as? String ?? "proxy"
-        let proto = (profile["protocol"] as? String ?? "").lowercased()
-        let server = profile["address"] as? String ?? ""
-        let port = jsonInt(profile["port"])
-        switch proto {
-        case "ss", "shadowsocks":
-            return """
-            proxies:
-              - name: \(name)
-                type: ss
-                server: \(server)
-                port: \(port)
-                cipher: \(profile["method"] as? String ?? "aes-128-gcm")
-                password: \(profile["password"] as? String ?? "")
-            """
-        case "vmess":
-            return """
-            proxies:
-              - name: \(name)
-                type: vmess
-                server: \(server)
-                port: \(port)
-                uuid: \(profile["uuid"] as? String ?? "")
-                alterId: 0
-                cipher: auto
-                tls: \((profile["tls"] as? String ?? "") != "none")
-                network: \(profile["network"] as? String ?? "tcp")
-            """
-        case "trojan":
-            return """
-            proxies:
-              - name: \(name)
-                type: trojan
-                server: \(server)
-                port: \(port)
-                password: \(profile["password"] as? String ?? profile["uuid"] as? String ?? "")
-                sni: \(profile["sni"] as? String ?? server)
-            """
-        default:
-            return """
-            proxies:
-              - name: \(name)
-                type: \(proto.isEmpty ? "vless" : proto)
-                server: \(server)
-                port: \(port)
-                uuid: \(profile["uuid"] as? String ?? "")
-                tls: \((profile["tls"] as? String ?? "") != "none")
-                network: \(profile["network"] as? String ?? "tcp")
-            """
-        }
+        ClashYAML.make(profile)
     }
 
     static func v2boxType() -> UTType {
         UTType(filenameExtension: "v2box") ?? .data
+    }
+
+    /// Save an OpenVPN profile as a standalone `.ovpn` file other clients can import.
+    @MainActor
+    static func exportOvpn(model: Model, profile: [String: Any]) {
+        let pid = profile["id"] as? String ?? ""
+        let preview = model.call("export_ovpn", ["id": pid])
+        guard preview["ok"] as? Bool != false else {
+            model.showToast(preview["error"] as? String ?? model.t("failed"), tone: .error)
+            return
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (preview["data"] as? [String: Any])?["file_name"] as? String ?? "openvpn.ovpn"
+        panel.allowedContentTypes = [UTType(filenameExtension: "ovpn") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let response = model.call("export_ovpn", ["id": pid, "path": url.path])
+        let failed = response["ok"] as? Bool == false
+        model.showToast(failed ? (response["error"] as? String ?? model.t("failed")) : model.t("saved"), tone: failed ? .error : .success)
     }
 }
 
@@ -115,6 +84,10 @@ struct ProfileShareSheet: View {
                         .padding(.bottom, 12)
                     }
                     VStack(spacing: 0) {
+                        if (profile["protocol"] as? String) == "openvpn" {
+                            shareRow(model.t("exportOvpn")) { ShareKit.exportOvpn(model: model, profile: profile) }
+                            SettingsDivider(inset: 14)
+                        }
                         shareRow(model.t("copyLink")) { ShareKit.copy(profile["link"] as? String ?? ""); model.showToast(model.t("saved"), tone: .success) }
                         SettingsDivider(inset: 14)
                         shareRow(model.t("copyJsonXray")) { copyJSON("xray") }

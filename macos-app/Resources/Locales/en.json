@@ -131,7 +131,9 @@
   "assetName": "File Name",
   "assetUrl": "Asset Url",
   "addRule": "Add Rule",
-  "moveRoutes": "Move to order routes",
+  "moveRoutes": "Rule order — the first matching rule wins",
+  "reorderRoutes": "Reorder",
+  "reorderDone": "Done",
   "edit": "Edit",
   "importPreset": "Import Predefined Rulesets",
   "importRoutes": "Import from Clipboard",
@@ -720,5 +722,14 @@
   "renameRouteSet": "Rename set",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "Reset all settings to defaults? Your configs are kept.",
+  "confirmErase": "Delete all configs and subscriptions? This cannot be undone.",
+  "aboutTagline": "A local macOS client. Your configs stay on this Mac.",
+  "engine": "Engine",
+  "shareGroup": "Share",
+  "copySubscriptionLink": "Copy subscription link",
+  "exportOriginalFile": "Export original file",
+  "exportOvpn": "Export .ovpn file",
+  "nothingToShare": "Nothing to share yet"
 }

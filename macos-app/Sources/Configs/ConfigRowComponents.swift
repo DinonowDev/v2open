@@ -149,19 +149,25 @@ struct ConfigRowIconButton: View {
 }
 
 struct ConfigRowMoreMenu<Content: View>: View {
+    var systemName = "ellipsis"
+    var label = "More"
+    /// Close the popover after any row is clicked.
+    var closeOnTap = false
     @State private var open = false
     @ViewBuilder var content: () -> Content
     var body: some View {
-        ConfigRowIconButton(systemName: "ellipsis", label: "More") {
+        ConfigRowIconButton(systemName: systemName, label: label) {
             open.toggle()
         }
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 content()
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 140)
+            .simultaneousGesture(TapGesture().onEnded { if closeOnTap { open = false } })
+            .buttonStyle(MoreMenuRowStyle())
+            .padding(6)
+            .frame(minWidth: 180)
+            .fixedSize()
         }
     }
 }
@@ -180,5 +186,31 @@ struct ConfigMiniButton: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(C.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Full-width, borderless row used for items in `ConfigRowMoreMenu`.
+struct MoreMenuRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        MoreMenuRow(configuration: configuration)
+    }
+}
+
+private struct MoreMenuRow: View {
+    let configuration: ButtonStyle.Configuration
+    @State private var hover = false
+    var body: some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(C.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(C.overlay.opacity(configuration.isPressed ? 0.14 : (hover ? 0.08 : 0)))
+            )
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
     }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SheetBackdrop<Content: View>: View {
+    @EnvironmentObject private var model: Model
     var onDismiss: () -> Void
     @ViewBuilder var content: () -> Content
 
@@ -17,6 +18,8 @@ struct SheetBackdrop<Content: View>: View {
             }
         }
         .transition(.opacity)
+        .onAppear { model.openSheets += 1 }
+        .onDisappear { model.openSheets = max(0, model.openSheets - 1) }
     }
 }
 
@@ -458,6 +461,7 @@ struct SettingsChipButton: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(filled ? Color.clear : tint.opacity(0.28), lineWidth: 1)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel(title)

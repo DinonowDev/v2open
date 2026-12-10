@@ -131,7 +131,9 @@
   "assetName": "文件名",
   "assetUrl": "资源 URL",
   "addRule": "添加规则",
-  "moveRoutes": "移动到路由顺序",
+  "moveRoutes": "规则顺序 — 第一条匹配的规则生效",
+  "reorderRoutes": "排序",
+  "reorderDone": "完成",
   "edit": "编辑",
   "importPreset": "导入预设规则集",
   "importRoutes": "从剪贴板导入",
@@ -720,5 +722,14 @@
   "undo": "Undo",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "将所有设置恢复为默认值？配置将保留。",
+  "confirmErase": "删除所有配置和订阅？此操作无法撤销。",
+  "aboutTagline": "本地 macOS 客户端。配置只保存在这台 Mac 上。",
+  "engine": "引擎",
+  "shareGroup": "分享",
+  "copySubscriptionLink": "复制订阅链接",
+  "exportOriginalFile": "导出原始文件",
+  "exportOvpn": "导出 .ovpn 文件",
+  "nothingToShare": "暂无可分享内容"
 }

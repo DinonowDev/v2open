@@ -131,7 +131,9 @@
   "assetName": "Tên tệp",
   "assetUrl": "URL tài nguyên",
   "addRule": "Thêm quy tắc",
-  "moveRoutes": "Sắp xếp lại thứ tự",
+  "moveRoutes": "Thứ tự quy tắc — quy tắc khớp đầu tiên được áp dụng",
+  "reorderRoutes": "Sắp xếp",
+  "reorderDone": "Xong",
   "edit": "Sửa",
   "importPreset": "Nhập bộ quy tắc có sẵn",
   "importRoutes": "Nhập từ clipboard",
@@ -720,5 +722,14 @@
   "undo": "Undo",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "Đặt lại mọi cài đặt về mặc định? Cấu hình của bạn được giữ lại.",
+  "confirmErase": "Xóa tất cả cấu hình và gói đăng ký? Không thể hoàn tác.",
+  "aboutTagline": "Ứng dụng macOS cục bộ. Cấu hình của bạn chỉ lưu trên máy Mac này.",
+  "engine": "Engine",
+  "shareGroup": "Chia sẻ",
+  "copySubscriptionLink": "Sao chép liên kết đăng ký",
+  "exportOriginalFile": "Xuất tệp gốc",
+  "exportOvpn": "Xuất tệp .ovpn",
+  "nothingToShare": "Chưa có gì để chia sẻ"
 }

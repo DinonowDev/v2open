@@ -131,7 +131,9 @@
   "assetName": "Имя файла",
   "assetUrl": "URL ресурса",
   "addRule": "Добавить правило",
-  "moveRoutes": "Переместить в порядок маршрутов",
+  "moveRoutes": "Порядок правил — срабатывает первое совпавшее",
+  "reorderRoutes": "Упорядочить",
+  "reorderDone": "Готово",
   "edit": "Изменить",
   "importPreset": "Импорт готовых наборов правил",
   "importRoutes": "Импортировать из буфера",
@@ -720,5 +722,14 @@
   "undo": "Undo",
   "speedUnitToggle": "Speed unit",
   "speedUnitMbpsHelp": "Show results in megabits per second (Mbps)",
-  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)"
+  "speedUnitMBpsHelp": "Show results in megabytes per second (MB/s)",
+  "confirmReset": "Сбросить все настройки по умолчанию? Конфигурации сохранятся.",
+  "confirmErase": "Удалить все конфигурации и подписки? Это действие необратимо.",
+  "aboutTagline": "Локальный клиент для macOS. Конфигурации остаются на этом Mac.",
+  "engine": "Движок",
+  "shareGroup": "Поделиться",
+  "copySubscriptionLink": "Копировать ссылку подписки",
+  "exportOriginalFile": "Экспорт исходного файла",
+  "exportOvpn": "Экспорт файла .ovpn",
+  "nothingToShare": "Пока нечем поделиться"
 }

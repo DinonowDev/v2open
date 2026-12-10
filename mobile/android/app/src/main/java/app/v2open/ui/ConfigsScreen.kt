@@ -1,9 +1,17 @@
 package app.v2open.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -56,6 +64,8 @@ fun ConfigsScreen(model: Model) {
         if (granted) model.sheet = Sheet.Scan else model.showToast(model.t("cameraDenied"), ToastTone.Warning)
     }
     val groups = filteredGroups(model, query)
+    // Back closes search before it leaves the page, like Esc on the Mac: first the text, then the field.
+    BackHandler(enabled = searching) { if (query.isNotEmpty()) query = "" else searching = false }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = PageLayout.horizontal, end = PageLayout.horizontal, bottom = PageLayout.bottom + PageLayout.tabBarClearance),
@@ -64,13 +74,19 @@ fun ConfigsScreen(model: Model) {
         item {
             PageHeader(model.t("configs")) {
                 val active = searching || query.isNotEmpty()
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape)
-                        .background(if (active) C.cyan.copy(alpha = 0.16f) else C.cardElevated)
-                        .border(1.dp, if (active) C.cyan.copy(alpha = 0.4f) else C.line, CircleShape)
-                        .quietClick { searching = !searching; if (!searching) query = "" },
-                    contentAlignment = Alignment.Center,
-                ) { Glyph(if (searching) Icons.Filled.Close else Icons.Filled.Search, 18.dp, if (active) C.cyan else C.text) }
+                // Closing the field keeps the filter (a dot says it is on), as on the Mac.
+                Box {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .background(if (active) C.cyan.copy(alpha = 0.16f) else C.cardElevated)
+                            .border(1.dp, if (active) C.cyan.copy(alpha = 0.4f) else C.line, CircleShape)
+                            .quietClick { searching = !searching },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(if (searching) Icons.Filled.Close else Icons.Filled.Search, 18.dp, if (active) C.cyan else C.text, description = model.t("search")) }
+                    if (query.isNotEmpty() && !searching) {
+                        Box(Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape).background(C.bgGradientTop).padding(1.5.dp).clip(CircleShape).background(C.cyan))
+                    }
+                }
             }
         }
         if (searching) {
@@ -90,7 +106,12 @@ fun ConfigsScreen(model: Model) {
             )
         }
         if (groups.isEmpty()) {
-            item { Mix(model.t("empty"), size = 13, color = C.muted, modifier = Modifier.padding(14.dp)) }
+            item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glyph(Icons.Outlined.Inbox, 30.dp, C.muted.copy(alpha = 0.7f))
+                    Mix(model.t("empty"), size = 13, color = C.muted)
+                }
+            }
         }
         items(groups, key = { it.optString("id") }) { group ->
             val gid = group.optString("id")
@@ -141,6 +162,7 @@ private fun sortLabel(model: Model) = model.t(
 @Composable
 private fun ConfigSearchField(query: String, onChange: (String) -> Unit, placeholder: String) {
     val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
@@ -162,6 +184,7 @@ private fun ConfigSearchField(query: String, onChange: (String) -> Unit, placeho
                 textStyle = if (latin) interStyle(14, FontWeight.Medium, C.text) else vazirStyle(14, FontWeight.Medium, C.text),
                 cursorBrush = SolidColor(C.cyan),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused },
             )
         }
@@ -211,20 +234,35 @@ private fun BarIcon(icon: ImageVector, onClick: () -> Unit) =
 private fun BarDivider() = Box(Modifier.width(1.dp).height(18.dp).background(C.line))
 
 @Composable
-private fun RowIcon(icon: ImageVector, active: Boolean = false, onClick: () -> Unit) {
+private fun RowIcon(icon: ImageVector, active: Boolean = false, description: String? = null, busy: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier.size(28.dp).clip(shape).background(C.overlay.copy(alpha = if (active) 0.08f else 0.04f))
-            .border(1.dp, C.line.copy(alpha = C.line.alpha * 0.9f), shape).quietClick(onClick = onClick),
+            .border(1.dp, C.line.copy(alpha = C.line.alpha * 0.9f), shape).alpha(if (busy) 0.45f else 1f)
+            .quietClick(enabled = !busy, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Glyph(icon, 15.dp, if (active) C.cyan else C.muted) }
+    ) { Glyph(icon, 15.dp, if (active) C.cyan else C.muted, description = description) }
+}
+
+/** The Mac's `groupSubtitle`: kind, then days left or expired, then the last update. */
+private fun groupSubtitle(model: Model, group: JSONObject): String {
+    if (group.optString("url").isBlank()) return model.t("custom")
+    val parts = mutableListOf(model.t("remoteGroup"))
+    val expire = group.optLong("expire")
+    if (expire > 0) {
+        val left = expire - System.currentTimeMillis() / 1000
+        parts += if (left <= 0) model.t("expired") else "${left / 86_400} ${model.t("daysLeft")}"
+    }
+    val updated = group.optLong("updated_at")
+    if (updated > 0) parts += shortDateTime(updated)
+    return parts.joinToString(" · ")
 }
 
 @Composable
 private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, selectedId: String, onToggle: () -> Unit) {
     val profiles = group.optJSONArray("profiles").objects()
     val name = group.optString("name").ifEmpty { model.t("local") }
-    val subtitle = if (group.optString("url").isBlank()) model.t("custom") else model.t("remoteGroup")
+    val subtitle = groupSubtitle(model, group)
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(if (LocalGlassy.current) C.text.copy(alpha = 0.06f) else C.card).border(1.dp, C.line, shape)) {
         Row(
@@ -232,7 +270,8 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Glyph(Icons.Filled.ChevronRight, 16.dp, C.cyan, Modifier.rotate(if (expanded) 90f else 0f))
+            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+            Glyph(Icons.AutoMirrored.Filled.KeyboardArrowRight, 16.dp, C.cyan, Modifier.rotate(if (expanded) (if (rtl) -90f else 90f) else 0f))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mix(name, size = 15, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
@@ -260,42 +299,59 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            RowIcon(Icons.Filled.Sensors) { model.ping(groupId = gid) }
-            RowIcon(Icons.Filled.Sync) { model.updateGroup(gid) }
-            group.optString("web_page").takeIf { it.startsWith("http") }?.let { web -> RowIcon(Icons.Outlined.AccountCircle) { runCatching { uri.openUri(web) } } }
-            group.optString("support_url").takeIf { it.startsWith("http") }?.let { sup -> RowIcon(Icons.Outlined.SupportAgent) { runCatching { uri.openUri(sup) } } }
-            RowIcon(Icons.Outlined.Edit) { model.sheet = Sheet.Input("rename", group.optString("name"), group) }
-            RowIcon(if (group.optBoolean("pinned")) Icons.Filled.PushPin else Icons.Outlined.PushPin, active = group.optBoolean("pinned")) { model.pinGroup(group) }
-            RowIcon(Icons.Outlined.Link) { model.sheet = Sheet.Input("group_url", group.optString("url"), group) }
-            RowIcon(Icons.Outlined.ContentCopy) { model.copyGroupLinks(gid) }
-            RowIcon(Icons.Outlined.IosShare) { model.openGroupShare(gid) }
-            RowIcon(Icons.Outlined.Delete) { model.clearGroup(group) }
+            val ids = profiles.map { it.optString("id") }
+            RowIcon(Icons.Filled.Sensors, description = model.t("pingAll"), busy = ids.isNotEmpty() && ids.all { it in model.pingingIds }) { model.ping(groupId = gid) }
+            RowIcon(Icons.Filled.Sync, description = model.t("update")) { model.updateGroup(gid) }
+            group.optString("web_page").takeIf { it.startsWith("http") }?.let { web -> RowIcon(Icons.Outlined.AccountCircle, description = model.t("openWebPage")) { runCatching { uri.openUri(web) } } }
+            group.optString("support_url").takeIf { it.startsWith("http") }?.let { sup -> RowIcon(Icons.Outlined.SupportAgent, description = model.t("openSupport")) { runCatching { uri.openUri(sup) } } }
+            RowIcon(Icons.Outlined.Edit, description = model.t("renameGroup")) { model.sheet = Sheet.Input("rename", group.optString("name"), group) }
+            RowIcon(if (group.optBoolean("pinned")) Icons.Filled.PushPin else Icons.Outlined.PushPin, active = group.optBoolean("pinned"), description = model.t(if (group.optBoolean("pinned")) "unpinGroup" else "pinGroup")) { model.pinGroup(group) }
+            RowIcon(Icons.Outlined.Link, description = model.t("setGroupUrl")) { model.sheet = Sheet.Input("group_url", group.optString("url"), group) }
+            RowIcon(Icons.Outlined.ContentCopy, description = model.t("copyAllLinks")) { model.copyGroupLinks(gid) }
+            RowIcon(Icons.Outlined.IosShare, description = model.t("shareGroup")) { model.openGroupShare(gid) }
+            RowIcon(Icons.Outlined.Delete, description = model.t("delete")) { model.clearGroup(group) }
         }
         if (expanded) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
             if (profiles.isEmpty()) {
                 Mix(model.t("empty"), size = 13, color = C.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
             } else {
-                for (profile in profiles) ProfileRow(model, profile, profile.optString("id") == selectedId)
+                profiles.forEachIndexed { index, profile ->
+                    if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp).height(1.dp).background(C.line.copy(alpha = C.line.alpha * 0.85f)))
+                    ProfileRow(model, profile, profile.optString("id") == selectedId)
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProfileRow(model: Model, profile: JSONObject, selected: Boolean) {
     val ping = profile.optInt("ping", -1)
     val port = profile.optInt("port")
     val created = profile.optLong("created_at")
+    val pid = profile.optString("id")
+    val busy = pid in model.pingingIds
+    val down = profile.optLong("download_bps")
+    val up = profile.optLong("upload_bps")
+    val rowShape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().padding(4.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().padding(4.dp).clip(rowShape)
             .background(if (selected) C.cyan.copy(alpha = 0.1f) else Color.Transparent)
+            .border(1.dp, if (selected) C.cyan.copy(alpha = 0.28f) else Color.Transparent, rowShape)
             .padding(start = 8.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(end = 10.dp).width(3.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) C.cyan else Color.Transparent))
         Row(
-            Modifier.weight(1f).quietClick { model.select(profile.optString("id")) },
+            // Long press opens the config menu (the Mac's right-click menu).
+            Modifier.weight(1f).combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onLongClick = { model.sheet = Sheet.ProfileMenu(profile) },
+                onClick = { model.select(pid) },
+            ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -308,12 +364,15 @@ private fun ProfileRow(model: Model, profile: JSONObject, selected: Boolean) {
                 Mix(profile.optString("remark"), size = 12, weight = FontWeight.Medium, maxLines = 1)
                 Mix("${profile.optString("address")}:${maxOf(port, 0)}", size = 11, color = C.muted, maxLines = 1)
                 if (created > 0) Mix("${model.t("createdAt")} · ${shortDateTime(created)}", size = 10, color = C.muted.copy(alpha = 0.8f), maxLines = 1)
+                // Download / upload from a throughput ping, the numbers the Download / Upload sorts use.
+                if (down > 0 || up > 0) Mix("\u2066↓ ${formatBps(down)}  ↑ ${formatBps(up)}\u2069", size = 10, color = C.muted.copy(alpha = 0.85f), maxLines = 1)
             }
-            Mix(PingMark.label(ping, model.t("pingTimeout")), size = 11, weight = FontWeight.Bold, color = PingMark.color(ping), maxLines = 1)
+            if (busy) CircularProgressIndicator(Modifier.size(14.dp), color = C.cyan, strokeWidth = 1.5.dp)
+            else Mix(PingMark.label(ping, model.t("pingTimeout")), size = 11, weight = FontWeight.Bold, color = PingMark.color(ping), maxLines = 1)
         }
         Row(Modifier.padding(start = 8.dp, end = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RowIcon(Icons.Filled.Sensors) { model.ping(id = profile.optString("id")) }
-            RowIcon(Icons.Filled.MoreHoriz) { model.sheet = Sheet.ProfileMenu(profile) }
+            RowIcon(Icons.Filled.Sensors, description = model.t("pingLabel"), busy = busy) { model.ping(id = pid) }
+            RowIcon(Icons.Filled.MoreHoriz, description = model.t("moreActions")) { model.sheet = Sheet.ProfileMenu(profile) }
         }
     }
 }

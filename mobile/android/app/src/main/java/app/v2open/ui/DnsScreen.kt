@@ -1,5 +1,6 @@
 package app.v2open.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -146,7 +147,7 @@ fun DnsItemsScreen(model: Model) {
                                 Mix(item.optString("name").ifEmpty { item.optString("id") }, size = 15, weight = FontWeight.SemiBold, maxLines = 1)
                                 Mix("${dnsKindLabel(kind)} · ${item.optString("server")}" + if (count > 0) " · $count IP" else "", size = 12, color = C.muted, maxLines = 1)
                             }
-                            Glyph(Icons.Filled.ChevronRight, 16.dp, C.muted.copy(alpha = 0.7f))
+                            Glyph(Icons.AutoMirrored.Filled.KeyboardArrowRight, 16.dp, C.muted.copy(alpha = 0.7f))
                         }
                     }
                     SettingsDivider(58.dp)

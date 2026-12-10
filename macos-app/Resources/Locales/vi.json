@@ -758,5 +758,12 @@
   "startOnBoot": "Khởi động cùng máy",
   "startOnBootHint": "Kết nối khi điện thoại khởi động, nếu đã cấp quyền VPN.",
   "alwaysOnVpn": "VPN luôn bật",
-  "alwaysOnVpnHint": "Cài đặt hệ thống"
+  "alwaysOnVpnHint": "Cài đặt hệ thống",
+  "npvPasswordHint": "Cấu hình NPV này cần mật khẩu",
+  "npvRecipient": "Cấu hình NPV này bị khóa cho thiết bị khác",
+  "moreActions": "Thao tác khác",
+  "vpnChannel": "Kết nối VPN",
+  "vpnInterfaceFailed": "Android không thể tạo giao diện VPN",
+  "appsTunnelNoteMobile": "Ứng dụng bị loại trừ hoàn toàn bỏ qua VPN, kể cả DNS. Trình duyệt có nút Trang web để gửi từng trang qua VPN hoặc trực tiếp.",
+  "appsDomainsNeedsAndroid10": "Quy tắc trang web cần Android 10 trở lên."
 }

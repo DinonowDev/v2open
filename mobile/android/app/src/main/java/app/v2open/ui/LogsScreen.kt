@@ -165,7 +165,7 @@ private fun HeroCard(model: Model, kind: String, data: JSONObject, shown: String
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LogStat(Icons.AutoMirrored.Filled.FormatAlignLeft, model.t("logLines"), data.optInt("lines").toString(), C.cyan)
+            LogStat(Icons.AutoMirrored.Filled.FormatAlignLeft, model.t("logLines"), (data.optInt("lines").takeIf { it > 0 } ?: data.optString("text").lines().count { it.isNotBlank() }).toString(), C.cyan)
             LogStat(Icons.Outlined.Storage, model.t("memory"), if (size == 0L) "—" else formatBytes(size), C.speedUp)
             LogStat(Icons.Filled.Tune, model.t("log"), levelLabel(model, model.settings.optString("loglevel", "none")), C.accent)
         }

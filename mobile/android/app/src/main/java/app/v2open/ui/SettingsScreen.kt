@@ -91,6 +91,8 @@ fun SettingsScreen(model: Model) {
                 SettingsDivider()
                 SettingsToggleRow(model.t("smartConnect"), model.t("smartConnectHint"), s.optBoolean("smart_connect", false)) { model.set("smart_connect", it) }
                 SettingsDivider()
+                SettingsToggleRow(model.t("autoConnectBest"), model.t("autoConnectBestHint"), s.optBoolean("auto_connect_best", false)) { model.set("auto_connect_best", it) }
+                SettingsDivider()
                 SettingsSelectRow(
                     model.t("smartStrategy"), Icons.Filled.Flag, s.optString("smart_strategy", "winner"),
                     listOf("winner" to model.t("smartWinner"), "urltest" to model.t("smartUrltest")),
@@ -120,6 +122,14 @@ fun SettingsScreen(model: Model) {
                 SettingsNavRow(Icons.Filled.VpnLock, model.t("alwaysOnVpn"), value = model.t("alwaysOnVpnHint")) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
+            }
+            SettingsSectionLabel(model.t("notificationsSection"))
+            SettingsCard {
+                SettingsToggleRow(model.t("notifyDisconnect"), model.t("notifyDisconnectHint"), s.optBoolean("notify_disconnect", true)) { model.set("notify_disconnect", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("notifyErrors"), model.t("notifyErrorsHint"), s.optBoolean("notify_errors", true)) { model.set("notify_errors", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("notifySubscription"), model.t("notifySubscriptionHint"), s.optBoolean("notify_subscription", true)) { model.set("notify_subscription", it) }
             }
         }
 

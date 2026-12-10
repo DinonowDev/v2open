@@ -1,5 +1,6 @@
 package app.v2open.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,8 +57,6 @@ fun RoutingScreen(model: Model) {
                     Mix(model.t("strategyInfo"), size = 12, color = C.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
                     SettingsDivider()
                     SettingsToggleRow(model.t("routeOnly"), model.t("routeOnlyInfo"), s.optBoolean("route_only", true)) { model.set("route_only", it) }
-                    SettingsDivider()
-                    SettingsToggleRow(model.t("apple"), model.t("appleInfo"), s.optBoolean("apple_direct", false)) { model.set("apple_direct", it) }
                     SettingsDivider()
                     SettingsToggleRow(model.t("sniffing"), model.t("sniffingInfo"), s.optBoolean("sniffing", true)) { model.set("sniffing", it) }
                     SettingsDivider()
@@ -289,7 +288,7 @@ private fun RouteRow(model: Model, id: String, ids: List<String>, reorder: Boole
             MoveButton(Icons.Filled.ArrowUpward, index > 0) { move(model, ids, index, -1) }
             MoveButton(Icons.Filled.ArrowDownward, index < ids.lastIndex) { move(model, ids, index, 1) }
         } else {
-            Box(Modifier.quietClick { openRule(model, rule) }) { Glyph(Icons.Filled.ChevronRight, 16.dp, C.muted.copy(alpha = 0.7f)) }
+            Box(Modifier.quietClick { openRule(model, rule) }) { Glyph(Icons.AutoMirrored.Filled.KeyboardArrowRight, 16.dp, C.muted.copy(alpha = 0.7f)) }
         }
     }
 }
@@ -481,7 +480,7 @@ fun RouteEditorScreen(model: Model) {
                 }
                 if (rows.isEmpty()) Mix(model.t("ruleMatcherHint"), size = 12, color = C.muted)
                 Row(Modifier.quietClick { advanced = !advanced }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Glyph(if (advanced) Icons.Filled.KeyboardArrowDown else Icons.Filled.ChevronRight, 14.dp, C.muted)
+                    Glyph(if (advanced) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, 14.dp, C.muted)
                     Mix(model.t("routeAdvanced"), size = 13, weight = FontWeight.Medium, color = C.muted)
                 }
                 if (advanced) {
@@ -500,7 +499,7 @@ fun RouteEditorScreen(model: Model) {
                 flattenMatchers(rows.map { it.kind to it.value }, route)
                 if (id.isNotEmpty()) route.put("id", id)
                 error = ""
-                model.call("save_route", JSONObject().put("route", route)) { model.pop() }
+                model.call("save_route", JSONObject().put("route", route), onError = { error = it }) { model.pop() }
             }
             if (id.isNotEmpty()) SheetActionButton(model.t("deleteRule"), danger = true, icon = Icons.Outlined.Delete) {
                 model.call("delete_route", JSONObject().put("id", id)) { model.pop() }

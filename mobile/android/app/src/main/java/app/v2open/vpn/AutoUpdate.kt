@@ -47,7 +47,7 @@ class AutoUpdateJob : JobService() {
             try {
                 Tunnel.ensureCore(applicationContext)
                 // Runs the due downloads outside the core lock and saves the results (see `offlock.rs`).
-                V2Core.rpc("tick")
+                V2Core.rpc("tick").optJSONObject("data")?.let { Alerts.subscriptions(applicationContext, it) }
             } finally {
                 jobFinished(params, false)
             }

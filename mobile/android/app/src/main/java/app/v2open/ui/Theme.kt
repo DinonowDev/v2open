@@ -50,7 +50,9 @@ object C {
     private val switchOffP = Pair(rgb(0.78, 0.81, 0.86), rgb(0.22, 0.22, 0.24))
     private val powerOffTopP = Pair(rgb(0.82, 0.86, 0.92), rgb(0.14, 0.19, 0.28))
     private val powerOffBottomP = Pair(rgb(0.68, 0.74, 0.82), rgb(0.08, 0.11, 0.17))
-    private val materialP = Pair(rgb(1.0, 1.0, 1.0, 0.72), rgb(0.11, 0.16, 0.24, 0.78))
+    // Opaque on purpose: Android has no backdrop blur like the Mac material, so any
+    // transparency lets scrolled text show through the floating tab bar.
+    private val materialP = Pair(rgb(1.0, 1.0, 1.0), rgb(0.11, 0.16, 0.24))
 
     @Composable @ReadOnlyComposable
     private fun pick(p: Pair) = if (LocalLight.current) p.light else p.dark

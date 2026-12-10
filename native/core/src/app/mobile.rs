@@ -37,6 +37,54 @@ fn per_app_packages(settings: &Value) -> Option<(&'static str, Vec<String>)> {
     }
 }
 
+/// Browser site rules on Android: `per_app_domains` keyed by package name, as `package_name` route
+/// rules (sing-box asks the app which package owns a connection). Returns the rules and the package
+/// list for the tun after the change: an excluded app with VPN / block sites must still enter the
+/// VPN, so it leaves `exclude_package` and a `package_name → direct` rule after its sites keeps the
+/// rest of it off the VPN, like the Mac's exclude rule after the site rules.
+pub(super) fn package_site_rules(settings: &Value, per_app: Option<(&'static str, Vec<String>)>) -> (Vec<Value>, Option<(&'static str, Vec<String>)>) {
+    let Some((key, mut packages)) = per_app else { return (Vec::new(), None) };
+    let mut rules = Vec::new();
+    let mut kept_in = Vec::new();
+    for package in &packages {
+        let Some(entries) = settings["per_app_domains"].get(package.as_str()).and_then(|v| v.as_array()) else { continue };
+        let site = crate::builder::site_rules(entries, "package_name", json!([package]));
+        if site.is_empty() {
+            continue;
+        }
+        if key == "exclude_package" {
+            // Direct-only sites change nothing for an app that skips the VPN anyway.
+            if site.iter().all(|r| r["outbound"] == "direct") {
+                continue;
+            }
+            rules.extend(site);
+            rules.push(json!({"action": "route", "outbound": "direct", "package_name": [package]}));
+            kept_in.push(package.clone());
+        } else {
+            rules.extend(site);
+        }
+    }
+    packages.retain(|p| !kept_in.contains(p));
+    let per_app = if packages.is_empty() { None } else { Some((key, packages)) };
+    (rules, per_app)
+}
+
+/// Puts the site rules right after the leading `sniff` rule (they need the sniffed domain and must
+/// run before any other rule), or first when there is none.
+pub(super) fn insert_site_rules(config: &mut Value, site: Vec<Value>) {
+    if site.is_empty() {
+        return;
+    }
+    let Some(rules) = config["route"]["rules"].as_array_mut() else {
+        config["route"]["rules"] = json!(site);
+        return;
+    };
+    let at = rules.iter().position(|r| r["action"] == "sniff").map(|i| i + 1).unwrap_or(0);
+    for (offset, rule) in site.into_iter().enumerate() {
+        rules.insert(at + offset, rule);
+    }
+}
+
 /// Smart Connect on the phone hands every ready profile to sing-box's urltest; one xray process
 /// each would be too many, so larger sets are dialed by sing-box itself (the Mac races down to 8).
 const MAX_XRAY_FRONTS: usize = 8;
@@ -93,7 +141,7 @@ impl Core {
         settings["lan_sharing"] = json!(false);
         // Android cannot tell sing-box which process owns a connection, so per-app routing is done by
         // the VPN itself: the tun inbound gets the package list and the process-name rules are left out.
-        let per_app = per_app_packages(&settings);
+        let (site_rules, per_app) = package_site_rules(&settings, per_app_packages(&settings));
         settings["per_app_mode"] = json!("off");
         // Like the Mac: xray dials every profile it can (and does the routing when it can do it all),
         // sing-box keeps the tun and reaches it on a local SOCKS port. Its server addresses leave the
@@ -122,6 +170,7 @@ impl Core {
             }
         };
         crate::builder::exclude_tunnel_addresses(&mut config, &self.bypass);
+        insert_site_rules(&mut config, site_rules);
         if let Some((key, packages)) = per_app {
             if let Some(inbounds) = config["inbounds"].as_array_mut() {
                 for inbound in inbounds.iter_mut().filter(|i| i["type"].as_str() == Some("tun")) {

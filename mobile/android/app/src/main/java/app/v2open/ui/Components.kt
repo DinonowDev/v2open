@@ -1,5 +1,6 @@
 package app.v2open.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -47,8 +48,8 @@ fun Modifier.quietClick(enabled: Boolean = true, onClick: () -> Unit): Modifier 
 }
 
 @Composable
-fun Glyph(icon: ImageVector, size: Dp, tint: Color, modifier: Modifier = Modifier) =
-    Icon(icon, contentDescription = null, tint = tint, modifier = modifier.size(size))
+fun Glyph(icon: ImageVector, size: Dp, tint: Color, modifier: Modifier = Modifier, description: String? = null) =
+    Icon(icon, contentDescription = description, tint = tint, modifier = modifier.size(size))
 
 @Composable
 fun SoftSwitch(isOn: Boolean, onChange: (Boolean) -> Unit) {
@@ -151,8 +152,15 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(percent = 50)
     // The Mac tab strip keeps Home on the left in RTL languages too.
     CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+    // A backdrop under the floating bar: page text scrolling past must not show in the gap
+    // between the capsule and the screen edge (Android has no blur to hide it).
+    Box(
+        modifier.fillMaxWidth().background(
+            Brush.verticalGradient(0f to Color.Transparent, 0.4f to C.bgGradientBottom, 1f to C.bgGradientBottom),
+        ),
+    ) {
     Row(
-        modifier
+        Modifier
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 4.dp)
             .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = if (LocalLight.current) 0.10f else 0.28f))
             .clip(shape)
@@ -179,6 +187,7 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier) {
                 Mix(title, size = 10, weight = FontWeight.SemiBold, color = tint, maxLines = 1)
             }
         }
+    }
     }
     }
 }
@@ -324,7 +333,7 @@ fun SettingsNavRow(icon: ImageVector, title: String, value: String = "", tint: C
         }
         Mix(title, size = 15, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) Mix(value, size = 13, color = C.muted, maxLines = 1)
-        if (chevron) Glyph(Icons.Filled.ChevronRight, 16.dp, C.muted.copy(alpha = 0.7f))
+        if (chevron) Glyph(Icons.AutoMirrored.Filled.KeyboardArrowRight, 16.dp, C.muted.copy(alpha = 0.7f))
     }
 }
 

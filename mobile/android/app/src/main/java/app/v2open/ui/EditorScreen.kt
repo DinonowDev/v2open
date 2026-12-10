@@ -240,7 +240,7 @@ private class Ed(val model: Model) {
             edit("xhttp_extra", "XHTTP extra JSON", Icons.Filled.DataObject)
         }
         edit("host", "Host", Icons.Filled.Language)
-        edit("path", "Path", Icons.Filled.ChevronRight)
+        edit("path", "Path", Icons.Filled.Route)
     }
 
     @Composable

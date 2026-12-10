@@ -2,6 +2,7 @@ package app.v2open.ui
 
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 /** Ports of Shared/ViewFormatting.swift. */
 fun protocolBadge(proto: String): String = when (proto.lowercase()) {
@@ -27,14 +28,20 @@ fun formatBytes(bytes: Long): String {
     var value = bytes.toDouble()
     var unit = 0
     while (value >= 1024 && unit < units.lastIndex) { value /= 1024; unit++ }
-    return if (unit == 0) "$bytes B" else String.format(if (value >= 100) "%.0f %s" else "%.1f %s", value, units[unit])
+    return if (unit == 0) "$bytes B" else String.format(Locale.US, if (value >= 100) "%.0f %s" else "%.1f %s", value, units[unit])
 }
 
-fun formatBps(bytesPerSecond: Long): String = if (bytesPerSecond <= 0) "—" else "${formatBytes(bytesPerSecond)}/s"
+/** Same as the Mac `formatBps`: decimal units, so both apps show the same speed. ASCII digits always. */
+fun formatBps(bytesPerSecond: Long): String = when {
+    bytesPerSecond <= 0 -> "—"
+    bytesPerSecond >= 1_000_000 -> String.format(Locale.US, "%.1f MB/s", bytesPerSecond / 1_000_000.0)
+    bytesPerSecond >= 1_000 -> String.format(Locale.US, "%.0f KB/s", bytesPerSecond / 1_000.0)
+    else -> "$bytesPerSecond B/s"
+}
 
 fun formatElapsed(seconds: Long): String {
     val s = maxOf(0, seconds)
-    return String.format("%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+    return String.format(Locale.US, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
 }
 
 /** Wrapped in a left-to-right isolate so "12/10/26, 6:46 PM" keeps its order inside RTL text. */

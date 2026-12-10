@@ -13,6 +13,25 @@ import java.io.File
 object Tunnel {
     @Volatile private var opened = false
 
+    /**
+     * App language, kept by the app (every state change) and by [settings], so the service, tile and
+     * widget can show translated text without a blocking `state` call.
+     */
+    @Volatile var language: String = "en"
+
+    fun text(context: Context, key: String, vars: Map<String, String> = emptyMap()): String =
+        vars.entries.fold(app.v2open.core.Locales.string(context.applicationContext, key, language)) { t, (k, v) -> t.replace("{$k}", v) }
+
+    /** Turns the service's English failures into the app's language (the core's own errors stay stable). */
+    fun localizeError(context: Context, message: String): String = when {
+        message == PERMISSION_DENIED -> text(context, "vpnPermissionDenied")
+        message == INTERFACE_FAILED -> text(context, "vpnInterfaceFailed")
+        else -> message
+    }
+
+    const val PERMISSION_DENIED = "VPN permission was not granted"
+    const val INTERFACE_FAILED = "android: the VPN interface could not be created"
+
     data class Plan(val path: String, val title: String, val id: String)
 
     /** Opens the shared core once per process; opening it again would drop its runtime state. */
@@ -43,7 +62,9 @@ object Tunnel {
 
     fun settings(context: Context): JSONObject {
         ensureCore(context)
-        return V2Core.rpc("state").optJSONObject("data")?.optJSONObject("settings") ?: JSONObject()
+        val settings = V2Core.rpc("state").optJSONObject("data")?.optJSONObject("settings") ?: JSONObject()
+        language = settings.optString("language", "en").ifEmpty { "en" }
+        return settings
     }
 
     /** Name of the running config ("Smart" for Smart Connect), as Home shows it. */
@@ -84,7 +105,10 @@ object Tunnel {
     /** Builds the sing-box config (`mobile_config`) and writes it for the service. Blocking. */
     fun plan(context: Context, smart: Boolean? = null): Result<Plan> {
         ensureCore(context)
-        val useSmart = smart ?: settings(context).optBoolean("smart_connect")
+        val settings = settings(context)
+        val useSmart = smart ?: settings.optBoolean("smart_connect")
+        // "Auto connect to best server", as on the Mac: the lowest ping becomes the selected config.
+        if (!useSmart && settings.optBoolean("auto_connect_best")) V2Core.rpc("pick_best")
         // The core runs xray (shipped as libxray.so) in front of sing-box, like the Mac app.
         val xray = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
         val args = JSONObject().put("smart", useSmart)
@@ -99,7 +123,7 @@ object Tunnel {
 
     /** Plans and starts the service; null when started, else the error. Needs VPN consent already. */
     fun start(context: Context, smart: Boolean? = null): String? {
-        if (VpnService.prepare(context) != null) return "VPN permission was not granted"
+        if (VpnService.prepare(context) != null) return text(context, "vpnPermissionDenied")
         val plan = plan(context, smart).getOrElse { return it.message }
         BoxVpnService.start(context, plan)
         return null

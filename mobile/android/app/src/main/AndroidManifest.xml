@@ -41,6 +41,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="v2open" />
             </intent-filter>
+            <!-- Long press on the Quick Settings tile opens the app. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
             <!-- Share a link or subscription text from another app into V2Open. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

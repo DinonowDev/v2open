@@ -93,4 +93,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // JVM unit tests for pure helpers (formatting, parsing): ./gradlew testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM unit tests (the Android stub throws).
+    testImplementation("org.json:json:20240303")
 }

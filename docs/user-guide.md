@@ -101,7 +101,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
 | `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. |
-| `notify_disconnect` | `true` | macOS notification when the tunnel drops without a manual disconnect. |
+| `notify_disconnect` | `true` | Notification when the tunnel drops without a manual disconnect (Android: another VPN took over or it was turned off in system settings). |
 | `notify_errors` | `true` | Notification on connect failure or tunnel error phase. |
 | `notify_subscription` | `true` | Warn when a subscription group is expiring (≤3 days), expired, or ≥90% quota used. |
 | `allow_insecure` | `false` | TLS skip verify |
@@ -121,7 +121,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `sub_auto_update` | `false` | Refresh subscription groups (on Android also in the background, checked hourly) |
 | `sub_auto_interval_hours` | `24` | 6 / 12 / 24 / 48 / 72 |
 | `throughput_test` | `false` | Extra ping metric |
-| `auto_connect_best` | `false` | `pick_best` on connect |
+| `auto_connect_best` | `false` | `pick_best` on connect (Android: also from the tile, widget and boot) |
 | `smart_connect` | `false` | Observatory-style switching |
 | `smart_strategy` | `winner` | `winner` / `urltest` |
 | `smart_interval` | `1m` | Probe cadence |
@@ -144,7 +144,7 @@ From Settings:
   - **Where it works:** TUN mode (admin prompt), with sing-box or Xray as the engine (sing-box sits in front of Xray and applies these rules). In system-proxy mode only apps that use the system proxy reach V2Open at all, so an "include" list cannot capture other apps, and macOS can hide other apps' sockets from the core, in which case nothing matches; use TUN for per-app rules. The macOS VPN extension (Packet Tunnel) sees every connection as its own, so while the list is in use V2Open connects with its own tunnel/proxy (the **Mode** setting) instead.
   - DNS lookups on macOS go through the system resolver (`mDNSResponder`), so they cannot be tied to an app; per-app DNS rules only catch apps that resolve on their own.
   - **Site rules for browsers** — Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi and other browsers in the list get a globe button. Open it to add domains (or paste a link; only its host is kept), each set to **VPN** or **Direct** and matched as *domain + subdomains*, *exact domain* or *contains*. Site rules override the browser's own include/exclude, so you can exclude a browser but send one site through the VPN, or include it but keep your bank direct. HTTPS hides page paths, so rules work per domain, not per URL. Saved in `per_app_domains` as `{"<process name>": [{"value", "match": "suffix"|"domain"|"keyword", "action": "proxy"|"direct"}]}`; included in backups and exports with the other settings. They apply only while the mode is include or exclude and the browser is in the list.
-  - **Android** — the list is package names in `per_app_packages` (Settings → Network → App tunnel), applied by Android's VPN itself.
+  - **Android** — the list is package names in `per_app_packages` (Settings → Network → App tunnel), applied by Android's VPN itself, so an excluded app skips the VPN including its DNS. Browsers get the same **Sites** button (Android 10+), saved in `per_app_domains` under the package name (`com.android.chrome`); an excluded browser with VPN sites is kept in the VPN and the rest of it is sent direct by a `package_name` rule.
 - **Start on boot** (Android) — `start_on_boot`, default off: connect after the phone starts if VPN permission was given. Android's own **Always-on VPN** (Settings → Network → Always-on VPN opens it) also starts V2Open's tunnel.
 - **Apply system proxy** — `apply_system_proxy` (default true) when in proxy mode.
 
@@ -204,6 +204,8 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
 
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
+
+On Android the VPN notification shows the config, ↓/↑ speeds (every 2 s) and a **Disconnect** button. **Settings → Notifications** has the same three alert switches as the Mac (unexpected disconnect, connection errors, subscription limits); Android 13+ asks for notification permission on first start.
 
 On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
 

@@ -767,5 +767,13 @@
   "appsTunnelNoteMobile": "Aplikasi yang dikecualikan sepenuhnya melewati VPN, termasuk DNS-nya. Browser punya tombol Situs untuk mengirim situs tertentu lewat VPN atau langsung.",
   "appsDomainsNeedsAndroid10": "Aturan situs memerlukan Android 10 atau lebih baru.",
   "shareQrImage": "Bagikan gambar QR",
-  "downloadApk": "Unduh APK"
+  "downloadApk": "Unduh APK",
+  "onDemandExplainerMobile": "On Demand menyambung, memutus, atau membiarkan VPN saat jaringan ponsel berubah (Wi-Fi, data seluler, Ethernet), bahkan saat aplikasi ditutup.",
+  "onDemandReorderMobile": "Aturan dicek dari atas ke bawah; yang pertama cocok dengan jaringan yang dipakai. Bertindak saat jaringan berubah, jadi sambung atau putus manual bertahan sampai perubahan berikutnya. Pakai panah untuk mengurutkan.",
+  "demandLocation": "Nama Wi-Fi di latar belakang",
+  "demandLocationHint": "Aturan dengan nama Wi-Fi butuh izin lokasi “Izinkan sepanjang waktu”; jika tidak, Android menyembunyikan namanya.",
+  "demandBattery": "Sambung saat aplikasi ditutup",
+  "demandBatteryHint": "Android bisa memblokir VPN yang dimulai dari latar belakang. Atur penggunaan baterai V2Open ke “Tidak dibatasi”; sampai itu, On Demand mengirim notifikasi yang Anda ketuk untuk menyambung.",
+  "demandConnectBlocked": "Aturan Anda meminta tersambung di jaringan ini, tetapi Android tidak mengizinkan V2Open mulai di latar belakang. Ketuk untuk menyambung.",
+  "demandWatching": "Memantau perubahan jaringan"
 }

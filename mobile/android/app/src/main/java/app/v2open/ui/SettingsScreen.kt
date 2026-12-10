@@ -57,6 +57,8 @@ fun SettingsScreen(model: Model) {
                     listOf("small" to model.t("sizeSmall"), "medium" to model.t("sizeMedium"), "large" to model.t("sizeLarge")),
                 ) { model.set("connect_button_size", it) }
                 SettingsDivider()
+                SettingsToggleRow(model.t("legacySlider"), isOn = s.optBoolean("legacy_slider", false)) { model.set("legacy_slider", it) }
+                SettingsDivider()
                 SettingsNavRow(Icons.Filled.Restore, model.t("resetAppearance"), chevron = false) { model.resetAppearance() }
                 SettingsDivider()
                 SettingsToggleRow(model.t("autoCheckUpdates"), model.t("autoCheckUpdatesHint"), s.optBoolean("app_update_check", true)) { model.set("app_update_check", it) }
@@ -118,6 +120,8 @@ fun SettingsScreen(model: Model) {
                 SettingsNavRow(Icons.Filled.Tune, model.t("xrayAdvanced")) { model.push("xray_advanced") }
                 SettingsDivider(58.dp)
                 SettingsNavRow(Icons.Filled.Apps, model.t("apps"), value = appsModeLabel(model)) { model.push("apps") }
+                SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.WifiProtectedSetup, model.t("onDemandTitle"), value = if (s.optBoolean("on_demand")) model.t("enabled") else "") { model.push("on_demand") }
             }
             SettingsCard {
                 SettingsToggleRow(model.t("startOnBoot"), model.t("startOnBootHint"), s.optBoolean("start_on_boot", false)) { model.set("start_on_boot", it) }

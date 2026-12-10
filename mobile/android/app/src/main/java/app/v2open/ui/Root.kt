@@ -59,6 +59,7 @@ fun Root(model: Model) {
                     "network_settings" -> NetworkScreen(model)
                     "warp" -> WarpScreen(model)
                     "clash_status" -> ClashScreen(model)
+                    "on_demand" -> OnDemandScreen(model)
                     "terms" -> LegalScreen(model, terms = true)
                     "privacy" -> LegalScreen(model, terms = false)
                     "xray_advanced" -> XrayAdvancedScreen(model)

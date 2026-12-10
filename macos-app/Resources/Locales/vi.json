@@ -767,5 +767,13 @@
   "appsTunnelNoteMobile": "Ứng dụng bị loại trừ hoàn toàn bỏ qua VPN, kể cả DNS. Trình duyệt có nút Trang web để gửi từng trang qua VPN hoặc trực tiếp.",
   "appsDomainsNeedsAndroid10": "Quy tắc trang web cần Android 10 trở lên.",
   "shareQrImage": "Chia sẻ ảnh QR",
-  "downloadApk": "Tải APK"
+  "downloadApk": "Tải APK",
+  "onDemandExplainerMobile": "On Demand kết nối, ngắt hoặc giữ nguyên VPN khi mạng của điện thoại thay đổi (Wi-Fi, dữ liệu di động, Ethernet), kể cả khi ứng dụng đã đóng.",
+  "onDemandReorderMobile": "Quy tắc được kiểm tra từ trên xuống; quy tắc đầu tiên khớp với mạng sẽ được áp dụng. Chỉ hoạt động khi mạng thay đổi, nên kết nối hoặc ngắt thủ công được giữ đến lần thay đổi sau. Dùng mũi tên để sắp xếp.",
+  "demandLocation": "Tên Wi-Fi khi chạy nền",
+  "demandLocationHint": "Quy tắc có tên Wi-Fi cần quyền vị trí “Luôn cho phép”; nếu không Android sẽ ẩn tên.",
+  "demandBattery": "Kết nối khi ứng dụng đóng",
+  "demandBatteryHint": "Android có thể chặn khởi động VPN từ nền. Đặt mức dùng pin của V2Open thành “Không hạn chế”; trước đó On Demand sẽ gửi thông báo để bạn chạm vào kết nối.",
+  "demandConnectBlocked": "Quy tắc của bạn yêu cầu kết nối trên mạng này nhưng Android không cho V2Open khởi động ở nền. Chạm để kết nối.",
+  "demandWatching": "Đang theo dõi thay đổi mạng"
 }

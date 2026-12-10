@@ -11,6 +11,7 @@ import android.net.VpnService
 import app.v2open.vpn.BoxVpnService
 import app.v2open.vpn.AutoUpdate
 import app.v2open.vpn.Alerts
+import app.v2open.vpn.OnDemand
 import app.v2open.vpn.Tunnel
 import app.v2open.vpn.V2Widget
 import app.v2open.vpn.VpnState
@@ -125,6 +126,7 @@ class Model(private val context: Context) {
         scope.launch {
             io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
             AutoUpdate.sync(context, settings)
+            io { OnDemand.sync(context, settings) }
             refreshSubscriptionsOnLaunch()
             updateDismissed = updatePrefs.getString("dismissed", "").orEmpty()
             if (settings.optBoolean("app_update_check", true)) { delay(5_000); checkForUpdates(interactive = false) }
@@ -238,8 +240,9 @@ class Model(private val context: Context) {
             val reply = io { V2Core.rpc("set", JSONObject().put("key", key).put("value", value)) }
             refresh()
             V2Widget.update(context)
+            val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
+            if (key == "on_demand" || key == "on_demand_text") io { OnDemand.sync(context, saved, recheck = true) }
             if (key in autoUpdateKeys) {
-                val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
                 AutoUpdate.sync(context, saved)
             }
         }
@@ -682,7 +685,7 @@ class Model(private val context: Context) {
     fun resetAppearance() {
         scope.launch {
             io {
-                for ((key, value) in listOf("theme" to "dark", "glassy" to false, "connect_button_size" to "medium")) {
+                for ((key, value) in listOf("theme" to "dark", "glassy" to false, "connect_button_size" to "medium", "legacy_slider" to false)) {
                     V2Core.rpc("set", JSONObject().put("key", key).put("value", value))
                 }
             }

@@ -87,7 +87,8 @@ fun ToolsScreen(model: Model) {
                         Shortcut(Icons.Filled.Apps, model.t("apps"), C.pingWarn) { model.push("apps") },
                         Shortcut(Icons.Filled.History, model.t("backup"), C.cyan) { model.push("backup") },
                         Shortcut(Icons.Filled.SettingsEthernet, model.t("networkSection"), C.green) { model.push("network_settings") },
-                Shortcut(Icons.Filled.Hub, model.t("clashApi"), C.accent) { model.push("clash_status") },
+                        Shortcut(Icons.Filled.Hub, model.t("clashApi"), C.accent) { model.push("clash_status") },
+                        Shortcut(Icons.Filled.WifiProtectedSetup, model.t("onDemandTitle"), C.cyan) { model.push("on_demand") },
                     ),
                 )
             }

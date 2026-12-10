@@ -95,7 +95,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `glassy` | `false` | Extra translucency |
 | `connect_button_size` | `medium` | `small` / `medium` / `large` |
 | `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns` |
-| `legacy_slider` | `false` | Slide-to-connect |
+| `legacy_slider` | `false` | Slide-to-connect (Android too: Settings → Appearance) |
 | `fab_fixed` | `false` | Floating connect button |
 | `fab_home_only` | `false` | FAB only on Home |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
@@ -138,7 +138,8 @@ From Settings:
 - **Inbounds / network** — SOCKS/HTTP ports, LAN sharing, Clash API port (`clash_port`, default 9097), MTU, include local/all/APNs/cellular, kill switch, fragment, sniffing.
 - **MTU optimizer** — **Run MTU test** finds the largest packet your path carries and sets the tunnel MTU (576–1500); **Optimize MTU on connect** runs it after each connect. If the test endpoint does not answer, the MTU is left as it was. The **Min upload / Max download MTU** fields above it belong to MasterDNS and do not limit this test. On Android the same page is Settings → Network → Network, without the SOCKS/HTTP/LAN ports (the phone tunnel has no local listeners).
 - **Speed test settings** — `speed_mode` `http` / `tcp` / `icmp`, `speed_endpoint`, `speed_timeout`, `speed_concurrency`.
-- **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN.
+- **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN. Rules are checked top to bottom and the first one matching the network (Wi-Fi with optional names, Ethernet, cellular, any) connects, disconnects or ignores; with no rules it connects on every network.
+  - **Android** — Settings → Network → On Demand (also in Tools). While it is on, a silent notification keeps a network watcher running so it works with the app closed. It acts when the network changes, so a manual connect or disconnect stays until the next change. Rules with Wi-Fi names need location set to **Allow all the time**, and Android may block a background VPN start unless V2Open's battery use is **Unrestricted**; the page offers both, and a blocked start shows a notification that connects on tap. Arrows reorder rules.
 - **Clash API** — `clash_status`, `clash_select`, `clash_delay`, `clash_close`.
 - **Per-app (App tunnel)** — `per_app_mode` `off` / `include` / `exclude`. The UI lists apps installed on the Mac; the saved value is still process names in `per_app_text`, and the app bundle of each one is saved in `per_app_paths`. A rule matches the app's executable, **any process inside its bundle** (Chrome, Edge, Brave and Electron apps connect from `<Name> Helper` processes) and known helpers outside it (Safari → `com.apple.WebKit.Networking`, which other WebKit apps such as Mail share).
   - **Where it works:** TUN mode (admin prompt), with sing-box or Xray as the engine (sing-box sits in front of Xray and applies these rules). In system-proxy mode only apps that use the system proxy reach V2Open at all, so an "include" list cannot capture other apps, and macOS can hide other apps' sockets from the core, in which case nothing matches; use TUN for per-app rules. The macOS VPN extension (Packet Tunnel) sees every connection as its own, so while the list is in use V2Open connects with its own tunnel/proxy (the **Mode** setting) instead.

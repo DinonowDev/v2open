@@ -767,5 +767,13 @@
   "appsTunnelNoteMobile": "Apps left out skip the VPN completely, their DNS included. Browsers get a Sites button to send single sites through the VPN or direct.",
   "appsDomainsNeedsAndroid10": "Site rules need Android 10 or later.",
   "shareQrImage": "Share QR image",
-  "downloadApk": "Download APK"
+  "downloadApk": "Download APK",
+  "onDemandExplainerMobile": "On Demand connects, disconnects or leaves the VPN alone when the phone's network changes (Wi-Fi, mobile data, Ethernet), even with the app closed.",
+  "onDemandReorderMobile": "Rules are checked from top to bottom; the first one matching the network applies. It acts when the network changes, so a manual connect or disconnect stays until the next change. Use the arrows to reorder.",
+  "demandLocation": "Wi-Fi names in the background",
+  "demandLocationHint": "Rules with Wi-Fi names need location access set to “Allow all the time”; Android hides the name otherwise.",
+  "demandBattery": "Connect with the app closed",
+  "demandBatteryHint": "Android may block a VPN start from the background. Set V2Open's battery use to “Unrestricted”; until then On Demand sends a notification you tap to connect.",
+  "demandConnectBlocked": "Your rules say connect on this network, but Android did not let V2Open start in the background. Tap to connect.",
+  "demandWatching": "Watching for network changes"
 }

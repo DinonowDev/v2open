@@ -1155,6 +1155,7 @@ impl Core {
             // Clash API calls run outside the core lock (`offlock.rs`); `call` never reaches here for them.
             "clash_status" | "clash_select" | "clash_close" | "clash_delay" => self.clash_call(method, args)?.run(),
             "about" => self.about_info(),
+            "demand_action" => Ok(self.demand_decision(args["kind"].as_str().unwrap_or(""), args["ssid"].as_str().unwrap_or(""))),
             "mobile_config" => self.mobile_config(
                 args["id"].as_str().unwrap_or(""),
                 args["smart"].as_bool().unwrap_or(false),
@@ -2921,7 +2922,13 @@ fn cloud_newer(cloud: &Path, local: &Path) -> bool {
     }
 }
 
-fn demand_action(text: &str, kind: &str, ssid: &str) -> Option<String> {
+/// The first rule (`network,ssid|ssid,action`) matching the active network wins. With no rules at
+/// all On Demand connects on every network, as the settings page says.
+pub(crate) fn demand_action(text: &str, kind: &str, ssid: &str) -> Option<String> {
+    let rules = text.lines().filter(|line| line.splitn(3, ',').nth(2).is_some_and(|a| !a.trim().is_empty())).count();
+    if rules == 0 {
+        return (!kind.is_empty()).then(|| "connect".to_string());
+    }
     for line in text.lines() {
         let parts: Vec<&str> = line.splitn(3, ',').map(|s| s.trim()).collect();
         if parts.len() < 3 || parts[2].is_empty() {

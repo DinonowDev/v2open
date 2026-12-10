@@ -1,6 +1,8 @@
 package app.v2open.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,7 +54,8 @@ fun HomeScreen(model: Model) {
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (connected) ConnectionTimer(runtime.optLong("connected_at"))
-            PowerConnectButton(model, connected, connecting) { model.toggleConnection() }
+            if (model.settings.optBoolean("legacy_slider")) ConnectSlider(model, connected, connecting) { model.toggleConnection() }
+            else PowerConnectButton(model, connected, connecting) { model.toggleConnection() }
         }
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
 
@@ -182,5 +185,42 @@ private fun RowScope.HomeStatTile(icon: ImageVector, title: String, value: Strin
             Glyph(icon, 10.dp, accent)
             Mix(title, size = 10, weight = FontWeight.Medium, color = C.muted, maxLines = 1)
         }
+    }
+}
+
+/** The Mac's `ConnectSlider` (Settings → Appearance → slide to connect): drag the knob past 72 %. */
+@Composable
+private fun ConnectSlider(model: Model, connected: Boolean, connecting: Boolean, action: () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var drag by remember { mutableFloatStateOf(0f) }
+    val shown by androidx.compose.animation.core.animateFloatAsState(drag, label = "slider")
+    // The knob travels in the reading direction: left to right, or right to left in Persian.
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .background(if (connected) C.lime.copy(alpha = 0.22f) else C.fieldFill),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val travel = with(density) { (maxWidth - 56.dp).toPx() }.coerceAtLeast(1f)
+        Mix(
+            model.t(if (connecting) "connecting" else if (connected) "slideOff" else "slideOn"),
+            size = 13, weight = FontWeight.SemiBold, color = C.muted,
+            modifier = Modifier.align(Alignment.Center),
+        )
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        Box(
+            Modifier.padding(horizontal = 6.dp).offset { androidx.compose.ui.unit.IntOffset(shown.toInt(), 0) }
+                .size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(if (connected) listOf(C.lime, C.accent) else listOf(C.cyan, C.accent)))
+                .then(
+                    if (connecting) Modifier else Modifier.pointerInput(connected) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { if (drag > travel * 0.72f) action(); drag = 0f },
+                            onDragCancel = { drag = 0f },
+                        ) { _, amount -> drag = (drag + if (rtl) -amount else amount).coerceIn(0f, travel) }
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) { Glyph(Icons.Filled.PowerSettingsNew, 18.dp, Color.White) }
     }
 }

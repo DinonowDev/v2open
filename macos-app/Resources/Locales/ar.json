@@ -744,5 +744,19 @@
   "copySubscriptionLink": "نسخ رابط الاشتراك",
   "exportOriginalFile": "تصدير الملف الأصلي",
   "exportOvpn": "تصدير ملف .ovpn",
-  "nothingToShare": "لا يوجد ما يمكن مشاركته"
+  "nothingToShare": "لا يوجد ما يمكن مشاركته",
+  "mobileComingSoon": "قريبًا في تطبيق الجوال.",
+  "vpnPermissionDenied": "لم يتم منح إذن VPN.",
+  "cameraDenied": "الوصول إلى الكاميرا متوقف. فعّله من إعدادات أندرويد لمسح رموز QR.",
+  "wrongPassword": "كلمة المرور غير صحيحة",
+  "aboutTaglineMobile": "عميل محلي. تبقى إعداداتك على هذا الجهاز.",
+  "import": "استيراد",
+  "name": "الاسم",
+  "confirmDeleteBackup": "حذف هذه النسخة الاحتياطية؟ لا يمكن التراجع عن ذلك.",
+  "appsHintMobile": "اختر التطبيقات المثبتة على هذا الهاتف. افتراضيًا تمر كل التطبيقات عبر VPN.",
+  "appsSystem": "تطبيقات النظام",
+  "startOnBoot": "الاتصال عند التشغيل",
+  "startOnBootHint": "الاتصال عند تشغيل الهاتف إذا مُنح إذن VPN.",
+  "alwaysOnVpn": "VPN دائم التشغيل",
+  "alwaysOnVpnHint": "إعدادات النظام"
 }

@@ -744,5 +744,19 @@
   "copySubscriptionLink": "Sao chép liên kết đăng ký",
   "exportOriginalFile": "Xuất tệp gốc",
   "exportOvpn": "Xuất tệp .ovpn",
-  "nothingToShare": "Chưa có gì để chia sẻ"
+  "nothingToShare": "Chưa có gì để chia sẻ",
+  "mobileComingSoon": "Sắp có trên ứng dụng di động.",
+  "vpnPermissionDenied": "Chưa cấp quyền VPN.",
+  "cameraDenied": "Quyền camera đang tắt. Hãy cho phép trong cài đặt Android để quét mã QR.",
+  "wrongPassword": "Sai mật khẩu",
+  "aboutTaglineMobile": "Ứng dụng cục bộ. Cấu hình của bạn ở lại trên thiết bị này.",
+  "import": "Nhập",
+  "name": "Tên",
+  "confirmDeleteBackup": "Xóa bản sao lưu này? Không thể hoàn tác.",
+  "appsHintMobile": "Chọn ứng dụng đã cài trên điện thoại này. Mặc định mọi ứng dụng đi qua VPN.",
+  "appsSystem": "Ứng dụng hệ thống",
+  "startOnBoot": "Khởi động cùng máy",
+  "startOnBootHint": "Kết nối khi điện thoại khởi động, nếu đã cấp quyền VPN.",
+  "alwaysOnVpn": "VPN luôn bật",
+  "alwaysOnVpnHint": "Cài đặt hệ thống"
 }

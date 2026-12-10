@@ -118,7 +118,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `sub_auto_update` | `false` | Refresh subscription groups |
+| `sub_auto_update` | `false` | Refresh subscription groups (on Android also in the background, checked hourly) |
 | `sub_auto_interval_hours` | `24` | 6 / 12 / 24 / 48 / 72 |
 | `throughput_test` | `false` | Extra ping metric |
 | `auto_connect_best` | `false` | `pick_best` on connect |
@@ -136,6 +136,7 @@ From Settings:
 - **About → Engine updates** — download stock **sing-box** to `~/Library/Application Support/V2Open/engines/sing-box-upstream` and Xray to `engines/xray`. Setting `singbox_engine`: `bundled` (default extended in the app) or `upstream` (downloaded stock). Reconnect after switching or updating.
 - **DNS** — `remote_dns`, `domestic_dns`, `query_strategy`, `dns_cache`, `dns_split` (`none` / `ir` / `cn` / …), FakeDNS, hosts file, DNS item catalog (`save_dns_item`, `set_active_dns`).
 - **Inbounds / network** — SOCKS/HTTP ports, LAN sharing, Clash API port (`clash_port`, default 9097), MTU, include local/all/APNs/cellular, kill switch, fragment, sniffing.
+- **MTU optimizer** — **Run MTU test** finds the largest packet your path carries and sets the tunnel MTU (576–1500); **Optimize MTU on connect** runs it after each connect. If the test endpoint does not answer, the MTU is left as it was. The **Min upload / Max download MTU** fields above it belong to MasterDNS and do not limit this test. On Android the same page is Settings → Network → Network, without the SOCKS/HTTP/LAN ports (the phone tunnel has no local listeners).
 - **Speed test settings** — `speed_mode` `http` / `tcp` / `icmp`, `speed_endpoint`, `speed_timeout`, `speed_concurrency`.
 - **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN.
 - **Clash API** — `clash_status`, `clash_select`, `clash_delay`, `clash_close`.
@@ -143,11 +144,13 @@ From Settings:
   - **Where it works:** TUN mode (admin prompt), with sing-box or Xray as the engine (sing-box sits in front of Xray and applies these rules). In system-proxy mode only apps that use the system proxy reach V2Open at all, so an "include" list cannot capture other apps, and macOS can hide other apps' sockets from the core, in which case nothing matches; use TUN for per-app rules. The macOS VPN extension (Packet Tunnel) sees every connection as its own, so while the list is in use V2Open connects with its own tunnel/proxy (the **Mode** setting) instead.
   - DNS lookups on macOS go through the system resolver (`mDNSResponder`), so they cannot be tied to an app; per-app DNS rules only catch apps that resolve on their own.
   - **Site rules for browsers** — Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi and other browsers in the list get a globe button. Open it to add domains (or paste a link; only its host is kept), each set to **VPN** or **Direct** and matched as *domain + subdomains*, *exact domain* or *contains*. Site rules override the browser's own include/exclude, so you can exclude a browser but send one site through the VPN, or include it but keep your bank direct. HTTPS hides page paths, so rules work per domain, not per URL. Saved in `per_app_domains` as `{"<process name>": [{"value", "match": "suffix"|"domain"|"keyword", "action": "proxy"|"direct"}]}`; included in backups and exports with the other settings. They apply only while the mode is include or exclude and the browser is in the list.
+  - **Android** — the list is package names in `per_app_packages` (Settings → Network → App tunnel), applied by Android's VPN itself.
+- **Start on boot** (Android) — `start_on_boot`, default off: connect after the phone starts if VPN permission was given. Android's own **Always-on VPN** (Settings → Network → Always-on VPN opens it) also starts V2Open's tunnel.
 - **Apply system proxy** — `apply_system_proxy` (default true) when in proxy mode.
 
 ### WARP
 
-Settings → **WARP** (also in the Add sheet). `warp_create` generates a key with `sing-box generate wg-keypair`, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
+Settings → **WARP** (also in the Add sheet). `warp_create` generates an X25519 key in the core, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -199,6 +202,14 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 ## Speed test
 
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
+
+On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
+
+On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
+
+On Android, **Settings → Network → WARP** (and **WARP** in the Add sheet) works like the Mac. The phone runs the same sing-box extended as the Mac, so WARP keeps its handshake noise and AmneziaWG profiles connect too.
+
+On Android, VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard profiles go through **Xray** as on the Mac (Diagnostics lists `xray-*.json` and its logs). **Settings → Network → Xray policy and balancer** has the Mac's noise, policy, observatory and balancer settings; reconnect after changing them. Smart Connect with more than 8 configs dials them with sing-box instead.
 
 This is **not** a guarantee of line speed and does not send results to the developer.
 

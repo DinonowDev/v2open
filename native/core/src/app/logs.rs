@@ -63,6 +63,10 @@ impl Core {
             _ => dir.join("core.log"),
         };
         let text = self.logs_kind(kind);
+        // `logs_kind` falls back to core.log when the kind's own file is empty or missing (sing-box
+        // writes only core.log); describe the file the text really came from.
+        let own_empty = fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(true);
+        let path = if own_empty && !text.trim().is_empty() { dir.join("core.log") } else { path };
         let meta = fs::metadata(&path).ok();
         json!({
             "text": text,

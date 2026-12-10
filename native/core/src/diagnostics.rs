@@ -146,6 +146,98 @@ pub fn file_entry(name: &str, path: &Path) -> Value {
     })
 }
 
+/// What the phone app reads from Android's network APIs (it has no ifconfig / scutil / netstat),
+/// in the shapes the Mac commands' parsers produce.
+pub struct DeviceFacts {
+    pub network: String,
+    pub interface: String,
+    pub gateway: String,
+    pub ssid: String,
+    pub iface_rows: Vec<Value>,
+    pub dns_servers: Vec<String>,
+    pub routes_text: String,
+    pub route_rows: Vec<String>,
+    pub proxy_raw: String,
+    pub proxy_info: Value,
+}
+
+/// `device` = `{network, interface, gateway, ssid, ifaces: [{name, kind?, ipv4, ipv6, up}],
+/// dns_servers: [..], routes: [".."], proxy: {host, port, pac}}`.
+pub fn device_facts(device: &Value) -> DeviceFacts {
+    let text = |key: &str| device[key].as_str().unwrap_or("").trim().to_string();
+    let interface = text("interface");
+    let wifi_iface = if text("network") == "wifi" { interface.clone() } else { String::new() };
+    let iface_rows = device["ifaces"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|row| {
+                    let name = row["name"].as_str().unwrap_or("").trim();
+                    let ipv4 = row["ipv4"].as_str().unwrap_or("").trim();
+                    let ipv6 = row["ipv6"].as_str().unwrap_or("").trim();
+                    if name.is_empty() || skip_iface(name) || (ipv4.is_empty() && ipv6.is_empty()) {
+                        return None;
+                    }
+                    let kind = match row["kind"].as_str().unwrap_or("") {
+                        "" => iface_kind(name, &wifi_iface),
+                        given => given,
+                    };
+                    let up = row["up"].as_bool().unwrap_or(true);
+                    Some(json!({
+                        "name": name, "kind": kind, "ipv4": ipv4, "ipv6": ipv6,
+                        "status": if up { "active" } else { "inactive" }
+                    }))
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let strings = |key: &str| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for item in device[key].as_array().into_iter().flatten() {
+            let value = item.as_str().unwrap_or("").trim();
+            if !value.is_empty() && !out.iter().any(|v| v == value) {
+                out.push(value.to_string());
+            }
+        }
+        out
+    };
+    let route_rows: Vec<String> = strings("routes").into_iter().take(80).collect();
+    let host = device["proxy"]["host"].as_str().unwrap_or("").trim().to_string();
+    let port = device["proxy"]["port"].as_u64().map(|p| p.to_string())
+        .unwrap_or_else(|| device["proxy"]["port"].as_str().unwrap_or("").trim().to_string());
+    let pac = device["proxy"]["pac"].as_str().unwrap_or("").trim().to_string();
+    let enabled = !host.is_empty();
+    let summary = if !enabled { String::new() } else if port.is_empty() || port == "0" { host.clone() } else { format!("{host}:{port}") };
+    let http = json!({"enabled": enabled, "host": host, "port": port, "summary": summary});
+    let none = json!({"enabled": false, "host": "", "port": "", "summary": ""});
+    let proxy_info = json!({
+        "active": enabled || !pac.is_empty(),
+        "http": http,
+        "https": http,
+        "socks": none,
+        "pac": {"enabled": !pac.is_empty(), "url": pac},
+        "raw": ""
+    });
+    let proxy_raw = if enabled || !pac.is_empty() {
+        [if enabled { format!("HTTP proxy: {summary}") } else { String::new() }, if pac.is_empty() { String::new() } else { format!("PAC: {pac}") }]
+            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
+    } else {
+        String::new()
+    };
+    DeviceFacts {
+        network: text("network"),
+        interface,
+        gateway: text("gateway"),
+        ssid: text("ssid"),
+        iface_rows,
+        dns_servers: strings("dns_servers"),
+        routes_text: route_rows.join("\n"),
+        route_rows,
+        proxy_raw,
+        proxy_info,
+    }
+}
+
 pub fn tun_from_rows(rows: &[Value]) -> Value {
     rows.iter()
         .find(|row| row["kind"].as_str() == Some("tun"))
@@ -187,8 +279,15 @@ fn iface_kind(name: &str, wifi_iface: &str) -> &'static str {
     if !wifi_iface.is_empty() && name == wifi_iface {
         return "wifi";
     }
-    if n.starts_with("utun") || n.starts_with("ipsec") || n.starts_with("ppp") {
+    if n.starts_with("utun") || n.starts_with("ipsec") || n.starts_with("ppp") || n.starts_with("tun") {
         return "tun";
+    }
+    // Android: Wi-Fi is wlanN, mobile data rmnet* / ccmni*.
+    if n.starts_with("wlan") {
+        return "wifi";
+    }
+    if n.starts_with("rmnet") || n.starts_with("ccmni") {
+        return "cellular";
     }
     if n.starts_with("en") {
         return "ethernet";
@@ -225,6 +324,34 @@ lo0: flags=8049<UP,LOOPBACK,RUNNING>
         assert_eq!(names, vec!["en0".to_string()]);
         let tun = tun_from_rows(&rows);
         assert_eq!(tun["name"], "utun4");
+    }
+
+    #[test]
+    fn device_facts_from_the_phone() {
+        let facts = device_facts(&json!({
+            "network": "wifi", "interface": "wlan0", "gateway": "10.0.2.2",
+            "ifaces": [
+                {"name": "wlan0", "ipv4": "10.0.2.16", "ipv6": "", "up": true},
+                {"name": "tun0", "ipv4": "172.19.0.1", "ipv6": "", "up": true},
+                {"name": "rmnet_data0", "ipv4": "10.1.2.3"},
+                {"name": "lo", "ipv4": "127.0.0.1"},
+                {"name": "dummy0", "ipv4": "", "ipv6": ""}
+            ],
+            "dns_servers": ["10.0.2.3", "10.0.2.3", ""],
+            "routes": ["default via 10.0.2.2 dev wlan0", "10.0.2.0/24 dev wlan0"],
+            "proxy": {"host": "192.168.1.5", "port": 3128, "pac": ""}
+        }));
+        let kinds: Vec<&str> = facts.iface_rows.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["wifi", "tun", "cellular"]);
+        assert_eq!(tun_from_rows(&facts.iface_rows)["name"], "tun0");
+        assert_eq!(facts.dns_servers, vec!["10.0.2.3".to_string()]);
+        assert_eq!(facts.route_rows.len(), 2);
+        assert_eq!(facts.gateway, "10.0.2.2");
+        assert_eq!(facts.proxy_info["active"], true);
+        assert_eq!(facts.proxy_info["http"]["summary"], "192.168.1.5:3128");
+        let empty = device_facts(&json!({}));
+        assert_eq!(empty.proxy_info["active"], false);
+        assert!(empty.proxy_raw.is_empty() && empty.iface_rows.is_empty());
     }
 
     #[test]

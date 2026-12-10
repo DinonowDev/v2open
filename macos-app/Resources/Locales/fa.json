@@ -744,5 +744,19 @@
   "copySubscriptionLink": "کپی لینک سابسکریپشن",
   "exportOriginalFile": "خروجی فایل اصلی",
   "exportOvpn": "خروجی فایل .ovpn",
-  "nothingToShare": "چیزی برای اشتراک نیست"
+  "nothingToShare": "چیزی برای اشتراک نیست",
+  "mobileComingSoon": "به‌زودی در نسخهٔ موبایل.",
+  "vpnPermissionDenied": "اجازهٔ VPN داده نشد.",
+  "cameraDenied": "دسترسی دوربین خاموش است. برای اسکن QR آن را در تنظیمات اندروید روشن کنید.",
+  "wrongPassword": "رمز اشتباه است",
+  "aboutTaglineMobile": "یک کلاینت محلی. کانفیگ‌های شما روی همین دستگاه می‌مانند.",
+  "import": "وارد کردن",
+  "name": "نام",
+  "confirmDeleteBackup": "این پشتیبان حذف شود؟ این کار برگشت‌پذیر نیست.",
+  "appsHintMobile": "برنامه‌های نصب‌شده روی این گوشی را انتخاب کن. به‌طور پیش‌فرض همهٔ برنامه‌ها از VPN رد می‌شوند.",
+  "appsSystem": "برنامه‌های سیستمی",
+  "startOnBoot": "اتصال هنگام روشن شدن",
+  "startOnBootHint": "وقتی گوشی روشن می‌شود وصل شو، اگر اجازهٔ VPN داده شده باشد.",
+  "alwaysOnVpn": "VPN همیشه روشن",
+  "alwaysOnVpnHint": "تنظیمات سیستم"
 }

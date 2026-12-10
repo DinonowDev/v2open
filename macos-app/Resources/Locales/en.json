@@ -744,5 +744,19 @@
   "copySubscriptionLink": "Copy subscription link",
   "exportOriginalFile": "Export original file",
   "exportOvpn": "Export .ovpn file",
-  "nothingToShare": "Nothing to share yet"
+  "nothingToShare": "Nothing to share yet",
+  "mobileComingSoon": "Coming soon to the mobile app.",
+  "vpnPermissionDenied": "VPN permission was not granted.",
+  "cameraDenied": "Camera access is off. Allow it in Android settings to scan QR codes.",
+  "wrongPassword": "Wrong password",
+  "aboutTaglineMobile": "A local client. Your configs stay on this device.",
+  "import": "Import",
+  "name": "Name",
+  "confirmDeleteBackup": "Delete this backup? This cannot be undone.",
+  "appsHintMobile": "Pick apps installed on this phone. The default sends every app through the VPN.",
+  "appsSystem": "System apps",
+  "startOnBoot": "Start on boot",
+  "startOnBootHint": "Connect when the phone starts, if VPN permission was given.",
+  "alwaysOnVpn": "Always-on VPN",
+  "alwaysOnVpnHint": "System settings"
 }

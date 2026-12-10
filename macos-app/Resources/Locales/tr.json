@@ -744,5 +744,19 @@
   "copySubscriptionLink": "Abonelik bağlantısını kopyala",
   "exportOriginalFile": "Orijinal dosyayı dışa aktar",
   "exportOvpn": ".ovpn dosyasını dışa aktar",
-  "nothingToShare": "Paylaşılacak bir şey yok"
+  "nothingToShare": "Paylaşılacak bir şey yok",
+  "mobileComingSoon": "Yakında mobil uygulamada.",
+  "vpnPermissionDenied": "VPN izni verilmedi.",
+  "cameraDenied": "Kamera erişimi kapalı. QR kodu taramak için Android ayarlarından izin verin.",
+  "wrongPassword": "Yanlış parola",
+  "aboutTaglineMobile": "Yerel bir istemci. Yapılandırmalarınız bu cihazda kalır.",
+  "import": "İçe aktar",
+  "name": "Ad",
+  "confirmDeleteBackup": "Bu yedek silinsin mi? Bu işlem geri alınamaz.",
+  "appsHintMobile": "Bu telefonda yüklü uygulamaları seçin. Varsayılan olarak tüm uygulamalar VPN'den geçer.",
+  "appsSystem": "Sistem uygulamaları",
+  "startOnBoot": "Açılışta başlat",
+  "startOnBootHint": "VPN izni verildiyse telefon açılınca bağlan.",
+  "alwaysOnVpn": "Her zaman açık VPN",
+  "alwaysOnVpnHint": "Sistem ayarları"
 }

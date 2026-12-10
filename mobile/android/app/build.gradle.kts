@@ -1,0 +1,96 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val repoRoot = rootDir.resolve("../..")
+val appVersion = repoRoot.resolve("VERSION").readLines().first().trim() // line 1: version, line 2: build
+val buildNumber = Regex("<key>CFBundleVersion</key>\\s*<string>(\\d+)</string>")
+    .find(repoRoot.resolve("macos-app/Info.plist").readText())?.groupValues?.get(1)?.toInt() ?: 1
+
+// Fonts and locales are shared with the macOS app: copy them from the repo instead of duplicating.
+val sharedRes = layout.buildDirectory.dir("generated/shared/res")
+val sharedAssets = layout.buildDirectory.dir("generated/shared/assets")
+val syncSharedFonts by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("assets/fonts")) { include("Inter-*.ttf", "Vazir-*.ttf") }
+    into(sharedRes.map { it.dir("font") })
+    rename { it.lowercase().replace('-', '_') }
+}
+val syncSharedIcon by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("macos-app/Resources/AppIcons/default.png"))
+    into(sharedRes.map { it.dir("mipmap-xxxhdpi") })
+    rename { "ic_launcher.png" }
+}
+val syncSharedLocales by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("macos-app/Resources/Locales")) { include("*.json") }
+    into(sharedAssets.map { it.dir("Locales") })
+}
+
+// The Speed tab's gauge is the Mac's ECharts page; Inter goes next to it for the WebView.
+val syncSharedSpeedometer by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("macos-app/Resources/speedometer"))
+    from(repoRoot.resolve("assets/fonts")) { include("Inter-SemiBold.ttf", "Inter-Bold.ttf") }
+    into(sharedAssets.map { it.dir("speedometer") })
+}
+
+// The Mac's bundled geoip.dat / geosite.dat: xray's routing (geoip:private, geosite:…) needs them, and the
+// app seeds them into V2Open/geo on first start like the Mac's `seed_geo_files`.
+val syncSharedGeo by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("binaries/macos")) { include("geoip.dat", "geosite.dat") }
+    into(sharedAssets.map { it.dir("geo") })
+}
+
+android {
+    namespace = "app.v2open"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "app.v2open"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = buildNumber
+        versionName = appVersion
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    sourceSets["main"].res.srcDir(sharedRes)
+    sourceSets["main"].assets.srcDir(sharedAssets)
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+tasks.named("preBuild") { dependsOn(syncSharedFonts, syncSharedIcon, syncSharedLocales, syncSharedSpeedometer, syncSharedGeo) }
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
+    implementation(composeBom)
+    // sing-box as a library; built by ./build-libbox.sh (not committed).
+    implementation(files("libs/libbox.aar"))
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    // QR scanning (camera) and drawing; ZXing keeps the app free of Play Services.
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("com.google.zxing:core:3.5.3")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}

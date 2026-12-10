@@ -1,0 +1,676 @@
+package app.v2open.core
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.content.Intent
+import android.net.VpnService
+import app.v2open.vpn.BoxVpnService
+import app.v2open.vpn.AutoUpdate
+import app.v2open.vpn.Tunnel
+import app.v2open.vpn.V2Widget
+import app.v2open.vpn.VpnState
+import app.v2open.vpn.VpnStatus
+import kotlinx.coroutines.Job
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+
+enum class ToastTone { Success, Warning, Error, Info }
+data class Toast(val id: Long, val text: String, val tone: ToastTone, val actionLabel: String? = null, val action: (() -> Unit)? = null)
+
+/** Bottom sheets of the Configs page (the Mac app's overlays). */
+sealed interface Sheet {
+    data object Add : Sheet
+    data object Scan : Sheet
+    data class ProfileMenu(val profile: JSONObject) : Sheet
+    data class GroupShare(val groupId: String, val share: JSONObject) : Sheet
+    data class Qr(val title: String, val link: String) : Sheet
+    /** `ProfileShareSheet`'s lock section: the profile as a `.v2box` with password, note, allowed IDs and expiry. */
+    data class LockShare(val profile: JSONObject) : Sheet
+    /** One text field: "rename" / "group_url" (target = group) or "password" (payload = locked import). */
+    data class Input(val kind: String, val initial: String = "", val target: JSONObject? = null, val payload: ImportPayload? = null) : Sheet
+    /** `CreatorNoteSheet`: the message a shared library carries for whoever imports it. */
+    data class Note(val text: String) : Sheet
+    /** [confirm] labels the red button; null means "Delete". [icon] defaults to the trash can. */
+    data class Confirm(
+        val title: String,
+        val message: String,
+        val confirm: String? = null,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+        val action: () -> Unit,
+    ) : Sheet
+    /** A sheet a settings page draws itself (route set name, presets, DNS server editor, …). */
+    data class Custom(val key: String, val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) : Sheet
+}
+
+/** What `import` receives: text (links, subscription, YAML, NPV text) or a binary file as base64. */
+data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "")
+
+/** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
+class Model(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    var state by mutableStateOf(JSONObject())
+        private set
+    var page by mutableStateOf("home")
+    val stack = mutableStateListOf<String>()
+    var toast by mutableStateOf<Toast?>(null)
+        private set
+    var pinging by mutableStateOf(false)
+        private set
+    var systemLight by mutableStateOf(false)
+    var sheet by mutableStateOf<Sheet?>(null)
+    /** True from the tap on Connect until the tunnel is up or has failed. */
+    var connecting by mutableStateOf(false)
+        private set
+    /** Set by the activity: shows Android's VPN consent dialog, then calls [onVpnPermission]. */
+    var requestVpnPermission: ((Intent) -> Unit)? = null
+    private var pendingSmart: Boolean? = null
+    private var pollJob: Job? = null
+
+    val settings: JSONObject get() = state.optJSONObject("settings") ?: JSONObject()
+    val runtime: JSONObject get() = state.optJSONObject("runtime") ?: JSONObject()
+    val groups: List<JSONObject> get() = state.optJSONArray("groups").objects()
+    val language: String get() = settings.optString("language", "en").ifEmpty { "en" }
+    val rtl: Boolean get() = language == "fa" || language == "ar"
+    val themeLight: Boolean
+        get() = when (settings.optString("theme", "dark")) {
+            "light" -> true
+            "system" -> systemLight
+            else -> false
+        }
+    val current: String get() = stack.lastOrNull() ?: page
+
+    fun boot() {
+        Tunnel.ensureCore(context)
+        scope.launch {
+            io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
+            AutoUpdate.sync(context, settings)
+        }
+        scope.launch { VpnState.status.collect(::onVpnStatus) }
+    }
+
+    fun refresh() {
+        scope.launch {
+            val response = io { V2Core.rpc("state") }
+            response.optJSONObject("data")?.let { state = it }
+        }
+    }
+
+    private fun merge(response: JSONObject) {
+        val data = response.optJSONObject("data")
+        if (data != null && data.has("settings")) state = data
+        else if (data?.optJSONObject("state") != null) state = data.getJSONObject("state")
+        else refresh()
+    }
+
+    fun set(key: String, value: Any) {
+        scope.launch {
+            val reply = io { V2Core.rpc("set", JSONObject().put("key", key).put("value", value)) }
+            refresh()
+            V2Widget.update(context)
+            if (key in autoUpdateKeys) {
+                val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
+                AutoUpdate.sync(context, saved)
+            }
+        }
+    }
+
+    private val autoUpdateKeys = setOf("sub_auto_update", "geo_auto_update", "auto_update")
+
+    fun t(key: String): String = Locales.string(context, key, language)
+    fun t(key: String, vars: Map<String, String>): String =
+        vars.entries.fold(t(key)) { text, (name, value) -> text.replace("{$name}", value) }
+
+    fun go(name: String) { page = name; stack.clear() }
+    fun push(name: String) { stack.add(name) }
+    fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+
+    fun showToast(text: String, tone: ToastTone = ToastTone.Info, actionLabel: String? = null, action: (() -> Unit)? = null) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val item = Toast(System.nanoTime(), trimmed, tone, actionLabel, action)
+        toast = item
+        scope.launch {
+            delay(if (action != null) 5000 else 2400)
+            if (toast?.id == item.id) toast = null
+        }
+    }
+
+    fun profile(id: String): JSONObject? {
+        if (id.isEmpty()) return null
+        for (group in groups) for (p in group.optJSONArray("profiles").objects()) if (p.optString("id") == id) return p
+        return null
+    }
+
+    val selectedProfile: JSONObject? get() = profile(settings.optString("selected_id"))
+
+    fun select(id: String) {
+        scope.launch {
+            merge(io { V2Core.rpc("select", JSONObject().put("id", id)) })
+            V2Widget.update(context)
+        }
+    }
+
+    fun importText(text: String) {
+        if (text.isBlank()) { showToast(t("clipboardEmpty"), ToastTone.Warning); return }
+        importPayload(ImportPayload(text = text))
+    }
+
+    /** A picked or shared file: NPV binaries go as base64 `data`, everything else as text. */
+    fun importUri(uri: Uri) {
+        scope.launch {
+            val (bytes, name) = io {
+                val resolver = context.contentResolver
+                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: uri.lastPathSegment.orEmpty()
+                runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() to name
+            }
+            if (bytes == null || bytes.isEmpty()) { showToast(t("wrong"), ToastTone.Warning); return@launch }
+            // Same split as the Mac `finishNpv`: readable NPV text goes as text, any other file that is not UTF-8 as data.
+            val text = runCatching {
+                Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+            }.getOrNull()
+            importPayload(
+                if (text == null || (name.endsWith(".npvt", true) || name.endsWith(".npvs", true)) && !isNpvText(text))
+                    ImportPayload(data = Base64.encodeToString(bytes, Base64.NO_WRAP), fileName = name)
+                else ImportPayload(text = text, fileName = name),
+            )
+        }
+    }
+
+    /** Geo file from the picker: copied to the cache, then `import_geo_asset_file` moves it into place. */
+    fun importGeoUri(uri: Uri) {
+        scope.launch {
+            val path = io {
+                val resolver = context.contentResolver
+                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: uri.lastPathSegment.orEmpty()
+                val target = File(context.cacheDir, name.substringAfterLast('/').ifEmpty { "asset.dat" })
+                runCatching { resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } }
+                    .getOrNull()?.let { target }
+            }
+            if (path == null) { showToast(t("wrong"), ToastTone.Warning); return@launch }
+            call("import_geo_asset_file", JSONObject().put("path", path.path).put("name", path.name), ok = t("imported")) { path.delete() }
+        }
+    }
+
+    fun importPayload(payload: ImportPayload, password: String = "") {
+        val args = JSONObject()
+        payload.text?.let { args.put("text", it) }
+        payload.data?.let { args.put("data", it) }
+        if (payload.fileName.isNotEmpty()) args.put("file_name", payload.fileName)
+        if (password.isNotEmpty()) args.put("password", password)
+        scope.launch {
+            val response = io { V2Core.rpc("import", args) }
+            if (!response.optBoolean("ok", true)) {
+                val err = response.optString("error")
+                if (err == "password required" || (err == "wrong password" && password.isNotEmpty())) {
+                    if (err == "wrong password") showToast(importFailure(err), ToastTone.Error)
+                    sheet = Sheet.Input("password", payload = payload)
+                    return@launch
+                }
+                showToast(importFailure(err), ToastTone.Error)
+            } else {
+                merge(response)
+                sheet = null
+                showToast(t("imported"), ToastTone.Success)
+            }
+        }
+    }
+
+    fun importFailure(err: String): String = when (err) {
+        "wrong password" -> t("wrongPassword")
+        "password required" -> t("filePassword")
+        "could not read that config" -> t("wrong")
+        "this group has no update url" -> t("groupNoUpdateUrl")
+        "no groups with an update url" -> t("noGroupUpdateUrl")
+        "" -> t("failed")
+        else -> err
+    }
+
+    /** Ping every config (no args), one group or one config. TCP connect, run off the core lock. */
+    fun ping(groupId: String? = null, id: String? = null) {
+        if (pinging) return
+        pinging = true
+        showToast(t("pinging"))
+        val args = JSONObject()
+        groupId?.let { args.put("group_id", it) }
+        id?.let { args.put("id", it) }
+        scope.launch {
+            val response = io { V2Core.rpc("ping", args) }
+            pinging = false
+            if (!response.optBoolean("ok", true)) showToast(response.optString("error", t("failed")), ToastTone.Error)
+            else { merge(response); showToast(t("pingDone"), ToastTone.Success) }
+        }
+    }
+
+    fun pingAll() = ping()
+
+    /** Refresh one subscription, or every group with an update URL when [groupId] is empty. */
+    fun updateGroup(groupId: String = "") {
+        rpc("update_group", JSONObject().put("id", groupId)) { response ->
+            if (!response.optBoolean("ok", true)) {
+                val err = response.optString("error")
+                if (err == "this group has no update url") {
+                    groups.firstOrNull { it.optString("id") == groupId }?.let { sheet = Sheet.Input("group_url", it.optString("url"), it) }
+                }
+                showToast(importFailure(err), ToastTone.Error)
+            } else {
+                merge(response)
+                showToast(t("subRefreshed"), ToastTone.Success)
+            }
+        }
+    }
+
+    fun setGroupUrl(group: JSONObject, url: String) {
+        val gid = group.optString("id")
+        rpc("set_group_url", JSONObject().put("id", gid).put("url", url.trim())) { response ->
+            if (!response.optBoolean("ok", true)) { showToast(importFailure(response.optString("error")), ToastTone.Error); return@rpc }
+            merge(response)
+            sheet = null
+            if (url.isNotBlank()) updateGroup(gid)
+        }
+    }
+
+    fun renameGroup(group: JSONObject, name: String) {
+        rpc("rename_group", JSONObject().put("id", group.optString("id")).put("name", name.trim())) { response ->
+            if (!response.optBoolean("ok", true)) { showToast(response.optString("error", t("failed")), ToastTone.Error); return@rpc }
+            merge(response)
+            sheet = null
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
+
+    fun pinGroup(group: JSONObject) {
+        rpc("pin_group", JSONObject().put("id", group.optString("id")).put("pinned", !group.optBoolean("pinned"))) { merge(it) }
+    }
+
+    fun isRemote(group: JSONObject) = group.optString("kind") == "remote" || group.optString("url").isNotBlank()
+
+    /** Asks first, deletes the group, then offers Undo (`restore_group`) like the Mac toast. */
+    fun clearGroup(group: JSONObject) {
+        val remote = isRemote(group)
+        val title = t(if (remote) "deleteSubscription" else "deleteGroup")
+        sheet = Sheet.Confirm(title, t(if (remote) "confirmDeleteSubscription" else "confirmDeleteGroup")) {
+            val snapshot = JSONObject(group.toString())
+            val name = group.optString("name").ifEmpty { t("local") }
+            rpc("clear_group", JSONObject().put("id", group.optString("id"))) { response ->
+                if (!response.optBoolean("ok", true)) { showToast(response.optString("error", t("failed")), ToastTone.Error); return@rpc }
+                merge(response)
+                showToast(t(if (remote) "subscriptionDeleted" else "groupDeleted", mapOf("name" to name)), ToastTone.Info, t("undo")) {
+                    rpc("restore_group", JSONObject().put("group", snapshot)) { restored ->
+                        if (!restored.optBoolean("ok", true)) showToast(restored.optString("error", t("failed")), ToastTone.Error)
+                        else { merge(restored); showToast(t("groupRestored"), ToastTone.Success) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteProfile(id: String) {
+        rpc("delete", JSONObject().put("id", id)) { merge(it) }
+    }
+
+    fun openGroupShare(groupId: String) {
+        rpc("group_share", JSONObject().put("id", groupId)) { response ->
+            sheet = Sheet.GroupShare(groupId, response.optJSONObject("data") ?: JSONObject())
+        }
+    }
+
+    fun copyGroupLinks(groupId: String) {
+        rpc("export_group", JSONObject().put("id", groupId)) { copy(it.optJSONObject("data")?.optString("text").orEmpty()) }
+    }
+
+    fun shareGroupLinks(groupId: String) {
+        rpc("export_group", JSONObject().put("id", groupId)) { share(it.optJSONObject("data")?.optString("text").orEmpty()) }
+    }
+
+    /** `profile_json`: key is "xray" or "singbox". */
+    fun copyProfileJson(id: String, key: String) {
+        rpc("profile_json", JSONObject().put("id", id)) { copy(it.optJSONObject("data")?.optString(key).orEmpty()) }
+    }
+
+    val glassy: Boolean get() = settings.optBoolean("glassy", false)
+
+    val routes: List<JSONObject> get() = state.optJSONArray("routes").objects()
+    val routeSets: List<JSONObject> get() = state.optJSONArray("route_sets").objects()
+    val geoAssets: List<JSONObject> get() = state.optJSONArray("geo_assets").objects()
+    val backups: List<JSONObject> get() = state.optJSONArray("backups").objects()
+
+    /** One RPC off the main thread, for pages that read data the state does not carry (Logs). */
+    suspend fun rpcNow(method: String, args: JSONObject = JSONObject()): JSONObject = io { V2Core.rpc(method, args) }
+
+    /**
+     * The Mac's NSSavePanel flow on Android: the core writes [method]'s file into the cache
+     * (`path` arg), then it is copied to the document the user picked.
+     */
+    fun exportTo(uri: Uri, method: String, args: JSONObject, fileName: String) {
+        scope.launch {
+            val temp = File(context.cacheDir, fileName)
+            val response = io { V2Core.rpc(method, JSONObject(args.toString()).put("path", temp.path)) }
+            if (!response.optBoolean("ok")) {
+                // The picker already created an empty document; do not leave it behind.
+                io { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            val copied = io {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out -> temp.inputStream().use { it.copyTo(out) } }
+                    temp.delete()
+                }.isSuccess
+            }
+            showToast(if (copied) t("saved") else t("failed"), if (copied) ToastTone.Success else ToastTone.Error)
+        }
+    }
+
+    /** Writes [text] to the picked document (log export). */
+    fun writeTo(uri: Uri, text: String) {
+        scope.launch {
+            val ok = io { runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } }.isSuccess }
+            showToast(if (ok) t("saved") else t("failed"), if (ok) ToastTone.Success else ToastTone.Error)
+        }
+    }
+
+    /** The Mac's NSOpenPanel flow: the picked file is copied to the cache and [method] reads it from `path`. */
+    fun importFrom(uri: Uri, method: String, args: JSONObject = JSONObject()) {
+        scope.launch {
+            val temp = io {
+                val target = File(context.cacheDir, "import-" + System.nanoTime())
+                runCatching { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } }
+                    .getOrNull()?.let { target }
+            }
+            if (temp == null) { showToast(t("wrong"), ToastTone.Warning); return@launch }
+            val response = io { V2Core.rpc(method, JSONObject(args.toString()).put("path", temp.path)) }
+            temp.delete()
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            merge(response)
+            showToast(t("imported"), ToastTone.Success)
+            val note = response.optJSONObject("data")?.optString("import_note").orEmpty().trim()
+            if (note.isNotEmpty()) sheet = Sheet.Note(note)
+        }
+    }
+
+    /** Rule open on the "route_editor" page; null fields mean a new rule. */
+    var routeDraft by mutableStateOf(JSONObject())
+
+    /** Geo asset being downloaded ("all" for Update all); drives the row spinners. */
+    var geoBusy by mutableStateOf("")
+
+    /**
+     * Runs [method] off the main thread. An error shows its stable string as a toast;
+     * success merges the returned state, shows [ok] if given, then runs [then].
+     */
+    fun call(method: String, args: JSONObject = JSONObject(), ok: String? = null, then: (JSONObject) -> Unit = {}) {
+        scope.launch {
+            val response = io { V2Core.rpc(method, args) }
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            merge(response)
+            if (ok != null) showToast(ok, ToastTone.Success)
+            then(response)
+        }
+    }
+
+    /** Geo downloads take seconds; [geoBusy] shows which row spins meanwhile. */
+    fun updateGeo(name: String?) {
+        if (geoBusy.isNotEmpty()) return
+        geoBusy = name ?: "all"
+        scope.launch {
+            val response = io { if (name == null) V2Core.rpc("update_all_geo_assets") else V2Core.rpc("update_geo_asset", JSONObject().put("name", name)) }
+            geoBusy = ""
+            if (!response.optBoolean("ok")) showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+            else { merge(response); showToast(t("imported"), ToastTone.Success) }
+        }
+    }
+
+    /** Profile fields being edited on the "editor" page (`Model.draft` on the Mac). */
+    val draft = mutableStateMapOf<String, Any?>()
+
+    /** Opens the editor: a blank VLESS/Reality config (Add → Manual config) or a copy of [profile]. */
+    fun openEditor(profile: JSONObject? = null) {
+        draft.clear()
+        if (profile == null) {
+            draft.putAll(mapOf("protocol" to "vless", "remark" to "", "address" to "", "port" to 443, "uuid" to "", "network" to "tcp", "tls" to "reality", "encryption" to "none"))
+        } else {
+            val data = profile.optJSONObject("data") ?: profile
+            for (key in data.keys()) draft[key] = data.opt(key)
+            draft["id"] = profile.optString("id")
+        }
+        sheet = null
+        push("editor")
+    }
+
+    /** `save_profile`: new configs go to the Local group, existing ones are replaced in place. */
+    fun saveDraft() {
+        val profile = JSONObject()
+        for ((key, value) in draft) {
+            profile.put(key, if (key == "port") value.toString().trim().toIntOrNull() ?: 0 else value ?: JSONObject.NULL)
+        }
+        scope.launch {
+            val response = io { V2Core.rpc("save_profile", JSONObject().put("profile", profile)) }
+            if (!response.optBoolean("ok")) { showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error); return@launch }
+            merge(response)
+            pop()
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
+
+    /** `warp_create`: registers with Cloudflare (network), adds the WARP profile; [done] gets success. */
+    fun warpCreate(name: String, license: String, wow: Boolean, done: (Boolean) -> Unit) {
+        scope.launch {
+            val args = JSONObject().put("name", name.trim()).put("license", license.trim()).put("wow", wow)
+            val response = io { V2Core.rpc("warp_create", args) }
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                done(false)
+                return@launch
+            }
+            merge(response)
+            showToast(t("warpCreated"), ToastTone.Success)
+            done(true)
+        }
+    }
+
+    /** `warp_license` / `warp_register` from the editor, then reload the draft from the updated profile. */
+    fun warpAction(method: String, args: JSONObject) {
+        val id = args.optString("id")
+        scope.launch {
+            val response = io { V2Core.rpc(method, args) }
+            if (!response.optBoolean("ok")) { showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error); return@launch }
+            merge(response)
+            groups.flatMap { it.optJSONArray("profiles").objects() }.firstOrNull { it.optString("id") == id }?.let { p ->
+                val data = p.optJSONObject("data") ?: p
+                draft.clear()
+                for (key in data.keys()) draft[key] = data.opt(key)
+                draft["id"] = id
+            }
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
+
+    /** Settings → "Reset appearance" (the Mac row, minus the desktop-only keys). */
+    fun resetAppearance() {
+        scope.launch {
+            io {
+                for ((key, value) in listOf("theme" to "dark", "glassy" to false, "connect_button_size" to "medium")) {
+                    V2Core.rpc("set", JSONObject().put("key", key).put("value", value))
+                }
+            }
+            refresh()
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
+
+    /** `reset` (settings to defaults, configs kept) or `erase` (configs removed), after a confirm sheet. */
+    fun confirmWipe(method: String) {
+        val title = t(method)
+        val icon = if (method == "reset") Icons.Filled.Restore else null
+        sheet = Sheet.Confirm(title, t(if (method == "reset") "confirmReset" else "confirmErase"), confirm = title, icon = icon) {
+            rpc(method) { response ->
+                merge(response)
+                showToast(t("saved"), ToastTone.Success)
+            }
+        }
+    }
+
+    fun copy(text: String, done: String? = null) {
+        if (text.isBlank()) { showToast(t("nothingToShare"), ToastTone.Warning); return }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("V2Open", text))
+        showToast(done ?: t("copied"), ToastTone.Success)
+    }
+
+    /** Android share sheet with plain text (links). */
+    fun share(text: String) {
+        if (text.isBlank()) { showToast(t("nothingToShare"), ToastTone.Warning); return }
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        context.startActivity(Intent.createChooser(send, t("share")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    val sortOrder = listOf("default", "name", "ping", "download", "upload", "time")
+    val sortBy: String get() = settings.optString("sort_by", "default").ifEmpty { "default" }
+    fun cycleSort() = set("sort_by", sortOrder[(sortOrder.indexOf(sortBy) + 1) % sortOrder.size])
+
+    /** Runs an RPC off the main thread and hands the reply back on it. */
+    private fun rpc(method: String, args: JSONObject = JSONObject(), done: (JSONObject) -> Unit) {
+        scope.launch { done(io { V2Core.rpc(method, args) }) }
+    }
+
+    val connected: Boolean get() = runtime.optBoolean("connected")
+
+    fun toggleConnection() {
+        if (connected || VpnState.status.value == VpnStatus.Started) disconnect() else connect()
+    }
+
+    /** Connect once the first state has loaded (the widget can open the app straight into Connect). */
+    fun connectWhenReady() {
+        scope.launch {
+            while (!state.has("settings")) delay(50)
+            connect()
+        }
+    }
+
+    fun connect() {
+        if (connecting) return
+        val smart = settings.optBoolean("smart_connect")
+        if (!smart && selectedProfile == null) {
+            showToast(t("none"), ToastTone.Warning)
+            return
+        }
+        val consent = VpnService.prepare(context)
+        if (consent != null) {
+            pendingSmart = smart
+            requestVpnPermission?.invoke(consent) ?: showToast(t("failed"), ToastTone.Error)
+            return
+        }
+        startTunnel(smart)
+    }
+
+    fun onVpnPermission(granted: Boolean) {
+        val smart = pendingSmart ?: return
+        pendingSmart = null
+        if (granted) startTunnel(smart) else showToast(t("vpnPermissionDenied"), ToastTone.Warning)
+    }
+
+    fun disconnect() {
+        BoxVpnService.stop(context)
+    }
+
+    private fun startTunnel(smart: Boolean) {
+        connecting = true
+        showToast(t(if (smart) "smartConnectProgress" else "connecting"))
+        scope.launch {
+            io { Tunnel.plan(context, smart) }.fold(
+                onSuccess = { BoxVpnService.start(context, it) },
+                onFailure = {
+                    connecting = false
+                    showToast(it.message ?: t("failed"), ToastTone.Error)
+                },
+            )
+        }
+    }
+
+    private fun onVpnStatus(status: VpnStatus) {
+        when (status) {
+            VpnStatus.Starting -> connecting = true
+            // The service reports mark_connected / disconnect to the core; here the UI only follows.
+            VpnStatus.Started -> scope.launch {
+                refresh()
+                // Opening the app while the tile or always-on VPN already runs the tunnel shows no toast.
+                if (connecting) showToast(t("connected"), ToastTone.Success)
+                connecting = false
+                pollJob?.cancel()
+                pollJob = scope.launch { while (true) { delay(1000); refresh() } }
+            }
+            is VpnStatus.Failed -> scope.launch {
+                pollJob?.cancel()
+                connecting = false
+                refresh()
+                showToast(status.message, ToastTone.Error)
+            }
+            VpnStatus.Stopped -> scope.launch {
+                pollJob?.cancel()
+                connecting = false
+                refresh()
+            }
+        }
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+}
+
+fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+/** Port of `LocaleStore`: reads the same JSON files the macOS app ships (copied into assets/Locales). */
+object Locales {
+    val options = listOf(
+        "en" to "English", "fa" to "فارسی", "ar" to "العربية", "id" to "Indonesia", "ru" to "Русский",
+        "tr" to "Türkçe", "uk" to "Українська", "vi" to "Tiếng Việt", "zh" to "中文", "zh-Hans" to "简体中文",
+    )
+    private val cache = HashMap<String, Map<String, String>>()
+
+    fun string(context: Context, key: String, language: String): String =
+        table(context, language)[key] ?: table(context, "en")[key] ?: key
+
+    private fun table(context: Context, code: String): Map<String, String> = cache.getOrPut(code) {
+        runCatching {
+            val json = JSONObject(context.assets.open("Locales/$code.json").bufferedReader().use { it.readText() })
+            json.keys().asSequence().associateWith { json.optString(it) }
+        }.getOrDefault(emptyMap())
+    }
+}
+
+/** NPV text exports (`NPVT1…`) are imported as text; the same prefixes in binary files go as data. */
+fun isNpvText(text: String): Boolean {
+    val t = text.trim()
+    return t.startsWith("NPVT1") || t.startsWith("NPVTSUB1") || t.startsWith("NPVO1") || t.startsWith("NPVS")
+}

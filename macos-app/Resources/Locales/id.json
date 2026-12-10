@@ -744,5 +744,19 @@
   "copySubscriptionLink": "Salin tautan langganan",
   "exportOriginalFile": "Ekspor file asli",
   "exportOvpn": "Ekspor file .ovpn",
-  "nothingToShare": "Belum ada yang bisa dibagikan"
+  "nothingToShare": "Belum ada yang bisa dibagikan",
+  "mobileComingSoon": "Segera hadir di aplikasi seluler.",
+  "vpnPermissionDenied": "Izin VPN tidak diberikan.",
+  "cameraDenied": "Akses kamera nonaktif. Izinkan di pengaturan Android untuk memindai kode QR.",
+  "wrongPassword": "Kata sandi salah",
+  "aboutTaglineMobile": "Klien lokal. Konfigurasi Anda tetap di perangkat ini.",
+  "import": "Impor",
+  "name": "Nama",
+  "confirmDeleteBackup": "Hapus cadangan ini? Tindakan ini tidak bisa dibatalkan.",
+  "appsHintMobile": "Pilih aplikasi yang terpasang di ponsel ini. Secara bawaan semua aplikasi lewat VPN.",
+  "appsSystem": "Aplikasi sistem",
+  "startOnBoot": "Mulai saat boot",
+  "startOnBootHint": "Sambungkan saat ponsel menyala, jika izin VPN sudah diberikan.",
+  "alwaysOnVpn": "VPN selalu aktif",
+  "alwaysOnVpnHint": "Pengaturan sistem"
 }

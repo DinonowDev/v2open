@@ -173,6 +173,131 @@ fn process_names(settings: &Value) -> Vec<String> {
     names
 }
 
+/// Looks up `key` in a settings object without caring about case (the UI keys these by process name).
+fn lookup_ci<'a>(map: &'a Value, key: &str) -> Option<&'a Value> {
+    let obj = map.as_object()?;
+    obj.get(key).or_else(|| obj.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v))
+}
+
+fn regex_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(ch) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Extra processes that carry an app's traffic but live outside its bundle.
+fn process_aliases(name: &str) -> &'static [&'static str] {
+    match name.to_ascii_lowercase().as_str() {
+        // Safari's network requests are made by the shared WebKit networking service.
+        "safari" => &["com.apple.WebKit.Networking"],
+        _ => &[],
+    }
+}
+
+/// `process_path_regex` patterns for one selected app. macOS apps rarely open sockets from their main
+/// executable: Chrome, Edge, Brave and Electron apps use "<Name> Helper" processes inside the bundle,
+/// so matching only `process_name` misses them. These patterns match the executable itself, anything
+/// inside `<Name>.app/`, anything inside the bundle path the UI recorded, and known out-of-bundle helpers.
+fn app_path_patterns(name: &str, settings: &Value) -> Vec<String> {
+    let esc = regex_escape(name);
+    let mut out = vec![format!("(?i)/{esc}$"), format!("(?i)/{esc}\\.app/")];
+    if let Some(path) = lookup_ci(&settings["per_app_paths"], name).and_then(|v| v.as_str()) {
+        let path = path.trim().trim_end_matches('/');
+        if path.starts_with('/') && path.len() > 1 {
+            out.push(format!("^{}/", regex_escape(path)));
+        }
+    }
+    for alias in process_aliases(name) {
+        out.push(format!("/{}$", regex_escape(alias)));
+    }
+    out.dedup();
+    out
+}
+
+fn process_path_patterns(settings: &Value, names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        for pattern in app_path_patterns(name, settings) {
+            if !out.contains(&pattern) {
+                out.push(pattern);
+            }
+        }
+    }
+    out
+}
+
+/// Turns what a user typed ("https://www.YouTube.com/watch?v=1", "*.example.com", "example.com:443")
+/// into the bare host sing-box matches on. Paths and queries are dropped: HTTPS hides them from the router.
+pub fn normalize_domain(raw: &str) -> String {
+    let mut text = raw.trim().to_ascii_lowercase();
+    if let Some(index) = text.find("://") {
+        text = text[index + 3..].to_string();
+    }
+    let host_end = text.find(['/', '?', '#']).unwrap_or(text.len());
+    text.truncate(host_end);
+    if let Some(at) = text.rfind('@') {
+        text = text[at + 1..].to_string();
+    }
+    if let Some(colon) = text.rfind(':') {
+        if text[colon + 1..].chars().all(|c| c.is_ascii_digit()) && !text[..colon].contains(':') {
+            text.truncate(colon);
+        }
+    }
+    text.trim_start_matches("*.").trim_start_matches('.').trim_end_matches('.').to_string()
+}
+
+/// Route rules for per-app domain lists (browser "children"): each rule ANDs the app's process
+/// patterns with its domains, so only that app's requests to those domains are steered.
+/// They run before the app-wide include/exclude rule, which is what lets a child override its parent.
+fn app_domain_rules(settings: &Value, names: &[String]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for name in names {
+        let Some(entries) = lookup_ci(&settings["per_app_domains"], name).and_then(|v| v.as_array()) else { continue };
+        let patterns = app_path_patterns(name, settings);
+        let mut last_action = "";
+        for entry in entries {
+            if entry["enabled"].as_bool() == Some(false) {
+                continue;
+            }
+            let value = normalize_domain(entry["value"].as_str().unwrap_or(""));
+            if value.is_empty() {
+                continue;
+            }
+            let action = match entry["action"].as_str().unwrap_or("proxy") {
+                "direct" => "direct",
+                "block" => "block",
+                _ => "proxy",
+            };
+            let field = match entry["match"].as_str().unwrap_or("suffix") {
+                "domain" | "full" => "domain",
+                "keyword" => "domain_keyword",
+                _ => "domain_suffix",
+            };
+            if action != last_action {
+                let mut rule = json!({"action": "route", "outbound": action, "process_path_regex": patterns.clone()});
+                if action == "block" {
+                    rule = json!({"action": "reject", "process_path_regex": patterns.clone()});
+                }
+                out.push(rule);
+                last_action = action;
+            }
+            let rule = out.last_mut().unwrap();
+            let list = rule.as_object_mut().unwrap().entry(field).or_insert_with(|| json!([]));
+            if let Some(items) = list.as_array_mut() {
+                if !items.iter().any(|v| v == &json!(value)) {
+                    items.push(json!(value));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn level(settings: &Value) -> &'static str {
     match settings["loglevel"].as_str().unwrap_or("info") {
         "none" | "error" => "error",
@@ -762,6 +887,8 @@ fn dns(settings: &Value, rules_dir: &Path) -> Value {
             rules.push(json!({"domain":[host], "action":"predefined", "rcode":"NOERROR", "answer":[format!("{host}. 300 IN {record} {ip}")]}));
         }
     }
+    // Per-app DNS rules go after the user's hosts entries so a mapped host still wins.
+    let app_slot = rules.len();
     let split = match settings["dns_split"].as_str().unwrap_or("none") {
         "cn" => Some("geosite-cn"),
         "ir" => Some("geosite-category-ir"),
@@ -777,13 +904,15 @@ fn dns(settings: &Value, rules_dir: &Path) -> Value {
         rules.push(json!({"rule_set":"geosite-private","action":"route","server":"dns-direct"}));
     }
     let names = process_names(&settings);
+    let patterns = process_path_patterns(&settings, &names);
     let mut dns_final = if settings["final"].as_str() == Some("direct") { "dns-direct" } else { "dns-remote" };
+    // On macOS most lookups arrive from mDNSResponder, so these only catch apps that resolve on their own.
     match settings["per_app_mode"].as_str().unwrap_or("off") {
         "exclude" if !names.is_empty() => {
-            rules.insert(0, json!({"process_name": names, "action":"route", "server":"dns-direct"}));
+            rules.insert(app_slot, json!({"process_path_regex": patterns, "action":"route", "server":"dns-direct"}));
         }
         "include" if !names.is_empty() => {
-            rules.insert(0, json!({"process_name": names, "action":"route", "server":"dns-remote"}));
+            rules.insert(app_slot, json!({"process_path_regex": patterns, "action":"route", "server":"dns-remote"}));
             dns_final = "dns-direct";
         }
         _ => {}
@@ -880,15 +1009,18 @@ fn dns_server(raw: &str, tag: &str, detour: Option<&str>, item: Option<&Value>) 
 
 fn route(settings: &Value, rules: &[Value], rules_dir: &Path, mode: &str, pipe: bool) -> Result<(Vec<Value>, Vec<Value>), String> {
     let mut route_rules = vec![json!({"action":"sniff","timeout":"300ms"})];
-    let names = process_names(settings);
-    if settings["per_app_mode"].as_str() == Some("exclude") && !names.is_empty() {
-        route_rules.push(json!({"action":"route","outbound":"direct","process_name": names.clone()}));
+    let per_app = settings["per_app_mode"].as_str().unwrap_or("off");
+    let names = if matches!(per_app, "include" | "exclude") { process_names(settings) } else { Vec::new() };
+    let patterns = process_path_patterns(settings, &names);
+    route_rules.extend(app_domain_rules(settings, &names));
+    if per_app == "exclude" && !names.is_empty() {
+        route_rules.push(json!({"action":"route","outbound":"direct","process_path_regex": patterns.clone()}));
     }
     if mode == "tun" || settings["sniffing"].as_bool().unwrap_or(true) {
         route_rules.push(json!({"action":"hijack-dns","protocol":"dns"}));
     }
-    if settings["per_app_mode"].as_str() == Some("include") && !names.is_empty() {
-        route_rules.push(json!({"action":"route","outbound":"proxy","process_name": names}));
+    if per_app == "include" && !names.is_empty() {
+        route_rules.push(json!({"action":"route","outbound":"proxy","process_path_regex": patterns}));
     }
     if settings["fake_dns"].as_bool().unwrap_or(false) {
         route_rules.push(json!({"action":"resolve","ip_cidr":["198.18.0.0/15","fc00::/18"]}));
@@ -1154,6 +1286,119 @@ mod tests {
         exclude_tunnel_addresses(&mut config, &["203.0.113.10".into(), "203.0.113.10".into(), "2001:db8::1".into()]);
         let list = &config["inbounds"][0]["route_exclude_address"];
         assert_eq!(list, &json!(["10.0.0.0/8", "203.0.113.10/32", "2001:db8::1/128"]));
+    }
+
+    fn per_app_rules(settings: &Value) -> Vec<Value> {
+        route(settings, &[], Path::new("/nonexistent-rules"), "tun", false).unwrap().0
+    }
+
+    #[test]
+    fn exclude_matches_app_helpers_not_just_main_executable() {
+        // Chrome's sockets belong to "Google Chrome Helper (…)" inside the bundle; a bare
+        // process_name "Google Chrome" never matched them, so excluded Chrome still used the VPN.
+        let settings = json!({
+            "per_app_mode": "exclude",
+            "per_app_text": "Google Chrome\nTelegram",
+            "per_app_paths": {"google chrome": "/Applications/Google Chrome.app/"}
+        });
+        let rules = per_app_rules(&settings);
+        let direct = rules.iter().find(|r| r["outbound"] == "direct" && r.get("process_path_regex").is_some()).unwrap();
+        assert!(direct.get("process_name").is_none(), "process_name would AND with the path patterns");
+        let patterns: Vec<&str> = direct["process_path_regex"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert!(patterns.contains(&"^/Applications/Google Chrome\\.app/"));
+        assert!(patterns.contains(&"(?i)/Google Chrome\\.app/"));
+        assert!(patterns.contains(&"(?i)/Google Chrome$"));
+        assert!(patterns.contains(&"(?i)/Telegram$"));
+        let hijack = rules.iter().position(|r| r["action"] == "hijack-dns").unwrap();
+        let exclude = rules.iter().position(|r| r == direct).unwrap();
+        assert!(exclude < hijack);
+    }
+
+    #[test]
+    fn safari_also_matches_webkit_networking() {
+        let patterns = app_path_patterns("Safari", &json!({}));
+        assert!(patterns.contains(&"/com\\.apple\\.WebKit\\.Networking$".to_string()));
+    }
+
+    #[test]
+    fn per_app_off_emits_no_process_rules() {
+        let settings = json!({
+            "per_app_mode": "off",
+            "per_app_text": "Safari",
+            "per_app_domains": {"Safari": [{"value": "example.com", "action": "direct"}]}
+        });
+        let rules = per_app_rules(&settings);
+        assert!(rules.iter().all(|r| r.get("process_path_regex").is_none() && r.get("process_name").is_none()));
+    }
+
+    #[test]
+    fn browser_domains_and_process_in_one_rule_before_app_rule() {
+        let settings = json!({
+            "per_app_mode": "exclude",
+            "per_app_text": "Google Chrome",
+            "per_app_domains": {"Google Chrome": [
+                {"value": "https://www.YouTube.com/watch?v=1", "match": "suffix", "action": "proxy"},
+                {"value": "*.googlevideo.com", "action": "proxy"},
+                {"value": "chat.example.com", "match": "domain", "action": "proxy"},
+                {"value": "bank", "match": "keyword", "action": "direct"},
+                {"value": "off.example.com", "action": "direct", "enabled": false},
+                {"value": "   "}
+            ]}
+        });
+        let rules = per_app_rules(&settings);
+        let proxy = rules.iter().position(|r| r["outbound"] == "proxy" && r.get("domain_suffix").is_some()).unwrap();
+        let rule = &rules[proxy];
+        assert_eq!(rule["domain_suffix"], json!(["www.youtube.com", "googlevideo.com"]));
+        assert_eq!(rule["domain"], json!(["chat.example.com"]));
+        assert!(rule["process_path_regex"].as_array().unwrap().iter().any(|v| v == "(?i)/Google Chrome$"));
+        let direct = &rules[proxy + 1];
+        assert_eq!(direct["outbound"], "direct");
+        assert_eq!(direct["domain_keyword"], json!(["bank"]));
+        assert!(direct.get("domain_suffix").is_none(), "disabled entries are skipped");
+        let app_wide = rules.iter().position(|r| r["outbound"] == "direct" && r.get("domain_keyword").is_none() && r.get("process_path_regex").is_some()).unwrap();
+        assert!(proxy < app_wide, "children must run before the app-wide exclude rule");
+    }
+
+    #[test]
+    fn browser_domains_only_for_listed_apps() {
+        let settings = json!({
+            "per_app_mode": "include",
+            "per_app_text": "firefox",
+            "per_app_domains": {
+                "Firefox": [{"value": "example.org", "action": "direct"}],
+                "Safari": [{"value": "example.com", "action": "direct"}]
+            }
+        });
+        let rules = per_app_rules(&settings);
+        let children: Vec<&Value> = rules.iter().filter(|r| r.get("domain_suffix").is_some() && r.get("process_path_regex").is_some()).collect();
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0]["domain_suffix"], json!(["example.org"]));
+        assert_eq!(children[0]["outbound"], "direct");
+    }
+
+    #[test]
+    fn browser_block_entries_reject() {
+        let settings = json!({
+            "per_app_mode": "exclude",
+            "per_app_text": "Arc",
+            "per_app_domains": {"Arc": [{"value": "ads.example.com", "action": "block"}]}
+        });
+        let rules = per_app_rules(&settings);
+        assert!(rules.iter().any(|r| r["action"] == "reject" && r["domain_suffix"] == json!(["ads.example.com"])));
+    }
+
+    #[test]
+    fn normalize_domain_strips_scheme_path_port_and_wildcards() {
+        assert_eq!(normalize_domain(" HTTPS://User@Www.Example.com:8443/a/b?c=1#x "), "www.example.com");
+        assert_eq!(normalize_domain("*.example.com"), "example.com");
+        assert_eq!(normalize_domain(".example.com."), "example.com");
+        assert_eq!(normalize_domain("example.com/path"), "example.com");
+        assert_eq!(normalize_domain(""), "");
+    }
+
+    #[test]
+    fn regex_escape_keeps_names_literal() {
+        assert_eq!(regex_escape("App (Beta) 1.0+"), "App \\(Beta\\) 1\\.0\\+");
     }
 
     #[test]

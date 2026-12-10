@@ -72,6 +72,9 @@ fun Mix(
 }
 
 /** Inter with tabular digits, for numbers (`.monospacedDigit()`). Always left-to-right so "0 B" never flips to "B 0". */
+/** Monospace text (matcher chips), like the Mac's `.monospaced` design. */
+fun monoStyle(size: Int, weight: FontWeight, color: Color) = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = size.sp, fontWeight = weight, color = color)
+
 fun interStyle(size: Int, weight: FontWeight, color: Color) = TextStyle(
     textDirection = TextDirection.Ltr,
     fontFamily = Inter,

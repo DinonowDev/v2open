@@ -736,5 +736,7 @@
   "vpnPermissionDenied": "Izin VPN tidak diberikan.",
   "cameraDenied": "Akses kamera nonaktif. Izinkan di pengaturan Android untuk memindai kode QR.",
   "wrongPassword": "Kata sandi salah",
-  "aboutTaglineMobile": "Klien lokal. Konfigurasi Anda tetap di perangkat ini."
+  "aboutTaglineMobile": "Klien lokal. Konfigurasi Anda tetap di perangkat ini.",
+  "import": "Impor",
+  "name": "Nama"
 }

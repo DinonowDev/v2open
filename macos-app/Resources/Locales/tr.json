@@ -736,5 +736,7 @@
   "vpnPermissionDenied": "VPN izni verilmedi.",
   "cameraDenied": "Kamera erişimi kapalı. QR kodu taramak için Android ayarlarından izin verin.",
   "wrongPassword": "Yanlış parola",
-  "aboutTaglineMobile": "Yerel bir istemci. Yapılandırmalarınız bu cihazda kalır."
+  "aboutTaglineMobile": "Yerel bir istemci. Yapılandırmalarınız bu cihazda kalır.",
+  "import": "İçe aktar",
+  "name": "Ad"
 }

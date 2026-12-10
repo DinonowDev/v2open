@@ -9,6 +9,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +30,7 @@ fun Root(model: Model) {
         LocalGlassy provides model.glassy,
         LocalLayoutDirection provides if (model.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
     ) {
+        val pages = rememberSaveableStateHolder()
         BackHandler(enabled = model.sheet != null || model.stack.isNotEmpty() || model.page != "home") {
             when {
                 model.sheet != null -> model.sheet = null
@@ -38,13 +42,27 @@ fun Root(model: Model) {
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.bgGradientTop, C.bgGradientBottom))),
         ) {
             Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                // Each page keeps its scroll position while a sub-page is open on top of it; popped pages start fresh.
+                val path = (listOf(model.page) + model.stack).joinToString("/")
+                val known = remember { mutableSetOf<String>() }
+                LaunchedEffect(path) {
+                    known.filter { it.startsWith("$path/") }.forEach { pages.removeState(it); known.remove(it) }
+                    known.add(path)
+                }
+                pages.SaveableStateProvider(path) {
                 when (model.stack.lastOrNull() ?: model.page) {
                     "about" -> AboutScreen(model)
                     "editor" -> EditorScreen(model)
+                    "routing" -> RoutingScreen(model)
+                    "route_editor" -> RouteEditorScreen(model)
+                    "geo_assets" -> GeoScreen(model)
+                    "dns" -> DnsScreen(model)
+                    "dns_items" -> DnsItemsScreen(model)
                     "configs" -> ConfigsScreen(model)
                     "speedtest" -> SpeedTestScreen(model)
                     "settings" -> SettingsScreen(model)
                     else -> HomeScreen(model)
+                }
                 }
                 TabStrip(model, Modifier.align(Alignment.BottomCenter))
             }

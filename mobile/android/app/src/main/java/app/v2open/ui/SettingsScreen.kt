@@ -88,6 +88,15 @@ fun SettingsScreen(model: Model) {
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionLabel(model.t("networkSection"))
+            SettingsCard {
+                SettingsNavRow(Icons.Filled.CallSplit, model.t("routing")) { model.push("routing") }
+                SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.Dns, model.t("dns")) { model.push("dns") }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsSectionLabel(model.t("dataSection"))
             SettingsCard {
                 SettingsNavRow(Icons.Filled.Restore, model.t("reset"), tint = Color(0xFFFFB861), chevron = false) { model.confirmWipe("reset") }

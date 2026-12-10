@@ -43,6 +43,8 @@ sealed interface Sheet {
     data class Input(val kind: String, val initial: String = "", val target: JSONObject? = null, val payload: ImportPayload? = null) : Sheet
     /** [confirm] labels the red button; null means "Delete". */
     data class Confirm(val title: String, val message: String, val confirm: String? = null, val action: () -> Unit) : Sheet
+    /** A sheet a settings page draws itself (route set name, presets, DNS server editor, …). */
+    data class Custom(val key: String, val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) : Sheet
 }
 
 /** What `import` receives: text (links, subscription, YAML, NPV text) or a binary file as base64. */
@@ -171,6 +173,23 @@ class Model(private val context: Context) {
                     ImportPayload(data = Base64.encodeToString(bytes, Base64.NO_WRAP), fileName = name)
                 else ImportPayload(text = text, fileName = name),
             )
+        }
+    }
+
+    /** Geo file from the picker: copied to the cache, then `import_geo_asset_file` moves it into place. */
+    fun importGeoUri(uri: Uri) {
+        scope.launch {
+            val path = io {
+                val resolver = context.contentResolver
+                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: uri.lastPathSegment.orEmpty()
+                val target = File(context.cacheDir, name.substringAfterLast('/').ifEmpty { "asset.dat" })
+                runCatching { resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } }
+                    .getOrNull()?.let { target }
+            }
+            if (path == null) { showToast(t("wrong"), ToastTone.Warning); return@launch }
+            call("import_geo_asset_file", JSONObject().put("path", path.path).put("name", path.name), ok = t("imported")) { path.delete() }
         }
     }
 
@@ -312,6 +331,45 @@ class Model(private val context: Context) {
 
     val glassy: Boolean get() = settings.optBoolean("glassy", false)
 
+    val routes: List<JSONObject> get() = state.optJSONArray("routes").objects()
+    val routeSets: List<JSONObject> get() = state.optJSONArray("route_sets").objects()
+    val geoAssets: List<JSONObject> get() = state.optJSONArray("geo_assets").objects()
+
+    /** Rule open on the "route_editor" page; null fields mean a new rule. */
+    var routeDraft by mutableStateOf(JSONObject())
+
+    /** Geo asset being downloaded ("all" for Update all); drives the row spinners. */
+    var geoBusy by mutableStateOf("")
+
+    /**
+     * Runs [method] off the main thread. An error shows its stable string as a toast;
+     * success merges the returned state, shows [ok] if given, then runs [then].
+     */
+    fun call(method: String, args: JSONObject = JSONObject(), ok: String? = null, then: (JSONObject) -> Unit = {}) {
+        scope.launch {
+            val response = io { V2Core.rpc(method, args) }
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            merge(response)
+            if (ok != null) showToast(ok, ToastTone.Success)
+            then(response)
+        }
+    }
+
+    /** Geo downloads take seconds; [geoBusy] shows which row spins meanwhile. */
+    fun updateGeo(name: String?) {
+        if (geoBusy.isNotEmpty()) return
+        geoBusy = name ?: "all"
+        scope.launch {
+            val response = io { if (name == null) V2Core.rpc("update_all_geo_assets") else V2Core.rpc("update_geo_asset", JSONObject().put("name", name)) }
+            geoBusy = ""
+            if (!response.optBoolean("ok")) showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+            else { merge(response); showToast(t("imported"), ToastTone.Success) }
+        }
+    }
+
     /** Profile fields being edited on the "editor" page (`Model.draft` on the Mac). */
     val draft = mutableStateMapOf<String, Any?>()
 
@@ -385,11 +443,11 @@ class Model(private val context: Context) {
         }
     }
 
-    fun copy(text: String) {
+    fun copy(text: String, done: String? = null) {
         if (text.isBlank()) { showToast(t("nothingToShare"), ToastTone.Warning); return }
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("V2Open", text))
-        showToast(t("copied"), ToastTone.Success)
+        showToast(done ?: t("copied"), ToastTone.Success)
     }
 
     /** Android share sheet with plain text (links). */

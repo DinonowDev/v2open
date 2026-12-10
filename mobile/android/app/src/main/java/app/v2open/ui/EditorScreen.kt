@@ -467,32 +467,35 @@ fun V2Field(
     icon: ImageVector? = null,
     secure: Boolean = false,
     latin: Boolean = true,
+    placeholder: String = label,
+    lines: Int = 1,
 ) {
     var focused by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     val persian = value.any { it in '؀'..'ۿ' }
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Mix(label, size = 12, weight = FontWeight.SemiBold, color = if (focused) C.cyan else C.muted)
+        if (label.isNotEmpty()) Mix(label, size = 12, weight = FontWeight.SemiBold, color = if (focused) C.cyan else C.muted)
         Row(
             Modifier.fillMaxWidth().clip(shape).background(if (focused) C.fieldFillFocus else C.fieldFill)
                 .border(if (focused) 1.5.dp else 1.dp, if (focused) C.fieldStrokeFocus else C.fieldStroke, shape)
                 .padding(start = 14.dp, end = if (secure) 8.dp else 14.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = if (lines > 1) Alignment.Top else Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (icon != null) Glyph(icon, 16.dp, if (focused) C.cyan else C.muted)
+            if (icon != null) Glyph(icon, 16.dp, if (focused) C.cyan else C.muted, if (lines > 1) Modifier.padding(top = 2.dp) else Modifier)
             // Keys, hosts and UUIDs read left to right even in Persian/Arabic; the placeholder follows them.
             val direction = if (latin && !persian) LayoutDirection.Ltr else LocalLayoutDirection.current
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) {
-                        if (label.any { it in '\u0600'..'\u06FF' }) Mix(label, size = 15, color = C.muted.copy(alpha = 0.6f), maxLines = 1)
-                        else BasicText(label, style = interStyle(15, FontWeight.Normal, C.muted.copy(alpha = 0.6f)), maxLines = 1)
+                        if (placeholder.any { it in '\u0600'..'\u06FF' }) Mix(placeholder, size = 15, color = C.muted.copy(alpha = 0.6f), maxLines = lines)
+                        else BasicText(placeholder, style = interStyle(15, FontWeight.Normal, C.muted.copy(alpha = 0.6f)), maxLines = lines)
                     }
                     BasicTextField(
                         value, onChange,
-                        singleLine = true,
+                        singleLine = lines == 1,
+                        minLines = lines,
                         textStyle = if (persian) vazirStyle(15, FontWeight.Medium, C.text) else interStyle(15, FontWeight.Medium, C.text),
                         cursorBrush = SolidColor(C.cyan),
                         visualTransformation = if (secure && !revealed) PasswordVisualTransformation() else VisualTransformation.None,

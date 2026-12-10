@@ -342,7 +342,7 @@ fun SettingsSelectRow(
     val shape = RoundedCornerShape(14.dp)
     val chosen = options.firstOrNull { it.first == value }?.second ?: value
     Column(Modifier.fillMaxWidth().then(if (inset) Modifier.padding(horizontal = 14.dp, vertical = 12.dp) else Modifier), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Mix(title, size = 12, weight = FontWeight.SemiBold, color = if (open) C.cyan else C.muted)
+        if (title.isNotEmpty()) Mix(title, size = 12, weight = FontWeight.SemiBold, color = if (open) C.cyan else C.muted)
         Box {
             Row(
                 Modifier

@@ -51,6 +51,7 @@ fun ConfigsSheets(model: Model) {
             is Sheet.Qr -> QrSheet(model, s)
             is Sheet.Input -> InputSheet(model, s)
             is Sheet.Confirm -> ConfirmSheet(model, s)
+            is Sheet.Custom -> s.content(this)
             null -> {}
         }
     }

@@ -172,6 +172,7 @@ Manual Android checks on the emulator (loopback, no real configs): run a local s
 - Configs: Add sheet (clipboard, Scan QR with the camera permission prompt, photo QR, file picker), search, sort cycle, ping one config / group / all, group rename, pin, update URL, copy/share, delete + Undo, config menu (copy link and JSON, Show QR, share, delete).
 - Settings: change each select/toggle and check `adb shell run-as app.v2open cat files/V2Open/library.json` (`settings`); Mux concurrency saves only with Save; Reset settings keeps every config; About shows the app, libbox and Android versions.
 - Editor: config menu → Edit, change name and port, Save; `library.json` has the new remark, an int port and a rebuilt link. Add → Manual config saves a new VLESS config; switching to Chain and adding a hop stores it under `data.chain`.
+- Routing / DNS / Geo (Settings → Network): load the Iran preset, toggle a rule and edit its matchers, then check `routes` in `library.json`; DNS page hosts and the DNS servers page active pickers and server editor save to `settings`; on Geo files, Update one rule set (needs internet) and its date changes; leaving a sub-page returns Settings to the same scroll position.
 
 `./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
 

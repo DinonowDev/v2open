@@ -21,6 +21,13 @@ fn mobile_config_builds_a_tun_config_without_local_listeners() {
     assert_eq!(inbounds[0]["type"].as_str(), Some("tun"));
     assert!(config["experimental"]["clash_api"]["external_controller"].as_str().unwrap().starts_with("127.0.0.1:"));
     assert!(config["outbounds"].as_array().unwrap().iter().any(|o| o["type"].as_str() == Some("vless")));
+    // sing-box logs to the core.log that `logs` reads, so the Logs page works on mobile.
+    let output = config["log"]["output"].as_str().expect("log output");
+    assert!(output.ends_with("core.log"), "{output}");
+    std::fs::write(output, "ERROR dial tcp example.com:443: connection refused\n").unwrap();
+    let logs = core.call("logs", &json!({"kind": "error"})).unwrap();
+    assert!(logs["text"].as_str().unwrap().contains("connection refused"), "{logs}");
+    assert_eq!(logs["exists"].as_bool(), Some(true));
     let state = core.call("state", &json!({})).unwrap();
     assert_eq!(state["settings"]["selected_id"].as_str(), Some(ids[0].as_str()));
     // The user's own SOCKS/HTTP setting is not touched: only the mobile config drops them.

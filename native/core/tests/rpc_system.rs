@@ -71,6 +71,19 @@ fn logs_read_and_clear() {
 }
 
 #[test]
+fn logs_fall_back_to_core_log_and_describe_it() {
+    let (mut core, dir) = open_core();
+    // sing-box (and libbox on mobile) writes only core.log; error.log stays missing.
+    std::fs::write(dir.join("core.log"), "ERROR dial failed\n").unwrap();
+    let out = core.call("logs", &json!({"kind": "error"})).unwrap();
+    assert!(out["text"].as_str().unwrap().contains("dial failed"));
+    assert_eq!(out["exists"].as_bool(), Some(true));
+    assert!(out["path"].as_str().unwrap().ends_with("core.log"), "{out}");
+    assert_eq!(out["size"].as_u64(), Some(18));
+    cleanup(&dir);
+}
+
+#[test]
 fn about_reports_versions_and_schemes() {
     let (mut core, dir) = open_core();
     let about = core.call("about", &json!({})).unwrap();

@@ -28,6 +28,7 @@ pbkdf2 = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
 miniz_oxide = "0.9"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.21", default-features = false }

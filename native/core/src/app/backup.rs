@@ -2,11 +2,6 @@
 
 use super::*;
 
-pub(super) fn scratch_tag() -> String {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{}-{}-{}", std::process::id(), nanos, ID_SEQ.fetch_add(1, Ordering::Relaxed))
-}
-
 pub(super) fn share_locked_text(catalog: &Value) -> String {
     let note = catalog["note"].as_str().unwrap_or("").trim();
     let mut uris = Vec::new();
@@ -29,8 +24,6 @@ pub(super) fn share_locked_text(catalog: &Value) -> String {
 }
 
 pub(super) fn write_v2box_zip(path: &str, password: &str, catalog: &Value) -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!("v2open-out-{}", scratch_tag()));
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let groups = catalog["groups"].clone();
     let mut uris = Vec::new();
     let mut configs = Vec::new();
@@ -71,72 +64,44 @@ pub(super) fn write_v2box_zip(path: &str, password: &str, catalog: &Value) -> Re
         .or_else(|| catalog["catalog"].get("route_sets.json"))
         .cloned()
         .unwrap_or_else(|| json!([]));
-    fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("groups.json"), serde_json::to_vec_pretty(&groups).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("configs.json"), serde_json::to_vec_pretty(&configs).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("uris.txt"), uris.join("\n")).map_err(|e| e.to_string())?;
-    fs::write(dir.join("settings.json"), serde_json::to_vec_pretty(&catalog["settings"]).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("routes.json"), serde_json::to_vec_pretty(&catalog["routes"]).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(
-        dir.join("route_sets.json"),
-        serde_json::to_vec_pretty(&route_sets).unwrap_or_default(),
-    )
-    .map_err(|e| e.to_string())?;
-    fs::write(dir.join("dns.json"), serde_json::to_vec_pretty(&catalog["dns_items"]).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let pretty = |value: &Value| serde_json::to_vec_pretty(value).unwrap_or_default();
+    let mut entries: Vec<(String, Vec<u8>)> = vec![
+        ("manifest.json".into(), pretty(&manifest)),
+        ("groups.json".into(), pretty(&groups)),
+        ("configs.json".into(), pretty(&json!(configs))),
+        ("uris.txt".into(), uris.join("\n").into_bytes()),
+        ("settings.json".into(), pretty(&catalog["settings"])),
+        ("routes.json".into(), pretty(&catalog["routes"])),
+        ("route_sets.json".into(), pretty(&route_sets)),
+        ("dns.json".into(), pretty(&catalog["dns_items"])),
+    ];
     if !note.is_empty() {
-        fs::write(dir.join("note.txt"), note).map_err(|e| e.to_string())?;
+        entries.push(("note.txt".into(), note.as_bytes().to_vec()));
     }
     if password.len() >= 4 {
         if let Ok(raw) = serde_json::to_vec(catalog) {
             if let Ok(sealed) = crate::vault::seal(password, &raw) {
-                let _ = fs::write(dir.join("payload.v2open"), sealed);
+                entries.push(("payload.v2open".into(), sealed));
             }
         }
     }
-    let zip_path = dir.join("out.zip");
-    let mut cmd = Command::new("zip");
-    cmd.current_dir(&dir);
-    cmd.arg("-q").arg("-r");
-    if !password.is_empty() {
-        cmd.arg("-P").arg(password);
-    }
-    cmd.arg(&zip_path).arg(".");
-    let out = cmd.output().map_err(|_| "zip is not available".to_string())?;
-    if !out.status.success() {
-        let _ = fs::remove_dir_all(&dir);
-        return Err("could not write the .v2box package".into());
-    }
-    let bytes = fs::read(&zip_path).map_err(|e| e.to_string())?;
-    fs::write(path, bytes).map_err(|e| e.to_string())?;
-    let _ = fs::remove_dir_all(&dir);
+    fs::write(path, crate::zipper::write(&entries, password)).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-pub(super) fn read_json_file(path: &Path) -> Option<Value> {
-    let body = fs::read(path).ok()?;
-    serde_json::from_slice(&body).ok()
+pub(super) fn read_json_bytes(body: &[u8]) -> Option<Value> {
+    serde_json::from_slice(body).ok()
 }
 
 pub(super) fn unzip_library(password: &str, bytes: &[u8]) -> Result<ZipPayload, String> {
-    let dir = std::env::temp_dir().join(format!("v2open-zip-{}", scratch_tag()));
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip = dir.join("in.zip");
-    fs::write(&zip, bytes).map_err(|e| e.to_string())?;
-    let result = Command::new("unzip").args(["-P", password, "-o"]).arg(&zip).arg("-d").arg(&dir).output().map_err(|_| "unzip is not available".to_string())?;
-    if !result.status.success() {
-        let _ = fs::remove_dir_all(&dir);
-        return Err("wrong password or the archive is not a zip".into());
-    }
-    let files = walk_files(&dir);
-    for path in &files {
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let files = crate::zipper::read(bytes, password).map_err(|_| "wrong password or the archive is not a zip".to_string())?;
+    let base = |name: &str| name.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    for (path, body) in &files {
+        let name = base(path);
         if name == "payload.v2open" {
-            if let Ok(body) = fs::read(path) {
-                if body.starts_with(b"V2OPEN1") {
-                    if let Ok(plain) = crate::vault::open(password, &body).or_else(|_| crate::vault::open("", &body)) {
-                        let _ = fs::remove_dir_all(&dir);
-                        return Ok(ZipPayload::Json(plain));
-                    }
+            if body.starts_with(b"V2OPEN1") {
+                if let Ok(plain) = crate::vault::open(password, body).or_else(|_| crate::vault::open("", body)) {
+                    return Ok(ZipPayload::Json(plain));
                 }
             }
         }
@@ -147,20 +112,20 @@ pub(super) fn unzip_library(password: &str, bytes: &[u8]) -> Result<ZipPayload, 
     let mut routes = Value::Null;
     let mut route_sets = Value::Null;
     let mut dns = Value::Null;
-    for path in &files {
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    for (path, body) in &files {
+        let name = base(path);
         if name == "manifest.json" {
-            manifest = read_json_file(path).unwrap_or(Value::Null);
+            manifest = read_json_bytes(body).unwrap_or(Value::Null);
         } else if name == "groups.json" {
-            groups = read_json_file(path).unwrap_or(Value::Null);
+            groups = read_json_bytes(body).unwrap_or(Value::Null);
         } else if name == "settings.json" {
-            settings = read_json_file(path).unwrap_or(Value::Null);
+            settings = read_json_bytes(body).unwrap_or(Value::Null);
         } else if name == "routes.json" {
-            routes = read_json_file(path).unwrap_or(Value::Null);
+            routes = read_json_bytes(body).unwrap_or(Value::Null);
         } else if name == "route_sets.json" {
-            route_sets = read_json_file(path).unwrap_or(Value::Null);
+            route_sets = read_json_bytes(body).unwrap_or(Value::Null);
         } else if name == "dns.json" {
-            dns = read_json_file(path).unwrap_or(Value::Null);
+            dns = read_json_bytes(body).unwrap_or(Value::Null);
         }
     }
     if groups.is_array() || groups.is_object() {
@@ -189,48 +154,26 @@ pub(super) fn unzip_library(password: &str, bytes: &[u8]) -> Result<ZipPayload, 
             "route_sets": route_sets,
             "dns_items": dns
         });
-        let _ = fs::remove_dir_all(&dir);
         return Ok(ZipPayload::Json(serde_json::to_vec(&wrapped).unwrap_or_default()));
     }
-    for path in &files {
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    for (path, body) in &files {
+        let name = base(path);
         if name.ends_with(".json") || name.contains("library") || name.contains("groups") {
-            if let Ok(body) = fs::read(path) {
-                if serde_json::from_slice::<Value>(&body).is_ok() {
-                    let _ = fs::remove_dir_all(&dir);
-                    return Ok(ZipPayload::Json(body));
-                }
+            if serde_json::from_slice::<Value>(body).is_ok() {
+                return Ok(ZipPayload::Json(body.clone()));
             }
         }
     }
     let mut links = Vec::new();
-    for path in &files {
-        if let Ok(body) = fs::read(path) {
-            links.extend(extract_share_links(&body));
-        }
+    for (_, body) in &files {
+        links.extend(extract_share_links(body));
     }
-    let _ = fs::remove_dir_all(&dir);
     if !links.is_empty() {
         links.sort();
         links.dedup();
         return Ok(ZipPayload::Links(links.join("\n")));
     }
     Err("the archive did not contain a library".into())
-}
-
-pub(super) fn walk_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                out.extend(walk_files(&path));
-            } else {
-                out.push(path);
-            }
-        }
-    }
-    out
 }
 
 pub(super) fn extract_share_links(bytes: &[u8]) -> Vec<String> {

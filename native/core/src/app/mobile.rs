@@ -42,7 +42,12 @@ impl Core {
         settings["socks_enabled"] = json!(false);
         settings["http_enabled"] = json!(false);
         settings["lan_sharing"] = json!(false);
-        let config = build_config(&settings, &profiles, &self.routes, &self.rules, "tun")?;
+        let mut config = build_config(&settings, &profiles, &self.routes, &self.rules, "tun")?;
+        // libbox runs in-process, so sing-box writes its log straight to the `core.log` the Logs page
+        // reads; each connect starts it fresh, like the Mac's `File::create` in `start_user`.
+        let log_path = self.path.parent().unwrap_or(std::path::Path::new(".")).join("core.log");
+        let _ = std::fs::write(&log_path, "");
+        config["log"]["output"] = json!(log_path.to_string_lossy());
         let profile_name = if profiles.len() > 1 {
             "Smart".to_string()
         } else {

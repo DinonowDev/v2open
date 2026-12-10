@@ -83,11 +83,35 @@ pub extern "C" fn v2_call(method: *const c_char, args: *const c_char) -> *mut c_
             Err(err) => c_string(&serde_json::json!({"ok": false, "error": err}).to_string()),
         };
     }
-    let mut guard = CORE.lock().unwrap();
-    let Some(core) = guard.as_mut() else {
-        return c_string(r#"{"ok":false,"error":"not ready"}"#);
+    // Network-bound methods (ping, subscription refresh, geo downloads, tick's auto updates)
+    // release the lock while they wait, so other calls — and the UI — are not blocked.
+    let plan = {
+        let mut guard = CORE.lock().unwrap();
+        let Some(core) = guard.as_mut() else {
+            return c_string(r#"{"ok":false,"error":"not ready"}"#);
+        };
+        core.plan(&method, &args)
     };
-    match core.call(&method, &args) {
+    let result = match plan {
+        Err(err) => Err(err),
+        Ok(app::Plan::Done(value)) => Ok(value),
+        Ok(app::Plan::Job(job)) => {
+            let done = job.run();
+            let mut guard = CORE.lock().unwrap();
+            match guard.as_mut() {
+                Some(core) => core.finish(done),
+                None => Err("not ready".into()),
+            }
+        }
+        Ok(app::Plan::Normal) => {
+            let mut guard = CORE.lock().unwrap();
+            match guard.as_mut() {
+                Some(core) => core.dispatch(&method, &args),
+                None => Err("not ready".into()),
+            }
+        }
+    };
+    match result {
         Ok(value) => c_string(&serde_json::json!({"ok": true, "data": value}).to_string()),
         Err(err) => {
             #[cfg(debug_assertions)]

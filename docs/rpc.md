@@ -12,6 +12,8 @@ Failure:
 { "ok": false, "error": "human readable string" }
 ```
 
+**Locking.** All methods share one `Core` behind a mutex. Methods that wait on the network are split so the mutex is *not* held while they wait (`Core::plan` → `Job::run` → `Core::finish`, in `native/core/src/app/offlock.rs`): `ping` (unless `throughput: true`), `update_group`, `update_geo_asset`, `update_all_geo_assets`, and the auto-update part of `tick`. `speed*` methods have their own unlocked path. Everything else runs under the lock, so keep new methods fast or split them the same way. Results and error strings are the same as before the split.
+
 `data` for catalog-mutating methods is usually a full **state** snapshot (`settings`, `groups`, `routes`, `geo_assets`, `backups`, `runtime`). `Model.mergeState` / `refresh` apply it.
 
 Do not rename or remove a method without a **MAJOR** version bump. Add new methods instead. Document every new method in this file in the same PR.
@@ -22,14 +24,14 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 
 | Method | Args | Result |
 | --- | --- | --- |
-| `state` | `{}` | Full snapshot |
+| `state` | `{}` | Full snapshot. Each group has `families` (distinct config kinds: `v2ray`, `openvpn`, `wireguard`, `npv`, `ssh`, `dnstt`) and `source_file_count`; each profile has `family` and, when a file import added it, `source_file` (the file name) |
 | `tick` | `{}` | Snapshot after traffic / due jobs |
 | `set` | `{key, value}` | Writes `settings[key]`, saves library |
 | `about` | `{}` | `app_version`, `sing_box`, `xray`, `engine`, `doq`, links |
 | `reset` | `{}` | Settings → defaults, keep profiles |
 | `erase` | `{}` | Wipe library |
 
-`about.app_version` is compiled into `app.rs` and **must** match [`VERSION`](../VERSION).
+`about.app_version` is `env!("CARGO_PKG_VERSION")` (the `native/core/Cargo.toml` version), which **must** match [`VERSION`](../VERSION).
 
 ---
 
@@ -37,7 +39,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 
 | Method | Args | Result |
 | --- | --- | --- |
-| `import` | `{text?, data?, password?, group_id?}` | Parse links / Clash / JSON / NPV Tunnel (`.npvt`, `.npvs`) into a group. `data` is base64 file bytes. Passphrase files return `password required` until `password` is set. |
+| `import` | `{text?, data?, password?, group_id?, file_name?}` | Parse links / Clash / JSON / NPV Tunnel (`.npvt`, `.npvs`) into a group. `data` is base64 file bytes. Passphrase files return `password required` until `password` is set. |
 | `subscribe` | `{name, url}` | Fetch URL, import as a group |
 | `save_profile` | `{profile}` | Create/update one profile object |
 | `warp_create` | `{name?, license?, wow?}` | Registers a Cloudflare WARP account (two for `wow`), saves a `warp` profile; snapshot plus `created_id` |
@@ -55,6 +57,10 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `profile_json` | `{id}` | Engine JSON for one profile |
 | `xray_json` | `{id}` | Xray document for one profile |
 | `export_group` | `{id}` | Share payload |
+| `group_share` | `{id}` | `{url, links, count, files: [{index, name, binary}]}`; files are originals kept by `import` with `file_name`. Errors: `group not found`, `group is locked` |
+| `save_profile_file` | `{id, path}` | Writes the file the profile was imported from (its `source_file`) unchanged. Errors: `path is required`, `profile not found`, `group is locked`, `file not found` |
+| `save_group_file` | `{id, index, path}` | Writes the original imported file unchanged. Errors: `path is required`, `file not found`, `group not found`, `group is locked` |
+| `export_ovpn` | `{id, path?}` | `{text, file_name, path}`: a standalone `.ovpn` for an OpenVPN profile (stored config, `# V2Open-Name:` hint, saved login as inline `<auth-user-pass>`); writes it when `path` is set. Errors: `profile not found`, `not an OpenVPN profile`, `group is locked`, `this OpenVPN profile has no config; import the .ovpn file again` |
 | `export_package` | `{…}` | Catalog package |
 | `import_package` | `{text or path, password?}` | Inverse of export |
 | `share_locked` | `{id?, password}` | Sealed `.v2box` (vault magic `V2OPEN1`) |
@@ -167,7 +173,7 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 
 ## Implementing a new method
 
-1. Add an arm in `Core::call` in `native/core/src/app.rs`.
+1. Add an arm in `Core::dispatch` in `native/core/src/app.rs` (or the area module under `app/`). If it waits on the network or a slow process, split it in `app/offlock.rs` (`plan` / `Job::run` / `finish`) so it does not hold the core lock, and extend `tests/ffi_lock_release.rs`.
 2. Return `Ok(value)` or `Err(string)` — never panic across FFI.
 3. Add a Swift call site through `Model.call` / `invoke`, not a second ABI.
 4. Document the method in **this file**.

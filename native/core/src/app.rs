@@ -1,3 +1,21 @@
+mod backup;
+mod clash;
+mod geo;
+mod groups;
+mod share;
+mod logs;
+mod offlock;
+mod ping;
+mod speed;
+pub(crate) use offlock::Plan;
+pub use speed::{run_speed_probe, speed_progress_value, speed_start_probe};
+use backup::*;
+use clash::*;
+use geo::*;
+use groups::*;
+use ping::*;
+use share::profile_family;
+
 use crate::builder::{build_config, build_pipe, exclude_tunnel_addresses, preset};
 use crate::routing::{builtin_geo_assets, export_routes, geoip_download_url, geosite_download_url, matcher_text, normalize_rule, parse_routes};
 use crate::parser::{build_link, parse_link, parse_text, parse_userinfo};
@@ -66,17 +84,6 @@ impl Default for Runtime {
     }
 }
 
-struct GroupFetch {
-    body: String,
-    info: String,
-    title: String,
-    announce: String,
-    moved_to: String,
-    refresh_hours: u64,
-    web_page: String,
-    support_url: String,
-}
-
 pub struct Core {
     path: PathBuf,
     singbox: PathBuf,
@@ -93,6 +100,8 @@ pub struct Core {
     bridges: crate::sidecar::Running,
     unlocked: HashSet<String>,
     hold_routes: bool,
+    /// A background scheduler job (geo/group auto update) is running outside the lock.
+    scheduler_busy: bool,
     direct_bridge: u16,
     bypass: Vec<String>,
 }
@@ -103,152 +112,16 @@ fn now() -> u64 {
 
 static ID_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// Unique per process + call, so concurrent package writes/reads never share a temp folder.
+/// Whether `disconnect` still has to signal the recorded core pid: not when it is the child we
+/// just killed and reaped, and not when it is already gone (avoids "kill: No such process").
+fn needs_kill(pid: u32, reaped: Option<u32>, alive: impl Fn(u32) -> bool) -> bool {
+    pid > 0 && reaped != Some(pid) && alive(pid)
+}
+
 fn id() -> String {
     let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{:x}{:x}{:x}", now(), std::process::id(), seq)
-}
-
-fn tcp_connect_us(host: &str, port: u16, timeout: Duration, prefer_ipv6: bool) -> Option<u64> {
-    let mut addrs: Vec<SocketAddr> = (host, port).to_socket_addrs().ok()?.collect();
-    if addrs.is_empty() {
-        return None;
-    }
-    addrs.sort_by_key(|addr| {
-        let v6 = addr.is_ipv6();
-        if prefer_ipv6 { !v6 } else { v6 }
-    });
-    let bind_index = physical_bind_index();
-    for addr in addrs {
-        if addr.ip().is_unspecified() {
-            continue;
-        }
-        let started = Instant::now();
-        if tcp_connect_addr(addr, timeout, bind_index).is_ok() {
-            return Some(started.elapsed().as_micros() as u64);
-        }
-    }
-    None
-}
-
-fn tcp_connect_ms(host: &str, port: u16, timeout: Duration, prefer_ipv6: bool) -> Option<u64> {
-    tcp_connect_us(host, port, timeout, prefer_ipv6).map(|us| ((us + 999) / 1000).max(1))
-}
-
-fn physical_bind_index() -> Option<u32> {
-    let name = crate::platform::physical_iface()?;
-    let c = std::ffi::CString::new(name).ok()?;
-    let idx = unsafe { libc::if_nametoindex(c.as_ptr()) };
-    if idx == 0 { None } else { Some(idx) }
-}
-
-fn icmp_checksum(buf: &[u8]) -> u16 {
-    let mut sum = 0u32;
-    let mut chunks = buf.chunks_exact(2);
-    for chunk in chunks.by_ref() {
-        sum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
-    }
-    if let Some(&b) = chunks.remainder().first() {
-        sum += (b as u32) << 8;
-    }
-    while sum >> 16 != 0 {
-        sum = (sum & 0xffff) + (sum >> 16);
-    }
-    !sum as u16
-}
-
-fn icmp_echo(addr: SocketAddr, echo_type: u8, reply_type: u8, timeout: Duration) -> Option<u64> {
-    use socket2::{Domain, Protocol, SockAddr, Socket, Type};
-    let (domain, proto) = if addr.is_ipv4() {
-        (Domain::IPV4, Protocol::ICMPV4)
-    } else {
-        (Domain::IPV6, Protocol::ICMPV6)
-    };
-    let socket = Socket::new(domain, Type::DGRAM, Some(proto)).ok()?;
-    socket.set_read_timeout(Some(timeout)).ok()?;
-    let mut packet = [0u8; 16];
-    packet[0] = echo_type;
-    packet[4] = 0x76;
-    packet[5] = 0x32;
-    packet[6] = 0x00;
-    packet[7] = 0x01;
-    if addr.is_ipv4() {
-        let sum = icmp_checksum(&packet);
-        packet[2] = (sum >> 8) as u8;
-        packet[3] = (sum & 0xff) as u8;
-    }
-    let started = Instant::now();
-    socket.send_to(&packet, &SockAddr::from(addr)).ok()?;
-    let mut buf = [std::mem::MaybeUninit::<u8>::uninit(); 64];
-    let (n, _) = socket.recv_from(&mut buf).ok()?;
-    if n >= 8 {
-        let kind = unsafe { buf[0].assume_init() };
-        if kind == reply_type || kind == echo_type {
-            return Some(started.elapsed().as_millis().max(1) as u64);
-        }
-    }
-    None
-}
-
-fn icmp_echo_v4(ip: std::net::Ipv4Addr, timeout: Duration) -> Option<u64> {
-    icmp_echo(SocketAddr::from((ip, 0)), 8, 0, timeout)
-}
-
-fn icmp_echo_v6(ip: std::net::Ipv6Addr, timeout: Duration) -> Option<u64> {
-    icmp_echo(SocketAddr::from((ip, 0)), 128, 129, timeout)
-}
-
-fn icmp_ping_ms(host: &str) -> i64 {
-    let host = host.trim();
-    if host.is_empty() {
-        return -1;
-    }
-    if let Ok(addrs) = (host, 0u16).to_socket_addrs() {
-        for addr in addrs {
-            let ms = match addr.ip() {
-                std::net::IpAddr::V4(ip) => icmp_echo_v4(ip, Duration::from_millis(1500)),
-                std::net::IpAddr::V6(ip) => icmp_echo_v6(ip, Duration::from_millis(1500)),
-            };
-            if let Some(ms) = ms {
-                return ms as i64;
-            }
-        }
-    }
-    let output = Command::new("/sbin/ping")
-        .args(["-c", "1", "-t", "2", host])
-        .output();
-    let Ok(output) = output else { return -1 };
-    let text = String::from_utf8_lossy(&output.stdout);
-    for token in text.split_whitespace() {
-        if let Some(rest) = token.strip_prefix("time=") {
-            let num = rest.trim_end_matches("ms").trim();
-            if let Ok(ms) = num.parse::<f64>() {
-                return ms.round().max(1.0) as i64;
-            }
-        }
-    }
-    if output.status.success() { 1 } else { -1 }
-}
-
-fn ping_race(targets: &[(String, String, u16)], prefer_ipv6: bool) -> Vec<(String, i64)> {
-    thread::scope(|scope| {
-        let handles: Vec<_> = targets
-            .iter()
-            .map(|(id, host, port)| {
-                let id = id.clone();
-                let host = host.clone();
-                let port = *port;
-                scope.spawn(move || {
-                    let tcp = tcp_connect_ms(&host, port, Duration::from_secs(2), prefer_ipv6)
-                        .map(|v| v as i64)
-                        .unwrap_or(-1);
-                    let icmp = icmp_ping_ms(&host);
-                    let ms = [tcp, icmp].into_iter().filter(|v| *v > 0).min().unwrap_or(-1);
-                    (id, ms)
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
-    })
 }
 
 fn cmd_text(bin: &str, args: &[&str]) -> String {
@@ -258,129 +131,6 @@ fn cmd_text(bin: &str, args: &[&str]) -> String {
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default()
-}
-
-fn clash_http(port: u16, path: &str) -> Result<Value, String> {
-    clash_request("GET", port, path, None)
-}
-
-fn clash_meta_str(meta: &Value, key: &str) -> String {
-    meta.get(key)
-        .map(|v| {
-            if let Some(s) = v.as_str() {
-                s.to_string()
-            } else if let Some(n) = v.as_u64() {
-                n.to_string()
-            } else if let Some(n) = v.as_i64() {
-                n.to_string()
-            } else {
-                String::new()
-            }
-        })
-        .unwrap_or_default()
-}
-
-fn enrich_clash_connection(item: &Value) -> Value {
-    let meta = item.get("metadata").cloned().unwrap_or(json!({}));
-    let host = {
-        let h = clash_meta_str(&meta, "host");
-        if h.is_empty() {
-            clash_meta_str(&meta, "destinationIP")
-        } else {
-            h
-        }
-    };
-    let process_path = clash_meta_str(&meta, "processPath");
-    let process = {
-        let p = clash_meta_str(&meta, "process");
-        if p.is_empty() {
-            process_path.rsplit('/').next().unwrap_or("").to_string()
-        } else {
-            p
-        }
-    };
-    let network = clash_meta_str(&meta, "network");
-    let destination_port = clash_meta_str(&meta, "destinationPort");
-    let mut out = item.clone();
-    if let Some(obj) = out.as_object_mut() {
-        obj.insert("host".into(), json!(host));
-        obj.insert("process".into(), json!(process));
-        obj.insert("network".into(), json!(network));
-        obj.insert("destinationPort".into(), json!(destination_port));
-        if !obj.contains_key("rule") {
-            obj.insert("rule".into(), item.get("rule").cloned().unwrap_or(json!("")));
-        }
-        if !obj.contains_key("rulePayload") {
-            obj.insert("rulePayload".into(), item.get("rulePayload").cloned().unwrap_or(json!("")));
-        }
-    }
-    out
-}
-
-fn clash_request(method: &str, port: u16, path: &str, body: Option<&str>) -> Result<Value, String> {
-    let url = format!("http://127.0.0.1:{port}{path}");
-    let req = ureq::request(method, &url).timeout(Duration::from_secs(6));
-    let response = if let Some(body) = body {
-        req.set("Content-Type", "application/json").send_string(body)
-    } else {
-        req.call()
-    }
-    .map_err(|e| e.to_string())?;
-    let text = response.into_string().map_err(|e| e.to_string())?;
-    if text.trim().is_empty() {
-        return Ok(json!({"ok": true}));
-    }
-    serde_json::from_str(&text).or_else(|_| Ok(json!({"raw": text})))
-}
-
-fn percent_encode(raw: &str) -> String {
-    let mut out = String::new();
-    for b in raw.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-fn tcp_connect_addr(addr: SocketAddr, timeout: Duration, bind_index: Option<u32>) -> std::io::Result<TcpStream> {
-    use socket2::{Domain, Protocol, Socket, Type};
-    let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
-    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
-    let loopback = addr.ip().is_loopback();
-    if let (Some(idx), false) = (bind_index, loopback) {
-        bind_socket_iface(&socket, addr.is_ipv4(), idx)?;
-    } else if bind_index.is_none() && !loopback && crate::platform::is_tunnel_iface(&crate::platform::status().iface) {
-        return Err(std::io::Error::new(std::io::ErrorKind::Other, "refusing tun-local ping"));
-    }
-    socket.connect_timeout(&addr.into(), timeout)?;
-    Ok(socket.into())
-}
-
-fn bind_socket_iface(socket: &socket2::Socket, ipv4: bool, index: u32) -> std::io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-    let fd = socket.as_raw_fd();
-    let idx = index as libc::c_uint;
-    let (level, opt) = if ipv4 {
-        (libc::IPPROTO_IP, libc::IP_BOUND_IF)
-    } else {
-        (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF)
-    };
-    let rc = unsafe {
-        libc::setsockopt(
-            fd,
-            level,
-            opt,
-            &idx as *const libc::c_uint as *const libc::c_void,
-            std::mem::size_of::<libc::c_uint>() as libc::socklen_t,
-        )
-    };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
 }
 
 fn defaults() -> Value {
@@ -544,6 +294,7 @@ impl Core {
             bridges: crate::sidecar::Running { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() },
             unlocked: HashSet::new(),
             hold_routes: false,
+            scheduler_busy: false,
             direct_bridge: 0,
             bypass: Vec::new(),
         };
@@ -553,6 +304,9 @@ impl Core {
         crate::xray_balancers::ensure_balancers(&mut core.settings);
         core.refresh_singbox_binary();
         core.ensure_unique_profile_ids();
+        if core.move_openvpn_out_of_local() {
+            core.save();
+        }
         core.forget_session_pings();
         if core.singbox.exists() {
             if let Ok(out) = Command::new(&core.singbox).arg("version").output() {
@@ -701,87 +455,6 @@ impl Core {
         }
     }
 
-    fn write_icloud_catalog(&self, dir: &Path) {
-        let _ = fs::create_dir_all(dir);
-        let catalog = self.package_catalog();
-        if let Some(files) = catalog["catalog"].as_object() {
-            for (name, value) in files {
-                let path = dir.join(name);
-                let _ = fs::write(path, serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".into()));
-            }
-        }
-        let _ = fs::write(dir.join("meta.json"), serde_json::to_string_pretty(&catalog["meta"]).unwrap_or_else(|_| "{}".into()));
-    }
-
-    fn package_catalog(&self) -> Value {
-        self.package_catalog_with(&json!({}))
-    }
-
-    fn package_catalog_with(&self, extra: &Value) -> Value {
-        let expires = extra["expires_at"].as_u64().unwrap_or(0);
-        let note = extra["note"].as_str().unwrap_or("").trim();
-        let allowed: Vec<String> = extra["allowed_ids"].as_str().unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-        json!({
-            "format": "v2box",
-            "version": 2,
-            "device_id": self.settings["hwid"],
-            "created_at": now(),
-            "expires_at": expires,
-            "note": note,
-            "allowed_ids": allowed,
-            "meta": {
-                "app": "V2Open",
-                "device_id": self.settings["hwid"],
-                "created_at": now(),
-                "expires_at": expires,
-                "note": note,
-                "allowed_ids": allowed,
-                "files": [
-                    "settings.json",
-                    "groups.json",
-                    "routes.json",
-                    "route_sets.json",
-                    "dns.json",
-                    "balancers.json"
-                ]
-            },
-            "catalog": {
-                "settings.json": self.settings,
-                "groups.json": self.groups,
-                "routes.json": self.routes,
-                "route_sets.json": self.route_sets,
-                "dns.json": self.settings["dns_items"],
-                "balancers.json": self.settings["xray_balancers"]
-            },
-            "settings": self.settings,
-            "groups": self.groups,
-            "routes": self.routes,
-            "route_sets": self.route_sets,
-            "dns_items": self.settings["dns_items"],
-            "xray_balancers": self.settings["xray_balancers"]
-        })
-    }
-
-    fn flatten_catalog(&self, data: &Value) -> Value {
-        let cat = &data["catalog"];
-        json!({
-            "device_id": data.get("device_id").cloned().unwrap_or_else(|| data["meta"]["device_id"].clone()),
-            "note": data.get("note").cloned().unwrap_or_else(|| data["meta"]["note"].clone()),
-            "expires_at": data.get("expires_at").cloned().unwrap_or_else(|| data["meta"]["expires_at"].clone()),
-            "allowed_ids": data.get("allowed_ids").cloned().unwrap_or_else(|| data["meta"]["allowed_ids"].clone()),
-            "settings": cat.get("settings.json").cloned().unwrap_or(data["settings"].clone()),
-            "groups": cat.get("groups.json").cloned().unwrap_or(data["groups"].clone()),
-            "routes": cat.get("routes.json").cloned().unwrap_or(data["routes"].clone()),
-            "route_sets": cat
-                .get("route_sets.json")
-                .cloned()
-                .or_else(|| data.get("route_sets").cloned())
-                .unwrap_or(json!([])),
-            "dns_items": cat.get("dns.json").cloned().unwrap_or(data["dns_items"].clone()),
-            "xray_balancers": cat.get("balancers.json").cloned().unwrap_or(data["xray_balancers"].clone())
-        })
-    }
-
     pub fn state(&mut self) -> Value {
         self.pull_traffic();
         self.refresh_net();
@@ -817,7 +490,20 @@ impl Core {
         })
     }
 
+    /// Run an RPC. Network-bound methods are split by `plan` so the FFI layer can drop the
+    /// global lock while they wait; here the three steps simply run back to back.
     pub fn call(&mut self, method: &str, args: &Value) -> Result<Value, String> {
+        match self.plan(method, args)? {
+            Plan::Done(value) => Ok(value),
+            Plan::Job(job) => {
+                let done = job.run();
+                self.finish(done)
+            }
+            Plan::Normal => self.dispatch(method, args),
+        }
+    }
+
+    pub(crate) fn dispatch(&mut self, method: &str, args: &Value) -> Result<Value, String> {
         match method {
             "state" => Ok(self.state()),
             "set" => {
@@ -829,6 +515,9 @@ impl Core {
             "import" => {
                 let password = args["password"].as_str().unwrap_or("");
                 let group = args["group_id"].as_str();
+                let file_name = args["file_name"].as_str().unwrap_or("").trim().to_string();
+                let before = self.group_profile_counts();
+                let before_ids = self.profile_ids();
                 let notice = if let Some(data) = args["data"].as_str().filter(|s| !s.is_empty()) {
                     let bytes = base64_bytes(data)?;
                     self.import_npv(&bytes, group, password)?
@@ -841,6 +530,14 @@ impl Core {
                         String::new()
                     }
                 };
+                if !file_name.is_empty() {
+                    let source = match args["data"].as_str().filter(|s| !s.is_empty()) {
+                        Some(data) => json!({"name": file_name, "data": data}),
+                        None => json!({"name": file_name, "text": args["text"].as_str().unwrap_or("")}),
+                    };
+                    self.remember_source_file(&before, source);
+                    self.mark_source_file(&before_ids, &file_name);
+                }
                 let mut state = self.state();
                 if let Some(obj) = state.as_object_mut() {
                     obj.insert("import_note".into(), json!(notice));
@@ -1295,6 +992,24 @@ impl Core {
                 }
                 Ok(json!({"text": text, "count": links.len(), "path": path}))
             }
+            "group_share" => {
+                let gid = args["id"].as_str().unwrap_or("");
+                self.group_share(gid)
+            }
+            "export_ovpn" => {
+                let id = args["id"].as_str().unwrap_or("");
+                self.export_ovpn(id, args["path"].as_str().unwrap_or(""))
+            }
+            "save_profile_file" => {
+                let id = args["id"].as_str().unwrap_or("");
+                self.save_profile_file(id, args["path"].as_str().unwrap_or(""))
+            }
+            "save_group_file" => {
+                let gid = args["id"].as_str().unwrap_or("");
+                let index = args["index"].as_u64().unwrap_or(0) as usize;
+                let path = args["path"].as_str().unwrap_or("");
+                self.save_group_file(gid, index, path)
+            }
             "pin_group" => {
                 let gid = args["id"].as_str().unwrap_or("");
                 let pinned = args["pinned"].as_bool().unwrap_or(true);
@@ -1549,77 +1264,11 @@ impl Core {
         }
     }
 
-    fn local_group_index(&self) -> usize {
-        self.groups.iter().position(|g| g["kind"].as_str() == Some("local")).unwrap_or(0)
-    }
-
-    fn ensure_local_group(&mut self) {
-        if self.groups.iter().any(|g| g["kind"].as_str() == Some("local")) {
-            return;
-        }
-        self.groups.insert(
-            0,
-            json!({
-                "id": id(), "name": "Local", "kind": "local", "url": "", "pinned": false,
-                "expanded": true, "locked": false, "announcement": "", "expire": 0,
-                "upload": 0, "download": 0, "total": 0, "updated_at": 0, "profiles": []
-            }),
-        );
-    }
-
-    fn clear_selected_if_in_group(&mut self, group: &Value) {
-        let selected = self.settings["selected_id"].as_str().unwrap_or("");
-        if selected.is_empty() {
-            return;
-        }
-        let drop_selected = group["profiles"]
-            .as_array()
-            .map(|arr| arr.iter().any(|p| p["id"].as_str() == Some(selected)))
-            .unwrap_or(false);
-        if drop_selected {
-            self.settings["selected_id"] = json!("");
-        }
-    }
-
-    fn restore_group(&mut self, group: Value) -> Result<(), String> {
-        let id = group["id"].as_str().ok_or("missing group id")?;
-        if self.groups.iter().any(|g| g["id"].as_str() == Some(id)) {
-            return Err("group already exists".into());
-        }
-        let pinned = group["pinned"].as_bool().unwrap_or(false);
-        let at = if pinned { 0 } else { self.groups.len() };
-        self.groups.insert(at.min(self.groups.len()), group.clone());
-        if group["kind"].as_str() == Some("local") {
-            self.groups.retain(|g| {
-                if g["id"].as_str() == Some(id) {
-                    return true;
-                }
-                let placeholder = g["kind"].as_str() == Some("local")
-                    && g["name"].as_str() == Some("Local")
-                    && g["profiles"].as_array().map(|p| p.is_empty()).unwrap_or(true);
-                !placeholder
-            });
-        }
-        self.save();
-        Ok(())
-    }
-
-    fn clear_group(&mut self, group_id: &str) -> Result<(), String> {
-        let idx = self
-            .groups
-            .iter()
-            .position(|g| g["id"].as_str() == Some(group_id))
-            .ok_or_else(|| "group not found".to_string())?;
-        let group = self.groups[idx].clone();
-        self.clear_selected_if_in_group(&group);
-        self.groups.remove(idx);
-        self.ensure_local_group();
-        self.save();
-        Ok(())
-    }
-
     fn import_npv(&mut self, bytes: &[u8], group_id: Option<&str>, password: &str) -> Result<String, String> {
-        let opened = crate::npv::open_bytes(bytes, password)?;
+        let mut opened = crate::npv::open_bytes(bytes, password)?;
+        for node in opened.nodes.iter_mut() {
+            node["origin"] = json!("npv");
+        }
         if opened
             .nodes
             .iter()
@@ -1756,6 +1405,9 @@ impl Core {
                 if !url.is_empty() {
                     self.subscribe(node["remark"].as_str().unwrap_or("Group"), url)?;
                 }
+            } else if group_id.is_none() && node["protocol"].as_str() == Some("openvpn") {
+                let ovpn = self.openvpn_group_id();
+                self.insert_profile(&ovpn, node);
             } else {
                 self.insert_profile(&gid, node);
             }
@@ -1789,255 +1441,6 @@ impl Core {
             }));
         }
         self.save();
-    }
-
-    fn fetch_group_body(&self, url: &str) -> Result<GroupFetch, String> {
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err("group url must be http or https".into());
-        }
-        let mut req = ureq::get(url)
-            .timeout(Duration::from_secs(30))
-            .set("User-Agent", self.settings["user_agent"].as_str().unwrap_or("V2Open"));
-        if self.settings["send_hwid"].as_bool().unwrap_or(false) {
-            req = req.set("X-HWID", self.settings["hwid"].as_str().unwrap_or(""));
-        }
-        let response = req.call().map_err(|e| e.to_string())?;
-        let info = response.header("subscription-userinfo").unwrap_or("").to_string();
-        let title_hdr = response.header("profile-title").unwrap_or("").to_string();
-        let disposition = response.header("content-disposition").unwrap_or("").to_string();
-        let title = crate::parser::profile_title_from_headers(&title_hdr, &disposition, url);
-        let announce = response.header("announce").unwrap_or("").to_string();
-        let mut moved_to = response.header("moved-permanently-to").unwrap_or("").to_string();
-        if moved_to.is_empty() {
-            moved_to = response.header("Moved-Permanently-To").unwrap_or("").to_string();
-        }
-        let refresh_hours = response
-            .header("profile-update-interval")
-            .unwrap_or("")
-            .trim()
-            .parse::<u64>()
-            .unwrap_or(0);
-        let web_page = response.header("profile-web-page-url").unwrap_or("").to_string();
-        let support_url = response.header("support-url").unwrap_or("").to_string();
-        let body = response.into_string().map_err(|e| e.to_string())?;
-        Ok(GroupFetch {
-            body,
-            info,
-            title,
-            announce,
-            moved_to,
-            refresh_hours,
-            web_page,
-            support_url,
-        })
-    }
-
-    fn apply_group_fetch(&mut self, group_id: &str, fetch: &GroupFetch) -> Result<(), String> {
-        let info = parse_userinfo(&fetch.info);
-        let nodes = parse_text(&fetch.body);
-        let nodes: Vec<Value> = nodes.into_iter().filter(|n| n["protocol"].as_str() != Some("subscription")).collect();
-        if nodes.is_empty() {
-            return Err("the group url did not include any configs".into());
-        }
-        if let Some(group) = self.groups.iter_mut().find(|g| g["id"].as_str() == Some(group_id)) {
-            group["profiles"] = json!([]);
-            group["updated_at"] = json!(now());
-            group["kind"] = json!("remote");
-            if !fetch.title.is_empty() {
-                group["name"] = json!(fetch.title.clone());
-            }
-            if !fetch.announce.is_empty() {
-                group["announcement"] = json!(fetch.announce.clone());
-            }
-            if !fetch.info.is_empty() {
-                group["expire"] = json!(info.3);
-                group["upload"] = json!(info.0);
-                group["download"] = json!(info.1);
-                group["total"] = json!(info.2);
-            }
-            if !fetch.moved_to.trim().is_empty() {
-                group["url"] = json!(fetch.moved_to.trim());
-            }
-            if fetch.refresh_hours > 0 {
-                group["refresh_hours"] = json!(fetch.refresh_hours);
-                self.settings["sub_auto_update"] = json!(true);
-                let global = self.settings["sub_auto_interval_hours"].as_u64().unwrap_or(24);
-                if fetch.refresh_hours < global || global == 24 {
-                    self.settings["sub_auto_interval_hours"] = json!(fetch.refresh_hours);
-                }
-            }
-            if !fetch.web_page.is_empty() {
-                group["web_page"] = json!(fetch.web_page.clone());
-            }
-            if !fetch.support_url.is_empty() {
-                group["support_url"] = json!(fetch.support_url.clone());
-            }
-        }
-        self.save();
-        for node in nodes {
-            self.insert_profile(group_id, node);
-        }
-        Ok(())
-    }
-
-    fn subscribe(&mut self, name: &str, url: &str) -> Result<(), String> {
-        let url = url.trim();
-        if let Some(gid) = self
-            .groups
-            .iter()
-            .find(|g| g["url"].as_str() == Some(url))
-            .and_then(|g| g["id"].as_str().map(|s| s.to_string()))
-        {
-            return self.update_group(&gid);
-        }
-        let fetch = self.fetch_group_body(url)?;
-        let preview = parse_text(&fetch.body);
-        if preview.iter().all(|n| n["protocol"].as_str() == Some("subscription")) {
-            return Err("the group url did not include any configs".into());
-        }
-        let gid = id();
-        let sub_url = if fetch.moved_to.trim().is_empty() {
-            url.to_string()
-        } else {
-            fetch.moved_to.trim().to_string()
-        };
-        self.groups.push(json!({
-            "id": gid,
-            "name": if fetch.title.is_empty() { name.to_string() } else { fetch.title.clone() },
-            "kind": "remote",
-            "url": sub_url,
-            "pinned": false,
-            "expanded": true,
-            "locked": false,
-            "announcement": fetch.announce,
-            "expire": 0,
-            "upload": 0,
-            "download": 0,
-            "total": 0,
-            "updated_at": now(),
-            "profiles": []
-        }));
-        self.apply_group_fetch(&gid, &fetch)
-    }
-
-    fn rename_group(&mut self, group_id: &str, name: &str) -> Result<(), String> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err("name required".into());
-        }
-        let Some(group) = self.groups.iter_mut().find(|g| g["id"].as_str() == Some(group_id)) else {
-            return Err("group not found".into());
-        };
-        group["name"] = json!(name);
-        group["updated_at"] = json!(now());
-        self.save();
-        Ok(())
-    }
-
-    fn update_group(&mut self, group_id: &str) -> Result<(), String> {
-        let mut url = self
-            .groups
-            .iter()
-            .find(|g| g["id"].as_str() == Some(group_id))
-            .and_then(|g| g["url"].as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if url.is_empty() {
-            if let Some(group) = self.groups.iter().find(|g| g["id"].as_str() == Some(group_id)) {
-                if let Some(inferred) = self.infer_group_update_url(group) {
-                    url = inferred.clone();
-                    if let Some(group) = self.groups.iter_mut().find(|g| g["id"].as_str() == Some(group_id)) {
-                        group["url"] = json!(url.clone());
-                        group["kind"] = json!("remote");
-                        self.save();
-                    }
-                }
-            }
-        }
-        if url.is_empty() {
-            return Err("this group has no update url".into());
-        }
-        let fetch = self.fetch_group_body(&url)?;
-        self.apply_group_fetch(group_id, &fetch)
-    }
-
-    fn infer_group_update_url(&self, group: &Value) -> Option<String> {
-        if let Some(url) = group["url"].as_str().filter(|u| crate::parser::looks_like_subscription_url(u)) {
-            return Some(url.to_string());
-        }
-        for key in ["subscription_url", "sub_url", "update_url", "remote_url"] {
-            if let Some(url) = group.get(key).and_then(|v| v.as_str()) {
-                if crate::parser::looks_like_subscription_url(url) {
-                    return Some(url.to_string());
-                }
-            }
-        }
-        if let Some(profiles) = group["profiles"].as_array() {
-            for profile in profiles {
-                if let Some(data) = profile.get("data") {
-                    if let Some(url) = crate::parser::find_subscription_url_in_value(data) {
-                        return Some(url);
-                    }
-                }
-                if let Some(link) = profile["link"].as_str() {
-                    if let Some(url) = crate::parser::extract_subscription_url(link) {
-                        return Some(url);
-                    }
-                }
-            }
-        }
-        if let Some(text) = group["announcement"].as_str() {
-            if let Some(url) = crate::parser::extract_subscription_url(text) {
-                return Some(url);
-            }
-        }
-        None
-    }
-
-    fn set_group_url(&mut self, group_id: &str, url: &str) -> Result<(), String> {
-        let url = url.trim().to_string();
-        {
-            let group = self
-                .groups
-                .iter_mut()
-                .find(|g| g["id"].as_str() == Some(group_id))
-                .ok_or_else(|| "group not found".to_string())?;
-            group["url"] = json!(url.clone());
-            group["kind"] = json!(if url.is_empty() { "local" } else { "remote" });
-        }
-        self.save();
-        if url.is_empty() {
-            return Ok(());
-        }
-        self.update_group(group_id)
-    }
-
-    fn refresh_remote_groups(&mut self) -> Result<(), String> {
-        let ids: Vec<String> = self
-            .groups
-            .iter()
-            .filter(|g| !g["url"].as_str().unwrap_or("").trim().is_empty())
-            .filter_map(|g| g["id"].as_str().map(|s| s.to_string()))
-            .collect();
-        if ids.is_empty() {
-            return Err("no groups with an update url".into());
-        }
-        let mut last_err = String::new();
-        let mut ok = 0u32;
-        for id in ids {
-            match self.update_group(&id) {
-                Ok(()) => ok += 1,
-                Err(err) => last_err = err,
-            }
-        }
-        self.settings["sub_last_auto_update"] = json!(now());
-        self.settings["sub_last_error"] = json!(last_err.clone());
-        self.save();
-        if ok == 0 {
-            return Err(if last_err.is_empty() { "group update failed".into() } else { last_err });
-        }
-        Ok(())
     }
 
     fn public_routes(&self) -> Vec<Value> {
@@ -2278,140 +1681,6 @@ impl Core {
         self.path.parent().unwrap_or(Path::new(".")).to_path_buf()
     }
 
-    fn geo_dir(&self) -> PathBuf {
-        self.data_dir().join("geo")
-    }
-
-    fn geo_path(&self, name: &str, kind: &str) -> PathBuf {
-        if kind == "srs" || name.ends_with(".srs") {
-            self.rules.join(name)
-        } else {
-            self.geo_dir().join(name)
-        }
-    }
-
-    fn catalog_geo(&self) -> Vec<Value> {
-        let mut items = builtin_geo_assets();
-        if let Some(extra) = self.settings["geo_assets"].as_array() {
-            for item in extra {
-                let name = item["name"].as_str().unwrap_or("");
-                if name.is_empty() || items.iter().any(|a| a["name"].as_str() == Some(name)) {
-                    continue;
-                }
-                let mut row = item.clone();
-                row["builtin"] = json!(false);
-                if row.get("kind").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
-                    row["kind"] = json!(if name.ends_with(".srs") { "srs" } else { "dat" });
-                }
-                items.push(row);
-            }
-        }
-        items
-            .into_iter()
-            .map(|mut item| {
-                let name = item["name"].as_str().unwrap_or("").to_string();
-                let fallback = item["url"].as_str().unwrap_or("").to_string();
-                item["url"] = json!(self.geo_asset_url(&name, &fallback));
-                item
-            })
-            .collect()
-    }
-
-    fn geo_asset_url(&self, name: &str, fallback: &str) -> String {
-        match name {
-            "geosite.dat" => geosite_download_url(self.settings["geo_files_source"].as_str().unwrap_or("v2fly/domain-list-community")),
-            "geoip.dat" => geoip_download_url(self.settings["geoip_source"].as_str().unwrap_or("v2fly/geoip")),
-            _ => fallback.to_string(),
-        }
-    }
-
-    fn list_geo_assets(&self) -> Vec<Value> {
-        self.catalog_geo()
-            .into_iter()
-            .map(|mut item| {
-                let name = item["name"].as_str().unwrap_or("").to_string();
-                let kind = item["kind"].as_str().unwrap_or("dat").to_string();
-                let path = self.geo_path(&name, &kind);
-                let meta = fs::metadata(&path).ok();
-                item["exists"] = json!(meta.is_some());
-                item["size"] = json!(meta.as_ref().map(|m| m.len()).unwrap_or(0));
-                item["updated_at"] = json!(meta.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0));
-                item["path"] = json!(path.to_string_lossy());
-                item["primary"] = json!(matches!(name.as_str(), "geoip.dat" | "geosite.dat" | "iran.dat"));
-                item
-            })
-            .collect()
-    }
-
-    fn add_geo_asset(&mut self, name: &str, url: &str) -> Result<(), String> {
-        let name = Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or("").trim();
-        if name.is_empty() || !(name.ends_with(".dat") || name.ends_with(".srs")) {
-            return Err("file name must end with .dat or .srs".into());
-        }
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err("asset url must be http or https".into());
-        }
-        let mut extras = self.settings["geo_assets"].as_array().cloned().unwrap_or_default();
-        extras.retain(|item| item["name"].as_str() != Some(name));
-        extras.push(json!({"name": name, "url": url, "kind": if name.ends_with(".srs") { "srs" } else { "dat" }, "builtin": false}));
-        self.settings["geo_assets"] = json!(extras);
-        self.save();
-        self.download_geo(name, url)
-    }
-
-    fn update_geo_asset(&self, name: &str) -> Result<(), String> {
-        let item = self
-            .catalog_geo()
-            .into_iter()
-            .find(|a| a["name"].as_str() == Some(name))
-            .ok_or_else(|| "unknown geo asset".to_string())?;
-        let url = item["url"].as_str().unwrap_or("").to_string();
-        if url.is_empty() {
-            return Err("this asset has no download url".into());
-        }
-        self.download_geo(name, &url)
-    }
-
-    fn update_all_geo_assets(&self) -> Result<(), String> {
-        let names: Vec<String> = self
-            .catalog_geo()
-            .into_iter()
-            .filter_map(|a| a["name"].as_str().map(|s| s.to_string()))
-            .collect();
-        let mut last_err = None;
-        for name in names {
-            if let Err(err) = self.update_geo_asset(&name) {
-                last_err = Some(err);
-            }
-        }
-        if let Some(err) = last_err {
-            return Err(err);
-        }
-        Ok(())
-    }
-
-    fn import_geo_asset_file(&self, path: &str, name: &str) -> Result<(), String> {
-        let src = Path::new(path);
-        if !src.is_file() {
-            return Err("geo file not found".into());
-        }
-        let file_name = if name.trim().is_empty() {
-            src.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string()
-        } else {
-            Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or(name).to_string()
-        };
-        if !(file_name.ends_with(".dat") || file_name.ends_with(".srs")) {
-            return Err("file name must end with .dat or .srs".into());
-        }
-        let kind = if file_name.ends_with(".srs") { "srs" } else { "dat" };
-        let dest = self.geo_path(&file_name, kind);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        fs::copy(src, &dest).map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
     fn import_hosts(&mut self, text: &str) -> Result<(), String> {
         let mut hosts = serde_json::Map::new();
         for line in text.lines() {
@@ -2429,45 +1698,6 @@ impl Core {
         }
         self.settings["hosts"] = json!(hosts);
         self.save();
-        Ok(())
-    }
-
-    fn delete_geo_asset(&mut self, name: &str) -> Result<(), String> {
-        if builtin_geo_assets().iter().any(|a| a["name"].as_str() == Some(name)) {
-            return Err("built-in geo assets cannot be removed".into());
-        }
-        if let Some(arr) = self.settings["geo_assets"].as_array_mut() {
-            arr.retain(|item| item["name"].as_str() != Some(name));
-        }
-        let kind = if name.ends_with(".srs") { "srs" } else { "dat" };
-        let path = self.geo_path(name, kind);
-        let _ = fs::remove_file(path);
-        self.save();
-        Ok(())
-    }
-
-    fn download_geo(&self, name: &str, url: &str) -> Result<(), String> {
-        let kind = if name.ends_with(".srs") { "srs" } else { "dat" };
-        let path = self.geo_path(name, kind);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(120)).build();
-        let response = agent.get(url).call().map_err(|e| e.to_string())?;
-        let mut reader = response.into_reader();
-        let tmp = path.with_extension("part");
-        {
-            let mut file = File::create(&tmp).map_err(|e| e.to_string())?;
-            std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
-        }
-        let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-        if size < 32 {
-            let _ = fs::remove_file(&tmp);
-            return Err("downloaded geo asset is empty".into());
-        }
-        fs::rename(&tmp, &path).or_else(|_| {
-            fs::copy(&tmp, &path).map(|_| ()).and_then(|_| fs::remove_file(&tmp))
-        }).map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -3009,7 +2239,9 @@ impl Core {
             let _ = fs::remove_file(dir.join("core.hold"));
         }
         crate::sidecar::stop(&mut self.bridges);
+        let mut reaped = None;
         if let Some(mut child) = self.child.take() {
+            reaped = Some(child.id());
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -3027,8 +2259,8 @@ impl Core {
                     let _ = Command::new("osascript").arg("-e").arg(format!("do shell script \"kill {}\" with administrator privileges with prompt \"V2Open needs permission to stop the VPN tunnel.\"", pid)).status();
                 }
             }
-        } else if self.runtime.pid > 0 {
-            let _ = Command::new("kill").arg(self.runtime.pid.to_string()).status();
+        } else if needs_kill(self.runtime.pid, reaped, crate::platform::alive) {
+            let _ = Command::new("kill").arg(self.runtime.pid.to_string()).stderr(Stdio::null()).status();
         }
         self.runtime.pid = 0;
         self.runtime.elevated = false;
@@ -3125,333 +2357,6 @@ impl Core {
         0
     }
 
-    fn ping_one(&self, id: &str) -> i64 {
-        let Some(profile) = self.find_profile(id) else { return -1 };
-        let data = node_data(&profile);
-        let host = data["address"].as_str().unwrap_or("");
-        let port = port_num(&data["port"]);
-        if host.is_empty() {
-            return 0;
-        }
-        let port = if port == 0 { 443 } else { port };
-        if data["protocol"].as_str() == Some("openvpn") && data["network"].as_str() != Some("tcp") {
-            // OpenVPN over UDP has no TCP port to connect to; ICMP is the only probe that needs no key material.
-            let ms = icmp_ping_ms(host);
-            return if ms > 0 { ms } else { 0 };
-        }
-        let timeout = Duration::from_secs(3);
-        let prefer_ipv6 = self.settings["prefer_ipv6"].as_bool().unwrap_or(false);
-        if let Some(ms) = tcp_connect_ms(host, port, timeout, prefer_ipv6) {
-            return ms as i64;
-        }
-        0
-    }
-
-    fn ping_via_local_proxy(&self) -> i64 {
-        let http = self.settings["http_port"].as_u64().unwrap_or(10807);
-        let url = self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204");
-        let Ok(proxy) = ureq::Proxy::new(&format!("http://127.0.0.1:{http}")) else {
-            return -1;
-        };
-        let agent = ureq::AgentBuilder::new()
-            .proxy(proxy)
-            .timeout(Duration::from_secs(self.settings["speed_timeout"].as_u64().unwrap_or(8)))
-            .build();
-        let started = Instant::now();
-        if agent.get(url).call().is_ok() {
-            started.elapsed().as_millis().max(1) as i64
-        } else {
-            -1
-        }
-    }
-
-    fn set_ping(&mut self, id: &str, ms: i64) {
-        self.set_metrics(id, ms, None, None);
-    }
-
-    fn set_metrics(&mut self, id: &str, ping: i64, download_bps: Option<i64>, upload_bps: Option<i64>) {
-        for group in &mut self.groups {
-            if let Some(arr) = group["profiles"].as_array_mut() {
-                for profile in arr {
-                    if profile["id"].as_str() == Some(id) {
-                        profile["ping"] = json!(ping);
-                        if let Some(d) = download_bps {
-                            profile["download_bps"] = json!(d);
-                        }
-                        if let Some(u) = upload_bps {
-                            profile["upload_bps"] = json!(u);
-                        }
-                    }
-                }
-            }
-        }
-        self.save();
-    }
-
-    fn measure_profile(&mut self, id: &str, bench: bool) -> Result<(), String> {
-        let openvpn = self.find_profile(id).map(|p| p["protocol"].as_str() == Some("openvpn")).unwrap_or(false);
-        if bench && !openvpn {
-            match self.benchmark_profile(id) {
-                Ok((ms, down, up)) => self.set_metrics(id, ms, Some(down as i64), Some(up as i64)),
-                Err(_) => {
-                    let ms = self.ping_one(id);
-                    self.set_ping(id, ms);
-                }
-            }
-        } else {
-            let ms = self.ping_one(id);
-            self.set_ping(id, ms);
-        }
-        Ok(())
-    }
-
-    fn benchmark_profile(&mut self, id: &str) -> Result<(i64, u64, u64), String> {
-        let was_connected = self.runtime.connected;
-        let was_id = self.settings["selected_id"].as_str().unwrap_or("").to_string();
-        let was_smart = self.runtime.smart;
-        let result = (|| {
-            let cfg = self.prepare_files(id, false, "proxy", false, "", false)?;
-            self.start_user(&cfg)?;
-            thread::sleep(Duration::from_millis(700));
-            let ms = {
-                let proxy_ms = self.ping_via_local_proxy();
-                if proxy_ms > 0 {
-                    proxy_ms
-                } else {
-                    self.ping_one(id)
-                }
-            };
-            let duration = self.settings["throughput_duration"].as_u64().unwrap_or(10).max(3);
-            let (down, up) = self.measure_proxy_throughput(duration);
-            Ok((ms, down, up))
-        })();
-        let _ = self.disconnect();
-        if was_connected && !was_id.is_empty() {
-            let _ = self.connect(&was_id, was_smart, "");
-        }
-        result
-    }
-
-    fn measure_proxy_throughput(&self, duration_secs: u64) -> (u64, u64) {
-        let urls = [
-            "https://www.youtube.com/generate_204",
-            "https://www.instagram.com/",
-            "https://telegram.org/",
-        ];
-        let http = self.settings["http_port"].as_u64().unwrap_or(10807);
-        let Ok(proxy) = ureq::Proxy::new(&format!("http://127.0.0.1:{http}")) else {
-            return (0, 0);
-        };
-        let agent = ureq::AgentBuilder::new()
-            .proxy(proxy)
-            .timeout(Duration::from_secs(20))
-            .build();
-        let end = Instant::now() + Duration::from_secs(duration_secs);
-        let mut down_bytes = 0u64;
-        let mut up_bytes = 0u64;
-        let mut index = 0usize;
-        while Instant::now() < end {
-            let url = urls[index % urls.len()];
-            index += 1;
-            if let Ok(response) = agent.get(url).call() {
-                let mut reader = response.into_reader();
-                let mut buf = [0u8; 16384];
-                while Instant::now() < end {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => down_bytes += n as u64,
-                        Err(_) => break,
-                    }
-                }
-            }
-            if Instant::now() >= end {
-                break;
-            }
-            let payload = vec![0u8; 128 * 1024];
-            let began = Instant::now();
-            if agent.post(url).send_bytes(&payload).is_ok() {
-                up_bytes += payload.len() as u64;
-                let _ = began.elapsed();
-            }
-        }
-        let secs = duration_secs.max(1) as f64;
-        (((down_bytes as f64) / secs) as u64, ((up_bytes as f64) / secs) as u64)
-    }
-
-    fn pick_best_profile(&mut self, measure: bool) -> Result<String, String> {
-        let ids: Vec<String> = self
-            .groups
-            .iter()
-            .flat_map(|g| g["profiles"].as_array().cloned().unwrap_or_default())
-            .filter_map(|p| {
-                if p["protocol"].as_str() == Some("subscription") {
-                    None
-                } else {
-                    p["id"].as_str().map(|s| s.to_string())
-                }
-            })
-            .collect();
-        if ids.is_empty() {
-            return Err("no profile".into());
-        }
-        if measure {
-            let prefer_ipv6 = self.settings["prefer_ipv6"].as_bool().unwrap_or(false);
-            let targets: Vec<(String, String, u16)> = ids
-                .iter()
-                .filter_map(|id| {
-                    let profile = self.find_profile(id)?;
-                    let data = node_data(&profile);
-                    let host = data["address"].as_str().unwrap_or("").trim().to_string();
-                    if host.is_empty() {
-                        return None;
-                    }
-                    let port = data["port"].as_u64().unwrap_or(443).clamp(1, 65535) as u16;
-                    Some((id.clone(), host, port))
-                })
-                .collect();
-            for (id, ms) in ping_race(&targets, prefer_ipv6) {
-                self.set_ping(&id, ms);
-            }
-        }
-        let mut items: Vec<Value> = self
-            .groups
-            .iter()
-            .flat_map(|g| g["profiles"].as_array().cloned().unwrap_or_default())
-            .collect();
-        items.sort_by(|a, b| {
-            let ping = Self::cmp_asc_metric(a["ping"].as_i64().unwrap_or(-1), b["ping"].as_i64().unwrap_or(-1));
-            if ping != std::cmp::Ordering::Equal {
-                return ping;
-            }
-            Self::cmp_desc_metric(a["download_bps"].as_i64().unwrap_or(-1), b["download_bps"].as_i64().unwrap_or(-1))
-        });
-        items
-            .iter()
-            .find(|p| p["ping"].as_i64().unwrap_or(-1) > 0)
-            .or_else(|| items.first())
-            .and_then(|p| p["id"].as_str())
-            .map(String::from)
-            .ok_or_else(|| "no profile".into())
-    }
-
-    fn cmp_asc_metric(a: i64, b: i64) -> std::cmp::Ordering {
-        let av = if a > 0 { a } else { i64::MAX };
-        let bv = if b > 0 { b } else { i64::MAX };
-        av.cmp(&bv)
-    }
-
-    fn cmp_desc_metric(a: i64, b: i64) -> std::cmp::Ordering {
-        let av = if a > 0 { a } else { i64::MIN };
-        let bv = if b > 0 { b } else { i64::MIN };
-        bv.cmp(&av)
-    }
-
-    #[allow(dead_code)]
-    fn logs(&self) -> String {
-        self.logs_kind("error")
-    }
-
-    fn logs_kind(&self, kind: &str) -> String {
-        let dir = self.path.parent().unwrap_or(Path::new("."));
-        let path = match kind {
-            "access" => dir.join("access.log"),
-            "dns" => dir.join("dns.log"),
-            "error" => dir.join("error.log"),
-            _ => dir.join("core.log"),
-        };
-        let body = Self::tail_log(&path);
-        if kind == "error" || kind == "all" {
-            if body.trim().is_empty() {
-                return Self::tail_log(&dir.join("core.log"));
-            }
-            return body;
-        }
-        if body.trim().is_empty() {
-            let core = Self::tail_log(&dir.join("core.log"));
-            let needle = if kind == "dns" { "dns" } else { "inbound" };
-            core.lines().filter(|l| l.to_ascii_lowercase().contains(needle)).collect::<Vec<_>>().join("\n")
-        } else {
-            body
-        }
-    }
-
-    fn logs_payload(&self, kind: &str) -> Value {
-        let dir = self.path.parent().unwrap_or(Path::new("."));
-        let path = match kind {
-            "access" => dir.join("access.log"),
-            "dns" => dir.join("dns.log"),
-            "error" => dir.join("error.log"),
-            _ => dir.join("core.log"),
-        };
-        let text = self.logs_kind(kind);
-        let meta = fs::metadata(&path).ok();
-        json!({
-            "text": text,
-            "path": path.display().to_string(),
-            "size": meta.as_ref().map(|m| m.len()).unwrap_or(0),
-            "lines": text.lines().filter(|line| !line.trim().is_empty()).count(),
-            "kind": kind,
-            "exists": meta.is_some()
-        })
-    }
-
-    fn sidecar_logs_payload(&self) -> Value {
-        let dir = self.path.parent().unwrap_or(Path::new(".")).join("bridges");
-        let text = self.sidecar_logs();
-        let empty = text.trim().is_empty() || text.trim() == "no sidecar logs";
-        json!({
-            "text": if empty { String::new() } else { text.clone() },
-            "path": dir.display().to_string(),
-            "size": 0,
-            "lines": if empty { 0 } else { text.lines().filter(|line| !line.trim().is_empty() && !line.starts_with("-----")).count() },
-            "kind": "sidecar",
-            "exists": dir.is_dir()
-        })
-    }
-
-    fn sidecar_logs(&self) -> String {
-        let dir = self.path.parent().unwrap_or(Path::new(".")).join("bridges");
-        let mut chunks = Vec::new();
-        if let Ok(entries) = fs::read_dir(&dir) {
-            let mut files: Vec<PathBuf> = entries
-                .flatten()
-                .flat_map(|e| fs::read_dir(e.path()).ok())
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                    name.ends_with(".log") || name.contains("mtu") || name.contains("masterdns")
-                })
-                .collect();
-            files.sort();
-            for path in files {
-                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("log");
-                let body = Self::tail_log(&path);
-                if !body.trim().is_empty() {
-                    chunks.push(format!("----- {name} -----\n{body}"));
-                }
-            }
-        }
-        if chunks.is_empty() {
-            "no sidecar logs".into()
-        } else {
-            chunks.join("\n\n")
-        }
-    }
-
-    fn tail_log(path: &Path) -> String {
-        strip_ansi(&fs::read_to_string(path).unwrap_or_default())
-            .lines()
-            .rev()
-            .take(200)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     fn enable_proxy(&self) {
         let host = "127.0.0.1";
         let socks = self.settings["socks_port"].as_u64().unwrap_or(10808).to_string();
@@ -3513,6 +2418,17 @@ impl Core {
             let mut group = group.clone();
             let id = group["id"].as_str().unwrap_or("").to_string();
             let locked = group["locked"].as_bool().unwrap_or(false) && !self.unlocked.contains(&id);
+            let mut families: Vec<&str> = Vec::new();
+            if let Some(arr) = group["profiles"].as_array_mut() {
+                for profile in arr {
+                    let family = profile_family(profile);
+                    if !families.contains(&family) {
+                        families.push(family);
+                    }
+                    profile["family"] = json!(family);
+                }
+            }
+            group["families"] = json!(families);
             if locked {
                 if let Some(arr) = group["profiles"].as_array_mut() {
                     for profile in arr {
@@ -3524,6 +2440,8 @@ impl Core {
             }
             if let Some(obj) = group.as_object_mut() {
                 obj.remove("lock_hash");
+                let files = obj.remove("source_files").and_then(|f| f.as_array().map(|a| a.len())).unwrap_or(0);
+                obj.insert("source_file_count".into(), json!(files));
             }
             group
         }).collect();
@@ -3542,7 +2460,9 @@ impl Core {
         self.runtime.net_at = now();
     }
 
-    fn tick(&mut self) -> Result<(), String> {
+    /// Housekeeping every few seconds. Returns whether the auto-update schedulers may run
+    /// (they do their downloads outside the lock, see `offlock`).
+    fn tick(&mut self) -> Result<bool, String> {
         if self.settings["icloud"].as_bool().unwrap_or(false) {
             self.merge_icloud();
         }
@@ -3561,7 +2481,7 @@ impl Core {
                 self.runtime.phase = "killswitch".into();
                 self.runtime.error = format!("the tunnel stopped and the kill switch is blocking traffic: {err}");
             }
-            return Ok(());
+            return Ok(false);
         }
         if self.runtime.connected
             && self.runtime.pid > 0
@@ -3574,7 +2494,7 @@ impl Core {
             if self.runtime.error.is_empty() {
                 self.runtime.error = "the tunnel stopped unexpectedly".into();
             }
-            return Ok(());
+            return Ok(false);
         }
         if self.settings["on_demand"].as_bool().unwrap_or(false) && self.runtime.phase != "killswitch" {
             if let Some(action) = demand_action(self.settings["on_demand_text"].as_str().unwrap_or(""), &kind, &ssid) {
@@ -3583,7 +2503,7 @@ impl Core {
                     let _ = self.connect(&id, self.settings["smart_connect"].as_bool().unwrap_or(false), "");
                 } else if action == "disconnect" && self.runtime.connected {
                     let _ = self.disconnect();
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
@@ -3603,8 +2523,7 @@ impl Core {
                 let _ = self.connect(&id, smart, "");
             }
         }
-        self.run_schedulers();
-        Ok(())
+        Ok(true)
     }
 
     fn scheduler_due(last: u64, hours: u64) -> bool {
@@ -3615,28 +2534,6 @@ impl Core {
         self.settings["geo_auto_update"]
             .as_bool()
             .unwrap_or_else(|| self.settings["auto_update"].as_bool().unwrap_or(false))
-    }
-
-    fn run_schedulers(&mut self) {
-        let geo_due = self.geo_auto_enabled()
-            && Self::scheduler_due(
-                self.settings["geo_last_auto_update"].as_u64().unwrap_or(0),
-                self.settings["geo_auto_interval_hours"].as_u64().unwrap_or(24),
-            );
-        if geo_due {
-            if self.update_all_geo_assets().is_ok() {
-                self.settings["geo_last_auto_update"] = json!(now());
-                self.save();
-            }
-        }
-        let groups_due = self.settings["sub_auto_update"].as_bool().unwrap_or(false)
-            && Self::scheduler_due(
-                self.settings["sub_last_auto_update"].as_u64().unwrap_or(0),
-                self.settings["sub_auto_interval_hours"].as_u64().unwrap_or(24),
-            );
-        if groups_due {
-            let _ = self.refresh_remote_groups();
-        }
     }
 
     fn optimize_mtu(&mut self) -> Result<Value, String> {
@@ -3669,57 +2566,6 @@ impl Core {
         self.settings["mtu"] = json!(mtu);
         self.settings["mtu_last_result"] = json!(mtu);
         Ok(json!({"mtu": mtu, "payload": best}))
-    }
-
-    pub fn speed_plan(&self) -> SpeedPlan {
-        SpeedPlan {
-            connected: self.runtime.connected,
-            http_port: self.settings["http_port"].as_u64().unwrap_or(10807).min(65535) as u16,
-            socks_port: if self.direct_bridge > 0 {
-                self.direct_bridge
-            } else {
-                self.settings["socks_port"].as_u64().unwrap_or(10808).min(65535) as u16
-            },
-            http_enabled: self.settings["http_enabled"].as_bool().unwrap_or(true),
-            socks_enabled: self.settings["socks_enabled"].as_bool().unwrap_or(true),
-            concurrency: self.settings["speed_concurrency"].as_u64().unwrap_or(2).clamp(1, 8) as usize,
-            mode: self.settings["speed_mode"].as_str().unwrap_or("http").to_string(),
-            endpoint: self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204").to_string(),
-            timeout_secs: self.settings["speed_timeout"].as_u64().unwrap_or(8).clamp(2, 60),
-            prefer_ipv6: self.settings["prefer_ipv6"].as_bool().unwrap_or(false),
-        }
-    }
-
-    fn speed_test(&mut self) -> Result<Value, String> {
-        run_speed_probe(&self.speed_plan())
-    }
-
-    fn restore_payload(&mut self, data: &Value) {
-        if let Some(settings) = data.get("settings") {
-            let mut merged = defaults();
-            if let (Some(dst), Some(src)) = (merged.as_object_mut(), settings.as_object()) {
-                for (k, v) in src {
-                    dst.insert(k.clone(), v.clone());
-                }
-            }
-            self.settings = merged;
-            crate::migrate::migrate_settings(&mut self.settings);
-            crate::dns_items::ensure_dns_items(&mut self.settings);
-            crate::xray_balancers::ensure_balancers(&mut self.settings);
-        }
-        if data.get("groups").is_some() {
-            self.groups = data["groups"].as_array().cloned().unwrap_or_default();
-        }
-        if data.get("routes").is_some() {
-            self.routes = data["routes"].as_array().cloned().unwrap_or_default();
-        }
-        if data.get("route_sets").is_some() {
-            self.route_sets = data["route_sets"].as_array().cloned().unwrap_or_default();
-        }
-        self.ensure_route_sets();
-        self.load_routes_from_active_set();
-        self.unlocked.clear();
-        self.save();
     }
 
     fn diagnostics(&self) -> Result<Value, String> {
@@ -3884,7 +2730,7 @@ impl Core {
             })
         }).unwrap_or_default();
         Ok(json!({
-            "app_version": "1.3.5",
+            "app_version": env!("CARGO_PKG_VERSION"),
             "sing_box": self.runtime.core,
             "xray": xray,
             "engine": self.runtime.engine,
@@ -3914,37 +2760,6 @@ impl Core {
         ok
     }
 
-    fn clash_status(&self) -> Result<Value, String> {
-        let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-        if !self.runtime.connected {
-            return Ok(json!({
-                "connected": false,
-                "port": port,
-                "proxies": {},
-                "connections": []
-            }));
-        }
-        let proxies = clash_http(port, "/proxies").unwrap_or(json!({}));
-        let connections = clash_http(port, "/connections").unwrap_or(json!({}));
-        let rows = connections
-            .get("connections")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .take(120)
-            .map(|item| enrich_clash_connection(&item))
-            .collect::<Vec<_>>();
-        Ok(json!({
-            "connected": true,
-            "port": port,
-            "proxies": proxies.get("proxies").cloned().unwrap_or(proxies),
-            "connections": rows,
-            "upload_total": connections.get("uploadTotal").cloned().unwrap_or(json!(0)),
-            "download_total": connections.get("downloadTotal").cloned().unwrap_or(json!(0))
-        }))
-    }
-
     fn arm_blackhole(&mut self) {
         if self.runtime.blackhole {
             return;
@@ -3971,509 +2786,6 @@ impl Core {
         }
         self.runtime.blackhole = false;
     }
-}
-
-#[derive(Clone)]
-pub struct SpeedPlan {
-    pub connected: bool,
-    pub http_port: u16,
-    pub socks_port: u16,
-    pub http_enabled: bool,
-    pub socks_enabled: bool,
-    pub concurrency: usize,
-    pub mode: String,
-    pub endpoint: String,
-    pub timeout_secs: u64,
-    pub prefer_ipv6: bool,
-}
-
-enum SpeedProxyKind {
-    Http,
-    Socks,
-    Direct,
-}
-
-const SPEED_DOWNLOAD_URLS: &[&str] = &[
-    "https://speed.cloudflare.com/__down?bytes=25000000",
-    "https://speed.cloudflare.com/__down?bytes=8000000",
-    "http://speedtest.tele2.net/10MB.zip",
-];
-
-const SPEED_DOWNLOAD_SECS: u64 = 20;
-const SPEED_UPLOAD_SECS: u64 = 20;
-
-#[derive(Clone, Default)]
-pub struct SpeedProgress {
-    pub running: bool,
-    pub phase: String,
-    pub live_bps: u64,
-    pub download_bps: i64,
-    pub upload_bps: i64,
-    pub tcp_ms: i64,
-    pub icmp_ms: i64,
-    pub jitter_ms: i64,
-    pub bytes: u64,
-    pub exit_ip: String,
-    pub exit_country: String,
-    pub country_code: String,
-    pub vpn_active: bool,
-    pub error: String,
-}
-
-struct SpeedState {
-    progress: SpeedProgress,
-}
-
-impl SpeedState {
-    const fn new() -> Self {
-        Self { progress: SpeedProgress { running: false, phase: String::new(), live_bps: 0, download_bps: -1, upload_bps: -1, tcp_ms: -1, icmp_ms: -1, jitter_ms: -1, bytes: 0, exit_ip: String::new(), exit_country: String::new(), country_code: String::new(), vpn_active: false, error: String::new() } }
-    }
-}
-
-static SPEED_STATE: Mutex<SpeedState> = Mutex::new(SpeedState::new());
-
-fn speed_touch(report: bool, update: impl FnOnce(&mut SpeedProgress)) {
-    if !report {
-        return;
-    }
-    if let Ok(mut guard) = SPEED_STATE.lock() {
-        update(&mut guard.progress);
-    }
-}
-
-pub fn speed_progress_value() -> Value {
-    let guard = SPEED_STATE.lock().unwrap();
-    let p = &guard.progress;
-    json!({
-        "running": p.running,
-        "phase": p.phase,
-        "live_bps": p.live_bps,
-        "download_bps": p.download_bps,
-        "upload_bps": p.upload_bps,
-        "tcp_ms": p.tcp_ms,
-        "icmp_ms": p.icmp_ms,
-        "jitter_ms": p.jitter_ms,
-        "bytes": p.bytes,
-        "exit_ip": p.exit_ip,
-        "exit_country": p.exit_country,
-        "country_code": p.country_code,
-        "vpn_active": p.vpn_active,
-        "error": p.error,
-    })
-}
-
-pub fn speed_start_probe(plan: SpeedPlan) -> Result<Value, String> {
-    let mut guard = SPEED_STATE.lock().map_err(|e| e.to_string())?;
-    if guard.progress.running {
-        return Err("speed test already running".into());
-    }
-    guard.progress = SpeedProgress {
-        running: true,
-        phase: "starting".into(),
-        ..SpeedProgress::default()
-    };
-    drop(guard);
-    thread::spawn(move || {
-        let result = run_speed_probe_inner(&plan, true);
-        let mut guard = SPEED_STATE.lock().unwrap();
-        match result {
-            Ok(data) => {
-                guard.progress.running = false;
-                guard.progress.phase = "done".into();
-                guard.progress.live_bps = 0;
-                guard.progress.tcp_ms = data["tcp_ms"].as_i64().unwrap_or(-1);
-                guard.progress.icmp_ms = data["icmp_ms"].as_i64().unwrap_or(-1);
-                guard.progress.jitter_ms = data["jitter_ms"].as_i64().unwrap_or(-1);
-                guard.progress.bytes = data["bytes"].as_u64().unwrap_or(0);
-                guard.progress.download_bps = data["download_bps"].as_i64().unwrap_or(-1);
-                guard.progress.upload_bps = data["upload_bps"].as_i64().unwrap_or(-1);
-                guard.progress.exit_ip = data["exit_ip"].as_str().unwrap_or("").into();
-                guard.progress.exit_country = data["exit_country"].as_str().unwrap_or("").into();
-                guard.progress.country_code = data["country_code"].as_str().unwrap_or("").into();
-                guard.progress.vpn_active = data["vpn_active"].as_bool().unwrap_or(false);
-            }
-            Err(err) => {
-                guard.progress.running = false;
-                guard.progress.phase = "error".into();
-                guard.progress.error = err;
-                guard.progress.live_bps = 0;
-            }
-        }
-    });
-    Ok(json!({"started": true}))
-}
-
-fn geo_via(agent: &ureq::Agent) -> Option<(String, String, String)> {
-    let response = agent.get("https://ipwho.is/").call().ok()?;
-    let body = response.into_string().ok()?;
-    let value: Value = serde_json::from_str(&body).ok()?;
-    if value["success"].as_bool() != Some(true) {
-        return None;
-    }
-    let ip = value["ip"].as_str()?.trim().to_string();
-    if ip.is_empty() {
-        return None;
-    }
-    let country = value["country"].as_str().unwrap_or("").trim().to_string();
-    let code = value["country_code"].as_str().unwrap_or("").trim().to_string();
-    Some((ip, country, code))
-}
-
-fn speed_transfer_timeout() -> Duration {
-    Duration::from_secs(SPEED_DOWNLOAD_SECS + SPEED_UPLOAD_SECS + 8)
-}
-
-fn speed_agent(plan: &SpeedPlan, kind: SpeedProxyKind, timeout: Duration) -> Result<ureq::Agent, String> {
-    match kind {
-        SpeedProxyKind::Direct => Ok(ureq::AgentBuilder::new().timeout(timeout).build()),
-        SpeedProxyKind::Http if plan.connected && plan.http_enabled => {
-            let proxy = ureq::Proxy::new(&format!("http://127.0.0.1:{}", plan.http_port)).map_err(|e| e.to_string())?;
-            Ok(ureq::AgentBuilder::new().proxy(proxy).timeout(timeout).build())
-        }
-        SpeedProxyKind::Socks if plan.connected && plan.socks_enabled => {
-            let proxy = ureq::Proxy::new(&format!("socks5://127.0.0.1:{}", plan.socks_port)).map_err(|e| e.to_string())?;
-            Ok(ureq::AgentBuilder::new().proxy(proxy).timeout(timeout).build())
-        }
-        _ => Err("proxy unavailable".into()),
-    }
-}
-
-fn speed_target(endpoint: &str) -> (String, u16) {
-    let raw = endpoint.trim();
-    let fallback = if raw.starts_with("http://") { 80 } else { 443 };
-    let stripped = raw
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_start_matches("tls://");
-    let hostport = stripped.split('/').next().unwrap_or(stripped);
-    crate::parser::split_host_port(hostport, fallback)
-}
-
-fn speed_agents(plan: &SpeedPlan) -> Result<(ureq::Agent, ureq::Agent), String> {
-    let transfer_timeout = speed_transfer_timeout();
-    let quick_timeout = Duration::from_secs(plan.timeout_secs.clamp(2, 60));
-    if plan.connected {
-        if plan.http_enabled {
-            if let Ok(quick) = speed_agent(plan, SpeedProxyKind::Http, quick_timeout) {
-                if let Ok(transfer) = speed_agent(plan, SpeedProxyKind::Http, transfer_timeout) {
-                    return Ok((quick, transfer));
-                }
-            }
-        }
-        if plan.socks_enabled {
-            let quick = speed_agent(plan, SpeedProxyKind::Socks, quick_timeout)?;
-            let transfer = speed_agent(plan, SpeedProxyKind::Socks, transfer_timeout)?;
-            return Ok((quick, transfer));
-        }
-        return Err("no local proxy inbound".into());
-    }
-    Ok((
-        speed_agent(plan, SpeedProxyKind::Direct, quick_timeout)?,
-        speed_agent(plan, SpeedProxyKind::Direct, transfer_timeout)?,
-    ))
-}
-
-fn speed_transfer_candidates(plan: &SpeedPlan) -> Vec<ureq::Agent> {
-    let timeout = speed_transfer_timeout();
-    let mut agents = Vec::new();
-    if plan.connected {
-        if plan.http_enabled {
-            if let Ok(agent) = speed_agent(plan, SpeedProxyKind::Http, timeout) {
-                agents.push(agent);
-            }
-        }
-        if plan.socks_enabled {
-            if let Ok(agent) = speed_agent(plan, SpeedProxyKind::Socks, timeout) {
-                agents.push(agent);
-            }
-        }
-    } else if let Ok(agent) = speed_agent(plan, SpeedProxyKind::Direct, timeout) {
-        agents.push(agent);
-    }
-    agents
-}
-
-fn probe_download(transfer: &ureq::Agent, report: bool, concurrency: usize) -> (u64, u64) {
-    speed_touch(report, |p| {
-        p.phase = "download".into();
-        p.live_bps = 0;
-    });
-    let n = concurrency.max(1).min(8);
-    for url in SPEED_DOWNLOAD_URLS {
-        let (bytes, rate) = if n <= 1 {
-            download_from_url(transfer, url, report)
-        } else {
-            download_parallel(transfer, url, report, n)
-        };
-        if bytes > 0 {
-            return (bytes, rate);
-        }
-    }
-    (0, 0)
-}
-
-fn download_parallel(transfer: &ureq::Agent, url: &str, report: bool, n: usize) -> (u64, u64) {
-    let began = Instant::now();
-    let total = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut handles = Vec::new();
-    for _ in 0..n {
-        let agent = transfer.clone();
-        let url = url.to_string();
-        let total = total.clone();
-        handles.push(thread::spawn(move || {
-            stream_download(&agent, &url, report, Some(total), began);
-        }));
-    }
-    for handle in handles {
-        let _ = handle.join();
-    }
-    let bytes = total.load(std::sync::atomic::Ordering::Relaxed);
-    speed_touch(report, |p| {
-        p.bytes = bytes;
-        p.live_bps = rate_bps(bytes, began.elapsed().max(Duration::from_millis(1)));
-        p.download_bps = p.live_bps as i64;
-    });
-    (bytes, rate_bps(bytes, began.elapsed().max(Duration::from_millis(1))))
-}
-
-fn touch_live_progress(report: bool, bytes: u64, elapsed: Duration) {
-    if !report {
-        return;
-    }
-    let live = rate_bps(bytes, elapsed.max(Duration::from_millis(1)));
-    speed_touch(true, |p| {
-        p.bytes = bytes;
-        p.live_bps = live;
-        p.download_bps = live as i64;
-    });
-}
-
-fn stream_download(
-    transfer: &ureq::Agent,
-    url: &str,
-    report: bool,
-    shared_total: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
-    began: Instant,
-) -> u64 {
-    let limit = Duration::from_secs(SPEED_DOWNLOAD_SECS);
-    let mut bytes = 0u64;
-    let Ok(response) = transfer.get(url).call() else {
-        return 0;
-    };
-    let mut reader = response.into_reader();
-    let mut buf = [0u8; 32 * 1024];
-    while began.elapsed() < limit {
-        match reader.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                bytes += n as u64;
-                if let Some(ref shared) = shared_total {
-                    shared.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
-                    let aggregate = shared.load(std::sync::atomic::Ordering::Relaxed);
-                    touch_live_progress(report, aggregate, began.elapsed());
-                } else {
-                    touch_live_progress(report, bytes, began.elapsed());
-                }
-            }
-        }
-    }
-    bytes
-}
-
-fn download_from_url(transfer: &ureq::Agent, url: &str, report: bool) -> (u64, u64) {
-    let began = Instant::now();
-    let bytes = stream_download(transfer, url, report, None, began);
-    (bytes, rate_bps(bytes, began.elapsed().max(Duration::from_millis(1))))
-}
-
-fn measure_speed(
-    plan: &SpeedPlan,
-    report: bool,
-) -> Result<(u64, i64, u64, u64, u64, u64, (String, String, String)), String> {
-    let (quick, default_transfer) = speed_agents(plan)?;
-    let mut transfer = default_transfer;
-    speed_touch(report, |p| {
-        p.phase = "ping".into();
-        p.live_bps = 0;
-    });
-    let exit = geo_via(&quick);
-    let ping_url = if plan.endpoint.trim().is_empty() {
-        "https://www.gstatic.com/generate_204"
-    } else {
-        plan.endpoint.trim()
-    };
-    let mut samples = Vec::new();
-    for _ in 0..2 {
-        let began = Instant::now();
-        if quick.get(ping_url).call().is_ok() {
-            samples.push(began.elapsed().as_millis().max(1) as u64);
-        }
-    }
-    let ping = samples.iter().copied().min().unwrap_or(0);
-    let jitter = samples.iter().copied().max().unwrap_or(ping).saturating_sub(ping);
-    let (icmp_host, _) = speed_target(ping_url);
-    let icmp = icmp_ping_ms(&icmp_host);
-    speed_touch(report, |p| {
-        p.tcp_ms = ping as i64;
-        p.icmp_ms = icmp;
-        p.jitter_ms = jitter as i64;
-    });
-
-    let mut bytes = 0u64;
-    let mut download_bps = 0u64;
-    for agent in speed_transfer_candidates(plan) {
-        let (got, rate) = probe_download(&agent, report, plan.concurrency);
-        if got > bytes {
-            bytes = got;
-            download_bps = rate;
-            transfer = agent;
-        }
-        if bytes > 0 {
-            break;
-        }
-    }
-    if bytes == 0 {
-        let (got, rate) = probe_download(&transfer, report, plan.concurrency);
-        bytes = got;
-        download_bps = rate;
-    }
-
-    speed_touch(report, |p| {
-        p.phase = "upload".into();
-        p.download_bps = download_bps as i64;
-        p.live_bps = 0;
-    });
-    let payload = vec![0u8; 64 * 1024];
-    let upload_began = Instant::now();
-    let upload_limit = Duration::from_secs(SPEED_UPLOAD_SECS);
-    let mut upload_bytes = 0u64;
-    while upload_began.elapsed() < upload_limit {
-        match transfer.post("https://speed.cloudflare.com/__up").send_bytes(&payload) {
-            Ok(_) => {
-                upload_bytes += payload.len() as u64;
-                let elapsed = upload_began.elapsed();
-                let live = rate_bps(upload_bytes, elapsed);
-                speed_touch(report, |p| {
-                    p.live_bps = live;
-                    p.upload_bps = live as i64;
-                });
-            }
-            Err(_) => break,
-        }
-    }
-    let upload_bps = rate_bps(upload_bytes, upload_began.elapsed().max(Duration::from_millis(1)));
-
-    if samples.is_empty() && bytes == 0 && upload_bytes == 0 {
-        return Err("speed failed".into());
-    }
-    let geo = exit.unwrap_or((String::new(), String::new(), String::new()));
-    speed_touch(report, |p| {
-        p.download_bps = download_bps as i64;
-        p.upload_bps = upload_bps as i64;
-        p.live_bps = 0;
-    });
-    Ok((ping, icmp, jitter, bytes, download_bps, upload_bps, geo))
-}
-
-fn latency_result(tcp_ms: i64, icmp_ms: i64, vpn_active: bool) -> Value {
-    json!({
-        "tcp_ms": tcp_ms,
-        "icmp_ms": icmp_ms,
-        "jitter_ms": 0,
-        "bytes": 0,
-        "download_bps": -1,
-        "upload_bps": -1,
-        "exit_ip": "",
-        "exit_country": "",
-        "country_code": "",
-        "vpn_active": vpn_active
-    })
-}
-
-fn run_latency_probe(plan: &SpeedPlan, report: bool, mode: &str) -> Result<Value, String> {
-    let (host, port) = speed_target(&plan.endpoint);
-    if host.is_empty() {
-        return Err("speed endpoint is empty".into());
-    }
-    speed_touch(report, |p| {
-        p.phase = "ping".into();
-        p.live_bps = 0;
-        p.vpn_active = plan.connected;
-    });
-    let timeout = Duration::from_secs(plan.timeout_secs.clamp(2, 60));
-    let tcp = tcp_connect_ms(&host, port, timeout, plan.prefer_ipv6).map(|ms| ms as i64).unwrap_or(-1);
-    let icmp = icmp_ping_ms(&host);
-    let (tcp_ms, icmp_ms) = if mode == "icmp" { (icmp, icmp) } else { (tcp, icmp) };
-    speed_touch(report, |p| {
-        p.tcp_ms = tcp_ms;
-        p.icmp_ms = icmp_ms;
-        p.jitter_ms = 0;
-        p.download_bps = -1;
-        p.upload_bps = -1;
-        p.live_bps = 0;
-    });
-    Ok(latency_result(tcp_ms, icmp_ms, plan.connected))
-}
-
-fn run_speed_probe_inner(plan: &SpeedPlan, report: bool) -> Result<Value, String> {
-    match plan.mode.as_str() {
-        "tcp" => return run_latency_probe(plan, report, "tcp"),
-        "icmp" => return run_latency_probe(plan, report, "icmp"),
-        _ => {}
-    }
-    let vpn_path = if plan.connected {
-        match measure_speed(plan, report) {
-            Ok(result) => Some(result),
-            Err(_) => None,
-        }
-    } else {
-        None
-    };
-
-    let direct_plan = SpeedPlan {
-        connected: false,
-        http_port: plan.http_port,
-        socks_port: plan.socks_port,
-        http_enabled: plan.http_enabled,
-        socks_enabled: plan.socks_enabled,
-        concurrency: plan.concurrency,
-        mode: plan.mode.clone(),
-        endpoint: plan.endpoint.clone(),
-        timeout_secs: plan.timeout_secs,
-        prefer_ipv6: plan.prefer_ipv6,
-    };
-
-    let (ping, icmp, jitter, bytes, download_bps, upload_bps, (exit_ip, exit_country, country_code), vpn_active) =
-        if let Some((ping, icmp, jitter, bytes, down, up, geo)) = vpn_path {
-            (ping, icmp, jitter, bytes, down, up, geo, true)
-        } else {
-            let (ping, icmp, jitter, bytes, down, up, geo) = measure_speed(&direct_plan, report)?;
-            (ping, icmp, jitter, bytes, down, up, geo, false)
-        };
-
-    Ok(json!({
-        "tcp_ms": ping,
-        "icmp_ms": icmp,
-        "jitter_ms": jitter,
-        "bytes": bytes,
-        "download_bps": download_bps,
-        "upload_bps": upload_bps,
-        "exit_ip": exit_ip,
-        "exit_country": exit_country,
-        "country_code": country_code,
-        "vpn_active": vpn_active
-    }))
-}
-
-pub fn run_speed_probe(plan: &SpeedPlan) -> Result<Value, String> {
-    run_speed_probe_inner(plan, false)
-}
-
-fn rate_bps(bytes: u64, elapsed: Duration) -> u64 {
-    if bytes == 0 {
-        return 0;
-    }
-    (bytes as f64 / elapsed.as_secs_f64().max(0.05)) as u64
 }
 
 fn xray_capable(profile: &Value) -> bool {
@@ -4652,275 +2964,9 @@ fn base64_bytes(data: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
-            i += 2;
-            while i < bytes.len() {
-                let c = bytes[i];
-                i += 1;
-                if (b'@'..=b'~').contains(&c) {
-                    break;
-                }
-            }
-            continue;
-        }
-        out.push(bytes[i] as char);
-        i += 1;
-    }
-    out
-}
-
 enum ZipPayload {
     Json(Vec<u8>),
     Links(String),
-}
-
-fn share_locked_text(catalog: &Value) -> String {
-    let note = catalog["note"].as_str().unwrap_or("").trim();
-    let mut uris = Vec::new();
-    if let Some(groups) = catalog["groups"].as_array() {
-        for group in groups {
-            for profile in group["profiles"].as_array().cloned().unwrap_or_default() {
-                let link = profile["link"].as_str().unwrap_or("").trim();
-                if !link.is_empty() {
-                    uris.push(link.to_string());
-                }
-            }
-        }
-    }
-    let body = if note.is_empty() {
-        uris.join("\n")
-    } else {
-        format!("# {note}\n{}", uris.join("\n"))
-    };
-    body
-}
-
-fn write_v2box_zip(path: &str, password: &str, catalog: &Value) -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!("v2open-out-{}", now()));
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let groups = catalog["groups"].clone();
-    let mut uris = Vec::new();
-    let mut configs = Vec::new();
-    if let Some(arr) = groups.as_array() {
-        for group in arr {
-            for profile in group["profiles"].as_array().cloned().unwrap_or_default() {
-                let link = profile["link"].as_str().unwrap_or("").trim();
-                if !link.is_empty() {
-                    uris.push(link.to_string());
-                }
-                configs.push(profile);
-            }
-        }
-    }
-    let note = catalog["note"].as_str().unwrap_or("").trim();
-    let manifest = json!({
-        "format": "v2box",
-        "app": "V2Open",
-        "version": 2,
-        "created_at": catalog["created_at"],
-        "note": note,
-        "expires_at": catalog["expires_at"],
-        "allowed_ids": catalog["allowed_ids"],
-        "device_id": catalog["device_id"],
-        "files": [
-            "manifest.json",
-            "groups.json",
-            "configs.json",
-            "uris.txt",
-            "settings.json",
-            "routes.json",
-            "route_sets.json",
-            "dns.json"
-        ]
-    });
-    let route_sets = catalog
-        .get("route_sets")
-        .or_else(|| catalog["catalog"].get("route_sets.json"))
-        .cloned()
-        .unwrap_or_else(|| json!([]));
-    fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("groups.json"), serde_json::to_vec_pretty(&groups).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("configs.json"), serde_json::to_vec_pretty(&configs).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("uris.txt"), uris.join("\n")).map_err(|e| e.to_string())?;
-    fs::write(dir.join("settings.json"), serde_json::to_vec_pretty(&catalog["settings"]).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(dir.join("routes.json"), serde_json::to_vec_pretty(&catalog["routes"]).unwrap_or_default()).map_err(|e| e.to_string())?;
-    fs::write(
-        dir.join("route_sets.json"),
-        serde_json::to_vec_pretty(&route_sets).unwrap_or_default(),
-    )
-    .map_err(|e| e.to_string())?;
-    fs::write(dir.join("dns.json"), serde_json::to_vec_pretty(&catalog["dns_items"]).unwrap_or_default()).map_err(|e| e.to_string())?;
-    if !note.is_empty() {
-        fs::write(dir.join("note.txt"), note).map_err(|e| e.to_string())?;
-    }
-    if password.len() >= 4 {
-        if let Ok(raw) = serde_json::to_vec(catalog) {
-            if let Ok(sealed) = crate::vault::seal(password, &raw) {
-                let _ = fs::write(dir.join("payload.v2open"), sealed);
-            }
-        }
-    }
-    let zip_path = dir.join("out.zip");
-    let mut cmd = Command::new("zip");
-    cmd.current_dir(&dir);
-    cmd.arg("-q").arg("-r");
-    if !password.is_empty() {
-        cmd.arg("-P").arg(password);
-    }
-    cmd.arg(&zip_path).arg(".");
-    let out = cmd.output().map_err(|_| "zip is not available".to_string())?;
-    if !out.status.success() {
-        let _ = fs::remove_dir_all(&dir);
-        return Err("could not write the .v2box package".into());
-    }
-    let bytes = fs::read(&zip_path).map_err(|e| e.to_string())?;
-    fs::write(path, bytes).map_err(|e| e.to_string())?;
-    let _ = fs::remove_dir_all(&dir);
-    Ok(())
-}
-
-fn read_json_file(path: &Path) -> Option<Value> {
-    let body = fs::read(path).ok()?;
-    serde_json::from_slice(&body).ok()
-}
-
-fn unzip_library(password: &str, bytes: &[u8]) -> Result<ZipPayload, String> {
-    let dir = std::env::temp_dir().join(format!("v2open-zip-{}", now()));
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let zip = dir.join("in.zip");
-    fs::write(&zip, bytes).map_err(|e| e.to_string())?;
-    let result = Command::new("unzip").args(["-P", password, "-o"]).arg(&zip).arg("-d").arg(&dir).output().map_err(|_| "unzip is not available".to_string())?;
-    if !result.status.success() {
-        let _ = fs::remove_dir_all(&dir);
-        return Err("wrong password or the archive is not a zip".into());
-    }
-    let files = walk_files(&dir);
-    for path in &files {
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-        if name == "payload.v2open" {
-            if let Ok(body) = fs::read(path) {
-                if body.starts_with(b"V2OPEN1") {
-                    if let Ok(plain) = crate::vault::open(password, &body).or_else(|_| crate::vault::open("", &body)) {
-                        let _ = fs::remove_dir_all(&dir);
-                        return Ok(ZipPayload::Json(plain));
-                    }
-                }
-            }
-        }
-    }
-    let mut manifest = Value::Null;
-    let mut groups = Value::Null;
-    let mut settings = Value::Null;
-    let mut routes = Value::Null;
-    let mut route_sets = Value::Null;
-    let mut dns = Value::Null;
-    for path in &files {
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-        if name == "manifest.json" {
-            manifest = read_json_file(path).unwrap_or(Value::Null);
-        } else if name == "groups.json" {
-            groups = read_json_file(path).unwrap_or(Value::Null);
-        } else if name == "settings.json" {
-            settings = read_json_file(path).unwrap_or(Value::Null);
-        } else if name == "routes.json" {
-            routes = read_json_file(path).unwrap_or(Value::Null);
-        } else if name == "route_sets.json" {
-            route_sets = read_json_file(path).unwrap_or(Value::Null);
-        } else if name == "dns.json" {
-            dns = read_json_file(path).unwrap_or(Value::Null);
-        }
-    }
-    if groups.is_array() || groups.is_object() {
-        let route_sets = if route_sets.is_array() {
-            route_sets
-        } else {
-            json!([])
-        };
-        let wrapped = json!({
-            "format": "v2box",
-            "device_id": manifest["device_id"],
-            "note": manifest["note"],
-            "expires_at": manifest["expires_at"],
-            "allowed_ids": manifest["allowed_ids"],
-            "meta": manifest,
-            "catalog": {
-                "settings.json": settings,
-                "groups.json": groups,
-                "routes.json": routes,
-                "route_sets.json": route_sets,
-                "dns.json": dns
-            },
-            "settings": settings,
-            "groups": groups,
-            "routes": routes,
-            "route_sets": route_sets,
-            "dns_items": dns
-        });
-        let _ = fs::remove_dir_all(&dir);
-        return Ok(ZipPayload::Json(serde_json::to_vec(&wrapped).unwrap_or_default()));
-    }
-    for path in &files {
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-        if name.ends_with(".json") || name.contains("library") || name.contains("groups") {
-            if let Ok(body) = fs::read(path) {
-                if serde_json::from_slice::<Value>(&body).is_ok() {
-                    let _ = fs::remove_dir_all(&dir);
-                    return Ok(ZipPayload::Json(body));
-                }
-            }
-        }
-    }
-    let mut links = Vec::new();
-    for path in &files {
-        if let Ok(body) = fs::read(path) {
-            links.extend(extract_share_links(&body));
-        }
-    }
-    let _ = fs::remove_dir_all(&dir);
-    if !links.is_empty() {
-        links.sort();
-        links.dedup();
-        return Ok(ZipPayload::Links(links.join("\n")));
-    }
-    Err("the archive did not contain a library".into())
-}
-
-fn walk_files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                out.extend(walk_files(&path));
-            } else {
-                out.push(path);
-            }
-        }
-    }
-    out
-}
-
-fn extract_share_links(bytes: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut links = Vec::new();
-    for prefix in ["vless://", "vmess://", "trojan://", "ss://", "ssr://", "hysteria2://", "hy2://", "hysteria://", "wireguard://", "socks://", "ssh://"] {
-        let mut rest = text.as_ref();
-        while let Some(at) = rest.find(prefix) {
-            let chunk = &rest[at..];
-            let end = chunk.find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '<' || c == '>' || c == '\0').unwrap_or(chunk.len());
-            let link = chunk[..end].trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ')' | ']'));
-            if link.len() > prefix.len() + 4 {
-                links.push(link.to_string());
-            }
-            rest = &chunk[prefix.len()..];
-        }
-    }
-    links
 }
 
 fn port_num(value: &Value) -> u16 {
@@ -5059,147 +3105,6 @@ mod xray_version_tests {
 }
 
 #[cfg(test)]
-mod v2box_zip_tests {
-    use super::{share_locked_text, unzip_library, write_v2box_zip};
-    use serde_json::json;
-    use std::fs;
-
-    #[test]
-    fn zip_roundtrip_keeps_links_and_note() {
-        let dir = std::env::temp_dir().join(format!("v2open-zip-test-{}", super::now()));
-        let _ = fs::create_dir_all(&dir);
-        let path = dir.join("pack.v2box");
-        let catalog = json!({
-            "format": "v2box",
-            "created_at": 1,
-            "note": "hello from v2open",
-            "expires_at": 0,
-            "allowed_ids": [],
-            "device_id": "dev-1",
-            "settings": {"theme": "dark"},
-            "groups": [{"id": "g1", "name": "Local", "profiles": [{"id": "p1", "link": "vless://uuid@host:443?type=tcp#node"}]}],
-            "routes": [],
-            "dns_items": [],
-            "catalog": {"groups.json": []}
-        });
-        write_v2box_zip(path.to_str().unwrap(), "", &catalog).expect("zip");
-        let bytes = fs::read(&path).expect("read zip");
-        assert!(bytes.starts_with(b"PK"));
-        let unzipped = unzip_library("", &bytes).expect("unzip");
-        match unzipped {
-            super::ZipPayload::Json(body) => {
-                let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(value["note"], "hello from v2open");
-                let groups = value["groups"].as_array().or_else(|| value["catalog"]["groups.json"].as_array()).unwrap();
-                assert!(!groups.is_empty());
-            }
-            super::ZipPayload::Links(text) => {
-                assert!(text.contains("vless://"));
-            }
-        }
-        let text = share_locked_text(&catalog);
-        assert!(text.contains("hello from v2open"));
-        assert!(text.contains("vless://"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
-
-#[cfg(test)]
-mod speed_probe_tests {
-    use super::{rate_bps, SpeedPlan};
-    use std::time::Duration;
-
-    #[test]
-    fn speed_plan_allows_direct_mode() {
-        let plan = SpeedPlan {
-            connected: false,
-            http_port: 10807,
-            socks_port: 10808,
-            http_enabled: true,
-            socks_enabled: true,
-            concurrency: 2,
-            mode: "http".into(),
-            endpoint: "https://www.gstatic.com/generate_204".into(),
-            timeout_secs: 8,
-            prefer_ipv6: false,
-        };
-        assert!(!plan.connected);
-    }
-
-    #[test]
-    fn speed_target_strips_url() {
-        assert_eq!(super::speed_target("https://www.gstatic.com/generate_204"), ("www.gstatic.com".into(), 443));
-        assert_eq!(super::speed_target("http://example.com:8080/path"), ("example.com".into(), 8080));
-        assert_eq!(super::speed_target("1.1.1.1"), ("1.1.1.1".into(), 443));
-    }
-
-    #[test]
-    fn rate_uses_bytes_over_time() {
-        assert_eq!(rate_bps(1_000_000, Duration::from_secs(1)), 1_000_000);
-        assert_eq!(rate_bps(0, Duration::from_secs(1)), 0);
-    }
-}
-
-#[cfg(test)]
-mod ping_measure_tests {
-    use super::*;
-    use std::net::TcpListener;
-    use std::thread;
-
-    #[test]
-    fn loopback_tcp_ping_measures_handshake_only() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        thread::spawn(move || {
-            let _ = listener.accept();
-        });
-        let ms = tcp_connect_ms("127.0.0.1", port, Duration::from_secs(2), false).expect("loopback ping");
-        assert!(ms >= 1);
-        assert!(ms < 100, "loopback handshake was {ms} ms");
-    }
-
-    #[test]
-    fn dns_time_is_not_counted_as_ping() {
-        let started = Instant::now();
-        let _ = ("localhost", 1u16).to_socket_addrs();
-        let dns_ms = started.elapsed().as_millis();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        thread::spawn(move || {
-            let _ = listener.accept();
-        });
-        let ms = tcp_connect_ms("localhost", port, Duration::from_secs(2), false).expect("localhost ping");
-        assert!(ms >= 1);
-        if dns_ms > 20 {
-            assert!(u128::from(ms) < dns_ms, "ping {ms} included dns {dns_ms}");
-        }
-        assert!(ms < 100, "localhost handshake was {ms} ms");
-    }
-
-    #[test]
-    fn remote_tcp_ping_is_not_loopback_fast() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        thread::spawn(move || {
-            let _ = listener.accept();
-        });
-        let timeout = Duration::from_secs(3);
-        let Some(loop_us) = tcp_connect_us("127.0.0.1", port, timeout, false) else {
-            return;
-        };
-        let Some(remote_us) = tcp_connect_us("8.8.8.8", 443, timeout, false) else {
-            return;
-        };
-        // When ping is accidentally measured through TUN, 8.8.8.8 completes in loopback time.
-        let margin = 100u64;
-        assert!(
-            remote_us > loop_us.saturating_add(margin),
-            "remote {remote_us}µs vs loopback {loop_us}µs — still on a local/tun path"
-        );
-    }
-}
-
-#[cfg(test)]
 mod demand_rule_tests {
     use super::demand_action;
 
@@ -5210,5 +3115,21 @@ mod demand_rule_tests {
         assert_eq!(demand_action(text, "wifi", "cafe").as_deref(), Some("ignore"));
         assert_eq!(demand_action(text, "ethernet", "").as_deref(), Some("disconnect"));
         assert_eq!(demand_action("wifi,cafe,ignore", "wifi", "home"), None);
+    }
+}
+
+#[cfg(test)]
+mod disconnect_kill_tests {
+    use super::needs_kill;
+
+    #[test]
+    fn skips_reaped_child_and_dead_pids() {
+        let alive = |_: u32| true;
+        let dead = |_: u32| false;
+        assert!(!needs_kill(0, None, alive), "no pid recorded");
+        assert!(!needs_kill(42, Some(42), alive), "the child was already killed and reaped");
+        assert!(!needs_kill(42, None, dead), "the process is already gone");
+        assert!(needs_kill(42, None, alive), "a detached core is still running");
+        assert!(needs_kill(42, Some(7), alive), "a different child was reaped");
     }
 }

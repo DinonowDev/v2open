@@ -1251,8 +1251,13 @@ pub(crate) fn parse_text_inner(text: &str) -> Vec<Value> {
         }
         if let Some(idx) = line.find("://") {
             let start = line[..idx].rfind(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '.').map(|i| i + 1).unwrap_or(0);
-            let uri = line[start..].split_whitespace().next().unwrap_or("");
-            if let Ok(node) = parse_link(uri) {
+            let tail = line[start..].trim_end();
+            let first = tail.split_whitespace().next().unwrap_or("");
+            // A remark after `#` may contain spaces ("ss://…#My Server"). Keep the whole rest
+            // of the line when it holds no second link, so the name is not cut at the space.
+            let whole = first.contains('#') && tail.len() > first.len() && !tail[first.len()..].contains("://");
+            let parsed = if whole { parse_link(tail).or_else(|_| parse_link(first)) } else { parse_link(first) };
+            if let Ok(node) = parsed {
                 links.push(node);
                 continue;
             }
@@ -2130,6 +2135,20 @@ mod tests {
         let rebuilt = build_link(&first);
         let second = parse_link(&rebuilt).unwrap_or_else(|e| panic!("{rebuilt}: {e}"));
         (first, second)
+    }
+
+    #[test]
+    fn remark_with_spaces_is_kept_on_import() {
+        let ss = "ss://YWVzLTEyOC1nY206cHc=@example.com:8388#My Server 1";
+        let vless = "vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls#DE Fast Node";
+        let nodes = parse_text(&format!("{ss}\n{vless}"));
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0]["remark"], "My Server 1");
+        assert_eq!(nodes[1]["remark"], "DE Fast Node");
+        // Two links on one line are still split at the whitespace.
+        let two = parse_text(&format!("{vless} {ss}"));
+        assert_eq!(two.len(), 1, "a second link on the same line is not merged into the remark");
+        assert_eq!(two[0]["remark"], "DE");
     }
 
     #[test]

@@ -103,6 +103,12 @@ Defined in `native/core/src/lib.rs` and imported from Swift with `@_silgen_name`
 
 Special-case methods `speed`, `speed_start`, and `speed_progress` run **without** holding the `Core` mutex for the whole probe so the UI can poll progress.
 
+Network-bound methods (`ping`, `update_group`, geo downloads, `tick` auto-updates) are split into `Core::plan` (locked) → `Job::run` (unlocked) → `Core::finish` (locked) in `app/offlock.rs`; `v2_call` drops the mutex during `Job::run`. `Core::call` runs the same three steps in a row, so RPC tests cover the split path. On the Swift side, slow calls go through `Model.callAsync` (detached task) instead of `Model.call`, which runs on the main thread.
+
+### Core modules
+
+`app.rs` holds `Core`, its state, `dispatch` (the RPC switch), connect/disconnect and config building. Areas live in `app/`: `groups.rs` (Local and OpenVPN groups, subscriptions), `geo.rs` (geo assets), `ping.rs` (latency / benchmark), `speed.rs` (speed test), `logs.rs`, `clash.rs` (Clash API), `backup.rs` (backups, `.v2box`, iCloud catalog), `offlock.rs` (unlocked jobs). Child modules see `Core`'s private fields; helpers they share with `app.rs` are `pub(super)`.
+
 Full method list: [rpc.md](rpc.md).
 
 ---

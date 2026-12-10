@@ -181,3 +181,49 @@ pub fn balancer_rules(settings: &Value) -> Vec<Value> {
     }
     rules
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_flag_becomes_one_default_balancer() {
+        let mut s = json!({"xray_balancer_enabled": true, "xray_balancer_tag": "old", "xray_balancer_strategy": "leastPing", "xray_balancer_selector": ["p"]});
+        ensure_balancers(&mut s);
+        let list = s["xray_balancers"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["tag"], "old");
+        assert_eq!(list[0]["default"], true);
+        let mut off = json!({});
+        ensure_balancers(&mut off);
+        assert!(off["xray_balancers"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn export_skips_disabled_and_maps_strategy() {
+        let s = json!({"xray_balancers": [
+            {"id": "a", "enabled": true, "tag": "lb", "strategy": "roundRobin", "selector": ["x"]},
+            {"id": "b", "enabled": false, "tag": "off", "selector": ["y"]},
+            {"id": "c", "enabled": true, "tag": "", "selector": ["z"]}
+        ]});
+        let out = export_balancers(&s).unwrap();
+        assert_eq!(out.as_array().unwrap().len(), 1);
+        assert_eq!(out[0]["strategy"]["type"], "roundRobin");
+        assert!(export_balancers(&json!({"xray_balancers": []})).is_none());
+    }
+
+    #[test]
+    fn rules_for_matchers_and_default() {
+        let s = json!({"xray_balancers": [
+            {"enabled": true, "tag": "m", "domains": ["geosite:google", " "], "ips": [], "networks": "tcp"},
+            {"enabled": true, "tag": "d", "default": true},
+            {"enabled": true, "tag": "ignored"}
+        ]});
+        let rules = balancer_rules(&s);
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0]["domain"], json!(["geosite:google"]));
+        assert_eq!(rules[0]["network"], "tcp");
+        assert!(rules[1].get("domain").is_none());
+        assert_eq!(rules[1]["balancerTag"], "d");
+    }
+}

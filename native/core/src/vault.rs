@@ -71,3 +71,43 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
     }
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok()).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seal_open_round_trip_and_wrong_password() {
+        let blob = seal("pass-1234", b"library").unwrap();
+        assert!(blob.starts_with(MAGIC));
+        assert_eq!(open("pass-1234", &blob).unwrap(), b"library");
+        assert_eq!(open("nope", &blob).unwrap_err(), "wrong password");
+    }
+
+    #[test]
+    fn seal_is_salted_and_rejects_short_password() {
+        let a = seal("pass-1234", b"same").unwrap();
+        let b = seal("pass-1234", b"same").unwrap();
+        assert_ne!(a, b, "random salt + nonce");
+        assert!(seal("abc", b"x").unwrap_err().contains("too short"));
+    }
+
+    #[test]
+    fn open_rejects_foreign_and_tampered_blobs() {
+        assert!(open("pass", b"PK\x03\x04 zip").unwrap_err().contains("not a V2Open"));
+        let mut blob = seal("pass-1234", b"payload").unwrap();
+        let last = blob.len() - 1;
+        blob[last] ^= 0xff;
+        assert!(open("pass-1234", &blob).is_err(), "GCM tag catches tampering");
+    }
+
+    #[test]
+    fn lock_hash_matches_only_right_password() {
+        let stored = lock_hash("group-pw");
+        assert!(lock_matches("group-pw", &stored));
+        assert!(!lock_matches("group-pX", &stored));
+        assert!(!lock_matches("group-pw", "garbage"));
+        assert!(!lock_matches("group-pw", "zz:zz"));
+        assert_ne!(lock_hash("group-pw"), stored, "hash is salted");
+    }
+}

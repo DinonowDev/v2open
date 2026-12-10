@@ -343,7 +343,8 @@ fn openvpn(profile: &Value, singbox: &Path, base: &Path) -> Result<(Value, Runni
             hosts.push(remote.host.clone());
         }
     }
-    let body = openvpn_script(&bin, &conf, &log, &pidfile, &ready, &hold, &auth, &hosts, std::process::id());
+    let phys = crate::platform::physical_iface().unwrap_or_default();
+    let body = openvpn_script(&bin, &conf, &log, &pidfile, &ready, &hold, &auth, &hosts, &phys, std::process::id());
     fs::write(&script, body).map_err(|e| e.to_string())?;
     let _ = Command::new("chmod").arg("+x").arg(&script).status();
     let osa = crate::platform::osa_run_bash_script(&script, "V2Open needs permission to start OpenVPN.");
@@ -436,7 +437,9 @@ fn pinnable(host: &str) -> bool {
 /// adds interface-scoped default routes once it is up (only sockets bound to the
 /// utun use them), then tears everything down when the app or `hold` goes away.
 #[allow(clippy::too_many_arguments)]
-fn openvpn_script(bin: &Path, conf: &Path, log: &Path, pidfile: &Path, ready: &Path, hold: &Path, auth: &Path, hosts: &[String], app_pid: u32) -> String {
+fn openvpn_script(bin: &Path, conf: &Path, log: &Path, pidfile: &Path, ready: &Path, hold: &Path, auth: &Path, hosts: &[String], phys: &str, app_pid: u32) -> String {
+    // Only a plain interface name reaches the root script.
+    let phys: String = phys.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let hosts: Vec<String> = hosts.iter().filter(|h| pinnable(h)).cloned().collect();
     format!(
         r#"#!/bin/bash
@@ -450,10 +453,33 @@ HOLD={hold:?}
 AUTH={auth:?}
 APP_PID={app_pid}
 HOSTS="{hosts}"
-GW4=$(route -n get -inet default 2>/dev/null | awk '/gateway:/{{print $2}}')
-IF4=$(route -n get -inet default 2>/dev/null | awk '/interface:/{{print $2}}')
-GW6=$(route -n get -inet6 default 2>/dev/null | awk '/gateway:/{{print $2}}')
-IF6=$(route -n get -inet6 default 2>/dev/null | awk '/interface:/{{print $2}}')
+PIF={phys:?}
+# The server must be reached over the physical network. While another VPN is up the system
+# default route is that VPN's utun (often with no gateway): pinning the server there would send
+# this client's handshake through the other tunnel, which dies as soon as the server swaps the
+# session, so the connect times out. Take the gateway of the physical interface instead.
+tunnel_if() {{ case "$1" in ""|utun*|ipsec*|ppp*|gif*|stf*|tun*|tap*) return 0 ;; esac; return 1; }}
+GW4=""; IF4=""; GW6=""; IF6=""
+if [ -n "$PIF" ]; then
+  GW4=$(route -n get -inet -ifscope "$PIF" default 2>/dev/null | awk '/gateway:/{{print $2}}')
+  [ -n "$GW4" ] && IF4="$PIF"
+  GW6=$(route -n get -inet6 -ifscope "$PIF" default 2>/dev/null | awk '/gateway:/{{print $2}}')
+  [ -n "$GW6" ] && IF6="$PIF"
+fi
+if [ -z "$IF4" ]; then
+  D=$(route -n get -inet default 2>/dev/null | awk '/interface:/{{print $2}}')
+  if ! tunnel_if "$D"; then
+    IF4="$D"
+    GW4=$(route -n get -inet default 2>/dev/null | awk '/gateway:/{{print $2}}')
+  fi
+fi
+if [ -z "$IF6" ]; then
+  D=$(route -n get -inet6 default 2>/dev/null | awk '/interface:/{{print $2}}')
+  if ! tunnel_if "$D"; then
+    IF6="$D"
+    GW6=$(route -n get -inet6 default 2>/dev/null | awk '/gateway:/{{print $2}}')
+  fi
+fi
 pin() {{
   for h in $HOSTS; do
     case "$h" in
@@ -809,8 +835,11 @@ mod tests {
     #[test]
     fn openvpn_script_is_valid_bash_and_skips_loopback() {
         let hosts = vec!["1.2.3.4".to_string(), "127.0.0.1".to_string(), "2001:db8::1".to_string(), "fe80::1".to_string()];
-        let body = openvpn_script(Path::new("/A pp/openvpn"), Path::new("/w/c.ovpn"), Path::new("/w/l"), Path::new("/w/p"), Path::new("/w/r"), Path::new("/w/h"), Path::new("/w/a"), &hosts, 42);
+        let body = openvpn_script(Path::new("/A pp/openvpn"), Path::new("/w/c.ovpn"), Path::new("/w/l"), Path::new("/w/p"), Path::new("/w/r"), Path::new("/w/h"), Path::new("/w/a"), &hosts, "en0; rm -rf /", 42);
         assert!(body.contains("HOSTS=\"1.2.3.4 2001:db8::1\""), "{body}");
+        // The gateway comes from the physical interface, never a VPN utun that holds the default route.
+        assert!(body.contains("PIF=\"en0rmrf\""), "{body}");
+        assert!(body.contains("route -n get -inet -ifscope \"$PIF\" default"), "{body}");
         let file = std::env::temp_dir().join("v2open-openvpn-script-check.sh");
         fs::write(&file, &body).unwrap();
         let out = Command::new("bash").arg("-n").arg(&file).output().unwrap();

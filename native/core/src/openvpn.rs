@@ -202,6 +202,39 @@ fn strip_credentials(text: &str) -> String {
     out
 }
 
+/// A standalone `.ovpn` file for other OpenVPN clients: the imported config as stored,
+/// with the saved login put back as an inline `<auth-user-pass>` block when there is one.
+pub fn export_file(node: &Value) -> Result<String, String> {
+    let conf = config_text(node);
+    if conf.trim().is_empty() {
+        return Err("this OpenVPN profile has no config; import the .ovpn file again".into());
+    }
+    let user = node.get("username").and_then(|v| v.as_str()).unwrap_or("");
+    let pass = node.get("password").and_then(|v| v.as_str()).unwrap_or("");
+    let remark = node.get("remark").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let mut out = String::new();
+    if !remark.is_empty() {
+        out.push_str(&format!("# V2Open-Name: {}\n", remark.replace(['\n', '\r'], " ")));
+    }
+    let block = format!("<auth-user-pass>\n{user}\n{pass}\n</auth-user-pass>\n");
+    let is_auth = |raw: &str| split_words(raw.trim()).first().map(|w| w.trim_start_matches("--").eq_ignore_ascii_case("auth-user-pass")).unwrap_or(false);
+    // Import turns the inline block into the last `auth-user-pass` line, so put it back there:
+    // re-importing the exported file then gives the same profile.
+    let last_auth = if user.is_empty() { None } else { conf.lines().collect::<Vec<_>>().iter().rposition(|l| is_auth(l)) };
+    for (i, raw) in conf.lines().enumerate() {
+        if Some(i) == last_auth {
+            out.push_str(&block);
+            continue;
+        }
+        out.push_str(raw.trim_end());
+        out.push('\n');
+    }
+    if !user.is_empty() && last_auth.is_none() {
+        out.push_str(&block);
+    }
+    Ok(out)
+}
+
 /// `openvpn://<base64url config>?user=..&pass=..#remark`
 pub fn build_link(node: &Value) -> String {
     let conf = config_text(node);
@@ -343,6 +376,175 @@ fn quote(arg: &str) -> String {
     } else {
         format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
     }
+}
+
+const P_CONTROL_HARD_RESET_CLIENT_V2: u8 = 7;
+const P_CONTROL_HARD_RESET_SERVER_V2: u8 = 8;
+
+/// The 256-byte `OpenVPN Static key V1` inside a `<tls-auth>` / `<tls-crypt>` block.
+fn static_key(body: &str) -> Option<Vec<u8>> {
+    let hex: String = body
+        .lines()
+        .map(str::trim)
+        .skip_while(|l| !l.starts_with("-----BEGIN OpenVPN Static key V1-----"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("-----END"))
+        .filter(|l| !l.starts_with('#'))
+        .collect();
+    if hex.len() != 512 {
+        return None;
+    }
+    (0..256).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()).collect()
+}
+
+fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    use hmac::{Hmac, Mac};
+    let mut mac = <Hmac<sha2::Sha256> as Mac>::new_from_slice(key).expect("hmac key");
+    parts.iter().for_each(|p| mac.update(p));
+    mac.finalize().into_bytes().to_vec()
+}
+
+fn hmac_digest(digest: &str, key: &[u8], parts: &[&[u8]]) -> Option<Vec<u8>> {
+    use hmac::{Hmac, Mac};
+    macro_rules! run {
+        ($d:ty) => {{
+            let mut mac = <Hmac<$d> as Mac>::new_from_slice(key).ok()?;
+            parts.iter().for_each(|p| mac.update(p));
+            Some(mac.finalize().into_bytes().to_vec())
+        }};
+    }
+    match digest.to_ascii_uppercase().replace('-', "").as_str() {
+        "SHA1" => run!(sha1::Sha1),
+        "SHA256" => run!(sha2::Sha256),
+        "SHA384" => run!(sha2::Sha384),
+        "SHA512" => run!(sha2::Sha512),
+        _ => None,
+    }
+}
+
+fn digest_len(digest: &str) -> Option<usize> {
+    match digest.to_ascii_uppercase().replace('-', "").as_str() {
+        "SHA1" => Some(20),
+        "SHA256" => Some(32),
+        "SHA384" => Some(48),
+        "SHA512" => Some(64),
+        _ => None,
+    }
+}
+
+/// The client's first UDP packet (`P_CONTROL_HARD_RESET_CLIENT_V2`), wrapped like the real client
+/// would for plain, `tls-auth` or `tls-crypt` configs. `None` when it cannot be built (`tls-crypt-v2`,
+/// an unknown digest or a key that does not parse); the caller then falls back to ICMP.
+fn hard_reset_packet(p: &Parsed, session: [u8; 8], now: u32) -> Option<Vec<u8>> {
+    let op = P_CONTROL_HARD_RESET_CLIENT_V2 << 3;
+    let block = |tag: &str| p.blocks.iter().find(|(t, _)| t == tag).map(|(_, b)| b.as_str());
+    if block("tls-crypt-v2").is_some() || has(p, "tls-crypt-v2") {
+        return None;
+    }
+    // ack array length 0, message packet id 0.
+    let body = [0u8, 0, 0, 0, 0];
+    let pid = 1u32.to_be_bytes();
+    let time = now.to_be_bytes();
+    if let Some(text) = block("tls-crypt") {
+        use cipher::{KeyIvInit, StreamCipher};
+        let key = static_key(text)?;
+        // The client sends with the second half of the key (direction "inverse").
+        let (cipher_key, hmac_key) = (&key[128..160], &key[192..224]);
+        let mut header = vec![op];
+        header.extend_from_slice(&session);
+        header.extend_from_slice(&pid);
+        header.extend_from_slice(&time);
+        let tag = hmac_sha256(hmac_key, &[&header, &body]);
+        let mut enc = body.to_vec();
+        ctr::Ctr128BE::<aes::Aes256>::new_from_slices(cipher_key, &tag[..16]).ok()?.apply_keystream(&mut enc);
+        let mut out = header;
+        out.extend_from_slice(&tag);
+        out.extend_from_slice(&enc);
+        return Some(out);
+    }
+    if let Some(text) = block("tls-auth") {
+        let key = static_key(text)?;
+        let digest = first(p, "auth").and_then(|v| v.first()).map(|s| s.as_str()).unwrap_or("SHA1");
+        let len = digest_len(digest)?;
+        let direction = first(p, "key-direction").and_then(|v| v.first()).map(|s| s.as_str())
+            .or_else(|| first(p, "tls-auth").and_then(|v| v.get(1)).map(|s| s.as_str()));
+        let hmac_key = if direction == Some("1") { &key[192..192 + len] } else { &key[64..64 + len] };
+        let mac = hmac_digest(digest, hmac_key, &[&pid, &time, &[op], &session, &body])?;
+        let mut out = vec![op];
+        out.extend_from_slice(&session);
+        out.extend_from_slice(&mac);
+        out.extend_from_slice(&pid);
+        out.extend_from_slice(&time);
+        out.extend_from_slice(&body);
+        return Some(out);
+    }
+    let mut out = vec![op];
+    out.extend_from_slice(&session);
+    out.extend_from_slice(&body);
+    Some(out)
+}
+
+fn is_server_reset(reply: &[u8]) -> bool {
+    reply.len() >= 9 && reply[0] >> 3 == P_CONTROL_HARD_RESET_SERVER_V2
+}
+
+fn udp_socket(addr: std::net::SocketAddr, bind_index: Option<u32>) -> std::io::Result<std::net::UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let socket = Socket::new(if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::DGRAM, Some(Protocol::UDP))?;
+    if let (Some(index), false) = (bind_index, addr.ip().is_loopback()) {
+        use std::os::unix::io::AsRawFd;
+        let (level, opt) = if addr.is_ipv4() { (libc::IPPROTO_IP, libc::IP_BOUND_IF) } else { (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF) };
+        let idx = index as libc::c_uint;
+        let rc = unsafe { libc::setsockopt(socket.as_raw_fd(), level, opt, &idx as *const _ as *const libc::c_void, std::mem::size_of::<libc::c_uint>() as libc::socklen_t) };
+        if rc != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    let any: std::net::SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
+    socket.bind(&any.into())?;
+    Ok(socket.into())
+}
+
+/// Round trip of an OpenVPN UDP handshake start, trying each remote in order.
+/// `None` when no probe packet can be built; `Some(None)` when no remote answered.
+/// `bind_index` pins the probe to the physical interface, the path the real connection takes
+/// (V2Open routes the server outside any tunnel), so another VPN's tunnel does not swallow it.
+pub fn udp_probe_ms(profile: &Value, timeout: std::time::Duration, bind_index: Option<u32>) -> Option<Option<u64>> {
+    use std::net::ToSocketAddrs;
+    let p = parse(&config_text(profile));
+    let mut session = [0u8; 8];
+    getrandom::getrandom(&mut session).ok()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
+    let packet = hard_reset_packet(&p, session, now)?;
+    let mut remotes: Vec<Remote> = remotes_of(&p).into_iter().filter(|r| r.proto.starts_with("udp")).collect();
+    if remotes.is_empty() {
+        let host = profile["address"].as_str().unwrap_or("").to_string();
+        let port = profile["port"].as_u64().unwrap_or(1194) as u16;
+        remotes.push(Remote { host, port, proto: "udp".into() });
+    }
+    for remote in remotes {
+        let Ok(addrs) = (remote.host.as_str(), remote.port).to_socket_addrs() else { continue };
+        for addr in addrs {
+            let Ok(sock) = udp_socket(addr, bind_index) else { continue };
+            if sock.connect(addr).is_err() || sock.set_read_timeout(Some(timeout / 2)).is_err() {
+                continue;
+            }
+            // Two tries: a single lost datagram should not read as a dead server.
+            for _ in 0..2 {
+                let started = std::time::Instant::now();
+                if sock.send(&packet).is_err() {
+                    break;
+                }
+                let mut buf = [0u8; 2048];
+                while let Ok(n) = sock.recv(&mut buf) {
+                    if is_server_reset(&buf[..n]) {
+                        return Some(Some(started.elapsed().as_millis().max(1) as u64));
+                    }
+                }
+            }
+        }
+    }
+    Some(None)
 }
 
 /// Facts read from the client log.
@@ -489,6 +691,112 @@ mod tests {
         assert_eq!(back["username"], "bob");
         assert_eq!(back["password"], "p&ss word");
         assert_eq!(back["ovpn"], node["ovpn"]);
+    }
+
+    #[test]
+    fn export_file_restores_login_and_reimports() {
+        let text = format!("{SAMPLE}<auth-user-pass>\nalice\ns3cret\n</auth-user-pass>\n");
+        let node = parse_conf(&text, "Home VPN").unwrap();
+        let out = export_file(&node).unwrap();
+        assert!(out.starts_with("# V2Open-Name: Home VPN\n"));
+        assert!(out.contains("<auth-user-pass>\nalice\ns3cret\n</auth-user-pass>"));
+        assert_eq!(out.lines().filter(|l| l.trim() == "auth-user-pass").count(), 1, "the bare directive stays, the block returns:\n{out}");
+        assert_eq!(out.matches("<auth-user-pass>").count(), 1);
+        assert!(out.contains("<ca>") && out.contains("remote 5.6.7.8 443 tcp"));
+        let back = parse_conf(&out, "").unwrap();
+        assert_eq!(back["remark"], "Home VPN");
+        assert_eq!(back["username"], "alice");
+        assert_eq!(back["password"], "s3cret");
+        assert_eq!(back["ovpn"], node["ovpn"]);
+
+        // No saved login: the file keeps the plain `auth-user-pass` prompt.
+        let plain = export_file(&parse_conf(SAMPLE, "x").unwrap()).unwrap();
+        assert!(plain.lines().any(|l| l.trim() == "auth-user-pass"));
+        assert!(!plain.contains("<auth-user-pass>"));
+        assert!(export_file(&json!({"protocol": "openvpn", "ovpn": ""})).unwrap_err().contains("no config"));
+    }
+
+    fn test_key() -> (Vec<u8>, String) {
+        let key: Vec<u8> = (0..=255u8).collect();
+        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        let lines: Vec<&str> = (0..16).map(|i| &hex[i * 32..i * 32 + 32]).collect();
+        (key, format!("#\n# 2048 bit OpenVPN static key\n#\n-----BEGIN OpenVPN Static key V1-----\n{}\n-----END OpenVPN Static key V1-----\n", lines.join("\n")))
+    }
+
+    #[test]
+    fn hard_reset_plain_and_reply() {
+        let p = parse("client\nremote 1.2.3.4 1194\n");
+        let pkt = hard_reset_packet(&p, [9; 8], 0).unwrap();
+        assert_eq!(pkt, [vec![7 << 3], vec![9; 8], vec![0; 5]].concat());
+        assert!(is_server_reset(&[8 << 3, 1, 2, 3, 4, 5, 6, 7, 8]));
+        assert!(!is_server_reset(&pkt));
+        assert!(!is_server_reset(&[8 << 3]));
+    }
+
+    #[test]
+    fn hard_reset_tls_crypt_decrypts_with_client_key() {
+        use cipher::{KeyIvInit, StreamCipher};
+        let (key, block) = test_key();
+        assert_eq!(static_key(&block).unwrap(), key);
+        let p = parse(&format!("client\nremote 1.2.3.4 1194\n<tls-crypt>\n{block}</tls-crypt>\n"));
+        let pkt = hard_reset_packet(&p, [1; 8], 0x01020304).unwrap();
+        assert_eq!(pkt.len(), 17 + 32 + 5);
+        assert_eq!(pkt[0], 7 << 3);
+        assert_eq!(&pkt[9..17], &[0, 0, 0, 1, 1, 2, 3, 4]);
+        let (header, tag, enc) = (&pkt[..17], &pkt[17..49], &pkt[49..]);
+        let mut plain = enc.to_vec();
+        ctr::Ctr128BE::<aes::Aes256>::new_from_slices(&key[128..160], &tag[..16]).unwrap().apply_keystream(&mut plain);
+        assert_eq!(plain, [0; 5]);
+        assert_eq!(hmac_sha256(&key[192..224], &[header, &plain]), tag);
+    }
+
+    #[test]
+    fn hard_reset_tls_auth_uses_direction_and_digest() {
+        let (key, block) = test_key();
+        let p = parse(&format!("client\nremote 1.2.3.4\nauth SHA256\nkey-direction 1\n<tls-auth>\n{block}</tls-auth>\n"));
+        let pkt = hard_reset_packet(&p, [2; 8], 5).unwrap();
+        assert_eq!(pkt.len(), 1 + 8 + 32 + 8 + 5);
+        let (mac, rest) = (&pkt[9..41], &pkt[41..]);
+        let want = hmac_digest("SHA256", &key[192..224], &[&rest[..8], &pkt[..9], &rest[8..]]).unwrap();
+        assert_eq!(mac, want.as_slice());
+        // No direction and default SHA1: the first key half, 20-byte HMAC.
+        let p = parse(&format!("client\nremote 1.2.3.4\n<tls-auth>\n{block}</tls-auth>\n"));
+        assert_eq!(hard_reset_packet(&p, [2; 8], 5).unwrap().len(), 1 + 8 + 20 + 8 + 5);
+        assert!(hard_reset_packet(&parse("client\nremote x\n<tls-crypt-v2>\nAAA\n</tls-crypt-v2>\n"), [0; 8], 0).is_none());
+    }
+
+    #[test]
+    fn udp_probe_hits_a_loopback_server() {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 512];
+            if let Ok((n, from)) = server.recv_from(&mut buf) {
+                assert_eq!(buf[0] >> 3, 7, "client hard reset");
+                assert!(n >= 14);
+                let _ = server.send_to(&[8 << 3, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0], from);
+            }
+        });
+        let node = parse_conf(&format!("client\nremote 127.0.0.1 {port} udp\n<ca>\nX\n</ca>\n"), "x").unwrap();
+        let ms = udp_probe_ms(&node, std::time::Duration::from_secs(2), None).unwrap();
+        assert!(ms.is_some(), "loopback OpenVPN reply not seen");
+        // A port nobody answers on times out instead of hanging.
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let dead = parse_conf(&format!("client\nremote 127.0.0.1 {} udp\n<ca>\nX\n</ca>\n", silent.local_addr().unwrap().port()), "x").unwrap();
+        assert_eq!(udp_probe_ms(&dead, std::time::Duration::from_millis(400), None).unwrap(), None);
+    }
+
+    /// Probes a real server: `V2OPEN_OVPN_IN=a.ovpn cargo test -p v2core --lib -- --ignored --nocapture live_udp_probe`
+    #[test]
+    #[ignore]
+    fn live_udp_probe() {
+        let Ok(input) = std::env::var("V2OPEN_OVPN_IN") else { return };
+        let node = parse_conf(&std::fs::read_to_string(input).unwrap(), "live").unwrap();
+        let bound = crate::platform::physical_iface().and_then(|n| std::ffi::CString::new(n).ok()).map(|c| unsafe { libc::if_nametoindex(c.as_ptr()) }).filter(|i| *i != 0);
+        println!("default route: {:?}", udp_probe_ms(&node, std::time::Duration::from_millis(2500), None));
+        let ms = udp_probe_ms(&node, std::time::Duration::from_millis(2500), bound);
+        println!("physical interface {bound:?}: {ms:?}");
+        assert!(matches!(ms, Some(Some(_))));
     }
 
     #[test]

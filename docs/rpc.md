@@ -173,9 +173,11 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `diagnostics` | `{device?}` ifaces, tun, files, logging flag. Without `device` the core runs the Mac's ifconfig / scutil / netstat / route. The phone app passes `device` = `{network, interface, gateway, ssid, ifaces: [{name, kind?, ipv4, ipv6, up}], dns_servers: [..], routes: [".."], proxy: {host, port, pac}}` from Android's network APIs; the reply has the same keys either way |
 | `processes` | `{}` `{names}` for per-app picker |
 | `clash_status` | `{}` |
-| `clash_select` | `{tag, outbound}` |
-| `clash_close` | `{}` |
-| `clash_delay` | `{tag, url?}` |
+| `clash_select` | `{group, name}` |
+| `clash_close` | `{id}` |
+| `clash_delay` | `{name}` |
+
+The four `clash_*` methods talk to the running core's Clash API (`clash_port`) without holding the core lock (see `app/offlock.rs`). `clash_close` with an empty `id` closes all; `clash_delay` probes `probe_url`; `clash_select` and `clash_close` answer with the new `clash_status`. Errors: `missing proxy name`.
 
 ---
 

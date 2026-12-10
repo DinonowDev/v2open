@@ -9,6 +9,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: **Clash API page** (Tools, and Settings → Data → Diagnostics), like the Mac: port, totals, a live download/upload chart, proxy groups you can switch and ping, and the open connections with search, TCP/UDP/direct/proxy filters, sort by recent/download/upload, per-connection speed and close / close all. Refreshes every 3 s while open.
+- Android: subscriptions with an update URL refresh **when the app starts**, and every config is **pinged once a minute while the app is on screen**, as the Mac does (no toasts; nothing runs in the background).
+- Core: `clash_status`, `clash_select`, `clash_close` and `clash_delay` run outside the core lock (a `clash_delay` waits up to 4 s), so the app stays responsive while the Clash page polls. Same arguments, results and errors.
 - Android: **opens links and files like the Mac**. Share links (`vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `tuic://`, `wireguard://`, `hiddify://`, `sub://`, `clash://`, … the Mac's whole URL scheme list) open V2Open and import; Hiddify and `sub:/` links are normalized like on the Mac. Config files (`.json`, `.yaml`, `.conf`, `.txt`, `.ovpn`, `.npvt`, `.v2box`, …) open from a file manager or chat app, or arrive through the share sheet, and go through the same import as Add → File.
 - Android: **share menu like the Mac**. A config's menu adds **Share QR image** (PNG in the share sheet), **Copy Clash YAML**, **Export .ovpn file** for OpenVPN and **Export original file** when it came from a file; the group share sheet lists the original imported files to save. New locale key `shareQrImage`.
 - Fix (core): the file a config was imported from (`source_file`) is now saved to disk; before, it was lost after a restart and "Export original file" disappeared from the config's menu (Mac and Android).

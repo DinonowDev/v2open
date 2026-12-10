@@ -11,7 +11,6 @@ mod speed;
 pub(crate) use offlock::Plan;
 pub use speed::{run_speed_probe, speed_progress_value, speed_start_probe};
 use backup::*;
-use clash::*;
 use geo::*;
 use groups::*;
 use ping::*;
@@ -1153,30 +1152,8 @@ impl Core {
                 args["keep_alive"].as_bool().unwrap_or(false),
             ),
             "diagnostics" => self.diagnostics(&args),
-            "clash_status" => self.clash_status(),
-            "clash_select" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let group = args["group"].as_str().unwrap_or("GLOBAL");
-                let name = args["name"].as_str().ok_or("missing proxy name")?;
-                clash_request("PUT", port, &format!("/proxies/{}", percent_encode(group)), Some(&format!("{{\"name\":{}}}", serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into()))))?;
-                self.clash_status()
-            }
-            "clash_close" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let id = args["id"].as_str().unwrap_or("");
-                if id.is_empty() {
-                    clash_request("DELETE", port, "/connections", None)?;
-                } else {
-                    clash_request("DELETE", port, &format!("/connections/{}", percent_encode(id)), None)?;
-                }
-                self.clash_status()
-            }
-            "clash_delay" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let name = args["name"].as_str().ok_or("missing proxy name")?;
-                let url = percent_encode(self.settings["probe_url"].as_str().unwrap_or("https://www.gstatic.com/generate_204"));
-                clash_http(port, &format!("/proxies/{}/delay?url={}&timeout=4000", percent_encode(name), url))
-            }
+            // Clash API calls run outside the core lock (`offlock.rs`); `call` never reaches here for them.
+            "clash_status" | "clash_select" | "clash_close" | "clash_delay" => self.clash_call(method, args)?.run(),
             "about" => self.about_info(),
             "mobile_config" => self.mobile_config(
                 args["id"].as_str().unwrap_or(""),

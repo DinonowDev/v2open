@@ -30,6 +30,8 @@ pub(crate) enum Job {
     Scheduled { geo: Option<Vec<Result<GeoDownload, String>>>, groups: Option<Vec<(String, String)>>, agent: FetchAgent },
     /// `optimize_mtu`, or the same search after `mark_connected` (`on_connect`: answer with plain state).
     Mtu { probe: MtuProbe, on_connect: bool },
+    /// `clash_*`: loopback HTTP to the running core's Clash API (`clash_delay` waits up to 4 s).
+    Clash(super::clash::ClashCall),
 }
 
 pub(crate) enum Done {
@@ -38,6 +40,7 @@ pub(crate) enum Done {
     Geo(Result<(), String>),
     Scheduled { geo: Option<Result<(), String>>, groups: Option<Vec<(String, Result<GroupFetch, String>)>> },
     Mtu { best: Option<usize>, on_connect: bool },
+    Clash(Result<Value, String>),
 }
 
 /// At most this many TCP/ICMP probes run at once.
@@ -80,6 +83,7 @@ impl Job {
                 groups: groups.map(|fetches| fetch_all(&fetches, &agent)),
             },
             Job::Mtu { probe, on_connect } => Done::Mtu { best: run_mtu_probe(&probe), on_connect },
+            Job::Clash(call) => Done::Clash(call.run()),
         }
     }
 }
@@ -126,6 +130,7 @@ impl Core {
                 Ok(Plan::Job(Job::Geo(items)))
             }
             "optimize_mtu" => Ok(Plan::Job(Job::Mtu { probe: self.mtu_probe(), on_connect: false })),
+            "clash_status" | "clash_select" | "clash_close" | "clash_delay" => Ok(Plan::Job(Job::Clash(self.clash_call(method, args)?))),
             "mark_connected" if self.mtu_on_connect() => {
                 self.dispatch(method, args)?;
                 Ok(Plan::Job(Job::Mtu { probe: self.mtu_probe(), on_connect: true }))
@@ -144,6 +149,8 @@ impl Core {
 
     pub(crate) fn finish(&mut self, done: Done) -> Result<Value, String> {
         match done {
+            // Nothing to store: the Clash API answer is the result.
+            Done::Clash(result) => return result,
             Done::Ping(results) => {
                 for (id, ms) in results {
                     self.set_ping(&id, ms);

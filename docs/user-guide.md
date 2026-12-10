@@ -207,6 +207,8 @@ On Android the Speed tab looks and works the same; while connected it measures t
 
 On Android, share links (`vless://`, `hiddify://`, `sub://`, … the same schemes as the Mac) and config files open straight into V2Open from the browser, a file manager or a chat app, or can be sent to it from the share sheet. A config's menu (long press or **⋯**) has the Mac's share items: copy link, Xray / sing-box JSON, QR, **Share QR image**, **Copy Clash YAML**, **Export .ovpn file** (OpenVPN) and **Export original file**; the group share sheet lists the original files too.
 
+On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config once a minute while it is on screen.
+
 On Android the VPN notification shows the config, ↓/↑ speeds (every 2 s) and a **Disconnect** button. **Settings → Notifications** has the same three alert switches as the Mac (unexpected disconnect, connection errors, subscription limits); Android 13+ asks for notification permission on first start.
 
 On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.

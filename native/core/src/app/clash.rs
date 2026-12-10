@@ -86,35 +86,82 @@ pub(super) fn percent_encode(raw: &str) -> String {
     out
 }
 
-impl Core {
-    pub(super) fn clash_status(&self) -> Result<Value, String> {
-        let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-        if !self.runtime.connected {
-            return Ok(json!({
-                "connected": false,
-                "port": port,
-                "proxies": {},
-                "connections": []
-            }));
+/// A Clash API call planned under the core lock and run without it (`offlock.rs`): an optional
+/// action (select a proxy, close connections), then either a delay test or the status snapshot.
+pub(crate) struct ClashCall {
+    pub port: u16,
+    pub connected: bool,
+    pub action: Option<(&'static str, String, Option<String>)>,
+    pub delay: Option<String>,
+}
+
+impl ClashCall {
+    pub(crate) fn run(self) -> Result<Value, String> {
+        if let Some((method, path, body)) = &self.action {
+            clash_request(method, self.port, path, body.as_deref())?;
         }
-        let proxies = clash_http(port, "/proxies").unwrap_or(json!({}));
-        let connections = clash_http(port, "/connections").unwrap_or(json!({}));
-        let rows = connections
-            .get("connections")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .take(120)
-            .map(|item| enrich_clash_connection(&item))
-            .collect::<Vec<_>>();
-        Ok(json!({
-            "connected": true,
+        if let Some(path) = &self.delay {
+            return clash_http(self.port, path);
+        }
+        Ok(clash_status_at(self.port, self.connected))
+    }
+}
+
+/// `clash_status`: proxies, the latest 120 connections and totals from the running core.
+pub(super) fn clash_status_at(port: u16, connected: bool) -> Value {
+    if !connected {
+        return json!({
+            "connected": false,
             "port": port,
-            "proxies": proxies.get("proxies").cloned().unwrap_or(proxies),
-            "connections": rows,
-            "upload_total": connections.get("uploadTotal").cloned().unwrap_or(json!(0)),
-            "download_total": connections.get("downloadTotal").cloned().unwrap_or(json!(0))
-        }))
+            "proxies": {},
+            "connections": []
+        });
+    }
+    let proxies = clash_http(port, "/proxies").unwrap_or(json!({}));
+    let connections = clash_http(port, "/connections").unwrap_or(json!({}));
+    let rows = connections
+        .get("connections")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .take(120)
+        .map(|item| enrich_clash_connection(&item))
+        .collect::<Vec<_>>();
+    json!({
+        "connected": true,
+        "port": port,
+        "proxies": proxies.get("proxies").cloned().unwrap_or(proxies),
+        "connections": rows,
+        "upload_total": connections.get("uploadTotal").cloned().unwrap_or(json!(0)),
+        "download_total": connections.get("downloadTotal").cloned().unwrap_or(json!(0))
+    })
+}
+
+impl Core {
+    /// Plans `clash_status` / `clash_select` / `clash_close` / `clash_delay` (same args and errors as before).
+    pub(super) fn clash_call(&self, method: &str, args: &Value) -> Result<ClashCall, String> {
+        let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
+        let mut call = ClashCall { port, connected: self.runtime.connected, action: None, delay: None };
+        match method {
+            "clash_select" => {
+                let group = args["group"].as_str().unwrap_or("GLOBAL");
+                let name = args["name"].as_str().ok_or("missing proxy name")?;
+                let body = format!("{{\"name\":{}}}", serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into()));
+                call.action = Some(("PUT", format!("/proxies/{}", percent_encode(group)), Some(body)));
+            }
+            "clash_close" => {
+                let id = args["id"].as_str().unwrap_or("");
+                let path = if id.is_empty() { "/connections".to_string() } else { format!("/connections/{}", percent_encode(id)) };
+                call.action = Some(("DELETE", path, None));
+            }
+            "clash_delay" => {
+                let name = args["name"].as_str().ok_or("missing proxy name")?;
+                let url = percent_encode(self.settings["probe_url"].as_str().unwrap_or("https://www.gstatic.com/generate_204"));
+                call.delay = Some(format!("/proxies/{}/delay?url={}&timeout=4000", percent_encode(name), url));
+            }
+            _ => {}
+        }
+        Ok(call)
     }
 }

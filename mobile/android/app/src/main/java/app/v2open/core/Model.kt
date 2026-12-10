@@ -68,6 +68,8 @@ sealed interface Sheet {
 data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "", val locked: Boolean = false)
 
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
+private const val AUTO_PING_MS = 60_000L
+
 class Model(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -123,8 +125,40 @@ class Model(private val context: Context) {
         scope.launch {
             io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
             AutoUpdate.sync(context, settings)
+            refreshSubscriptionsOnLaunch()
         }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
+        startAutoPing()
+    }
+
+    /** As the Mac `refreshSubscriptionGroupsOnLaunch`: every group with an update URL, quietly. */
+    private suspend fun refreshSubscriptionsOnLaunch() {
+        val response = io { V2Core.rpc("update_group") }
+        if (response.optBoolean("ok")) merge(response)
+        else if (response.optString("error") != "no groups with an update url") {
+            android.util.Log.w("V2Open", "subscription refresh: ${response.optString("error")}")
+        }
+    }
+
+    /**
+     * The Mac pings every config once a minute (`startAutoPing`). On the phone only while the app
+     * is on screen, without toasts or row spinners, so latencies are fresh when the list is opened.
+     */
+    private fun startAutoPing() {
+        scope.launch {
+            while (true) {
+                val started = System.currentTimeMillis()
+                if (foreground && pingingIds.isEmpty()) {
+                    val ids = groups.flatMap { it.optJSONArray("profiles").objects() }.map { it.optString("id") }.filter { it.isNotEmpty() }
+                    for (pid in ids) {
+                        if (!foreground) break
+                        val response = io { V2Core.rpc("ping", JSONObject().put("id", pid)) }
+                        if (response.optBoolean("ok", true)) merge(response)
+                    }
+                }
+                delay((AUTO_PING_MS - (System.currentTimeMillis() - started)).coerceAtLeast(5_000))
+            }
+        }
     }
 
     fun refresh() {

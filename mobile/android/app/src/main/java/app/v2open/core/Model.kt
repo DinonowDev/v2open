@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -616,6 +617,31 @@ class Model(private val context: Context) {
         clipboard.setPrimaryClip(ClipData.newPlainText("V2Open", text))
         showToast(done ?: t("copied"), ToastTone.Success)
     }
+
+    /** The Mac's "Copy QR image": on Android the QR as a PNG in the share sheet (most apps cannot paste images). */
+    fun shareQrImage(title: String, link: String) {
+        if (link.isBlank()) { showToast(t("nothingToShare"), ToastTone.Warning); return }
+        scope.launch {
+            val uri = io {
+                runCatching {
+                    val bitmap = app.v2open.ui.QrCodec.image(link, 720)?.asAndroidBitmap() ?: return@runCatching null
+                    val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                    val name = title.replace(Regex("[^\\p{L}\\p{N}._-]+"), "_").trim('_').ifEmpty { "config" }.take(60)
+                    val file = File(dir, "$name-qr.png")
+                    file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                }.getOrNull()
+            }
+            if (uri == null) { showToast(t("failed"), ToastTone.Error); return@launch }
+            val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri(title, uri)
+            context.startActivity(Intent.createChooser(send, t("share")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** Same snippet as the Mac `ClashYAML.make` (one proxy). */
+    fun copyClashYaml(profile: JSONObject) = copy(ClashYaml.make(profile.optJSONObject("data") ?: profile), t("saved"))
 
     /** Android share sheet with plain text (links). */
     fun share(text: String) {

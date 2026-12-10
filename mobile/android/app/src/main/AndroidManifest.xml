@@ -45,6 +45,58 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
+            <!-- Share links and configs open in V2Open, the same schemes as the Mac app (Info.plist). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="v2box" />
+                <data android:scheme="hiddify" />
+                <data android:scheme="sub" />
+                <data android:scheme="clash" />
+                <data android:scheme="clashx" />
+                <data android:scheme="vless" />
+                <data android:scheme="vmess" />
+                <data android:scheme="trojan" />
+                <data android:scheme="ss" />
+                <data android:scheme="ssr" />
+                <data android:scheme="hy2" />
+                <data android:scheme="hysteria" />
+                <data android:scheme="hysteria2" />
+                <data android:scheme="tuic" />
+                <data android:scheme="anytls" />
+                <data android:scheme="naive+https" />
+                <data android:scheme="naive+quic" />
+                <data android:scheme="warp" />
+                <data android:scheme="vpn" />
+                <data android:scheme="wireguard" />
+                <data android:scheme="ssh" />
+                <data android:scheme="socks" />
+                <data android:scheme="ping" />
+                <data android:scheme="dnstt" />
+                <data android:scheme="masterdns" />
+                <data android:scheme="chain" />
+            </intent-filter>
+            <!-- Open config files (.json, .yaml, .conf, .ovpn, .npvt, .v2box, …) from a file manager or chat app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/yaml" />
+                <data android:mimeType="application/x-yaml" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-openvpn-profile" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+            <!-- Share a config file into V2Open. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
             <!-- Share a link or subscription text from another app into V2Open. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -100,6 +152,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_connect_info" />
         </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <receiver
             android:name=".vpn.BootReceiver"

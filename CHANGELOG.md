@@ -9,6 +9,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: **opens links and files like the Mac**. Share links (`vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `tuic://`, `wireguard://`, `hiddify://`, `sub://`, `clash://`, … the Mac's whole URL scheme list) open V2Open and import; Hiddify and `sub:/` links are normalized like on the Mac. Config files (`.json`, `.yaml`, `.conf`, `.txt`, `.ovpn`, `.npvt`, `.v2box`, …) open from a file manager or chat app, or arrive through the share sheet, and go through the same import as Add → File.
+- Android: **share menu like the Mac**. A config's menu adds **Share QR image** (PNG in the share sheet), **Copy Clash YAML**, **Export .ovpn file** for OpenVPN and **Export original file** when it came from a file; the group share sheet lists the original imported files to save. New locale key `shareQrImage`.
+- Fix (core): the file a config was imported from (`source_file`) is now saved to disk; before, it was lost after a restart and "Export original file" disappeared from the config's menu (Mac and Android).
 - Android: **notifications like the Mac**. The VPN notification has a **Disconnect** button and shows ↓/↑ speeds every 2 s. Alerts for an unexpected disconnect (another VPN took over or it was turned off in system settings), connection errors and subscription limits (expired, expiring within 3 days, 90 % of the data used, once per step), each with its Settings → Notifications switch (`notify_disconnect`, `notify_errors`, `notify_subscription`). Subscription limits are checked while the app is open and by the hourly background update.
 - Android: **Auto connect to best server** (`auto_connect_best`) in Settings: connecting from the app, tile, widget or boot first picks the lowest ping (`pick_best`).
 - Core: new `traffic` RPC, just the speeds and totals of the running tunnel (for the Android notification).

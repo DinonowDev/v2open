@@ -128,24 +128,53 @@ private fun ColumnScope.ScanSheet(model: Model) {
 }
 
 @Composable
-private fun ProfileMenuSheet(model: Model, s: Sheet.ProfileMenu) {
+private fun ColumnScope.ProfileMenuSheet(model: Model, s: Sheet.ProfileMenu) {
     val p = s.profile
     val id = p.optString("id")
     val link = p.optString("link")
     fun act(block: () -> Unit) { model.sheet = null; block() }
+    // File saves keep the sheet open until the picker returns (its launcher lives in this sheet).
+    var fileName by remember(id) { mutableStateOf("") }
+    var fileMethod by remember(id) { mutableStateOf("") }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        model.sheet = null
+        if (uri != null) model.exportTo(uri, fileMethod, JSONObject().put("id", id), fileName)
+    }
+    val source = p.optString("source_file")
+    val openvpn = p.optString("protocol") == "openvpn"
     SheetHeader(p.optString("remark").ifEmpty { p.optString("address") }, "${p.optString("protocol").uppercase()} · ${p.optString("address")}:${p.optInt("port")}", close = { model.sheet = null })
-    ActionGroup(
-        listOf(
+    // Scrolls when OpenVPN export and the original file add rows on a short screen.
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { ActionGroup(
+        listOfNotNull<@Composable () -> Unit>(
             { AddActionRow(Icons.Filled.Sensors, model.t("pingLabel"), tint = C.ping, chevron = false) { act { model.ping(id = id) } } },
             { AddActionRow(Icons.Outlined.Link, model.t("copyLink"), tint = C.cyan, chevron = false) { act { model.copy(link) } } },
             { AddActionRow(Icons.Outlined.DataObject, model.t("copyJsonXray"), tint = C.speedUp, chevron = false) { act { model.copyProfileJson(id, "xray") } } },
             { AddActionRow(Icons.Outlined.DataObject, model.t("copyJsonSing"), tint = C.speedUp, chevron = false) { act { model.copyProfileJson(id, "singbox") } } },
             { AddActionRow(Icons.Filled.QrCode2, model.t("showQr"), tint = C.green, chevron = false) { model.sheet = Sheet.Qr(p.optString("remark"), link) } },
+            { AddActionRow(Icons.Outlined.Image, model.t("shareQrImage"), tint = C.green, chevron = false) { act { model.shareQrImage(p.optString("remark"), link) } } },
+            { AddActionRow(Icons.Outlined.Description, model.t("shareClash"), tint = C.speedUp, chevron = false) { act { model.copyClashYaml(p) } } },
+            if (openvpn) ({
+                AddActionRow(Icons.Outlined.FileDownload, model.t("exportOvpn"), tint = fileTint, chevron = false) {
+                    // The core names the file (`# V2Open-Name:` / remark), as the Mac save panel does.
+                    model.call("export_ovpn", JSONObject().put("id", id)) { reply ->
+                        fileMethod = "export_ovpn"
+                        fileName = reply.optJSONObject("data")?.optString("file_name").orEmpty().ifEmpty { "openvpn.ovpn" }
+                        save.launch(fileName)
+                    }
+                }
+            }) else null,
+            if (source.isNotEmpty()) ({
+                AddActionRow(Icons.Outlined.InsertDriveFile, "${model.t("exportOriginalFile")}: $source", tint = fileTint, chevron = false) {
+                    fileMethod = "save_profile_file"
+                    fileName = source
+                    save.launch(source)
+                }
+            }) else null,
             { AddActionRow(Icons.Outlined.Edit, model.t("edit"), tint = C.cyan, chevron = false) { model.openEditor(p) } },
             { AddActionRow(Icons.Outlined.IosShare, model.t("share"), tint = fileTint, chevron = false) { act { model.share(link) } } },
             { AddActionRow(Icons.Outlined.Lock, model.t("lockShare"), tint = C.accent, chevron = false) { model.sheet = Sheet.LockShare(p) } },
         ),
-    )
+    ) }
     Spacer(Modifier.height(10.dp))
     SheetActionButton(model.t("delete"), danger = true, icon = Icons.Outlined.Delete) { act { model.deleteProfile(id) } }
 }
@@ -195,7 +224,14 @@ private fun LockShareSheet(model: Model, s: Sheet.LockShare) {
 private fun GroupShareSheet(model: Model, s: Sheet.GroupShare) {
     val url = s.share.optString("url")
     val count = s.share.optInt("count")
+    val files = s.share.optJSONArray("files")
     fun act(block: () -> Unit) { model.sheet = null; block() }
+    var fileName by remember(s.groupId) { mutableStateOf("") }
+    var fileIndex by remember(s.groupId) { mutableStateOf(0) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        model.sheet = null
+        if (uri != null) model.exportTo(uri, "save_group_file", JSONObject().put("id", s.groupId).put("index", fileIndex), fileName)
+    }
     SheetHeader(model.t("shareGroup"), close = { model.sheet = null })
     val rows = buildList<@Composable () -> Unit> {
         if (url.isNotEmpty()) {
@@ -205,6 +241,19 @@ private fun GroupShareSheet(model: Model, s: Sheet.GroupShare) {
         if (count > 0) {
             add { AddActionRow(Icons.Outlined.ContentCopy, "${model.t("copyAllLinks")} ($count)", tint = C.speedUp, chevron = false) { act { model.copyGroupLinks(s.groupId) } } }
             add { AddActionRow(Icons.Outlined.IosShare, model.t("share"), tint = fileTint, chevron = false) { act { model.shareGroupLinks(s.groupId) } } }
+        }
+        // Originals kept by `import` (Mac: "Export original file: name").
+        for (i in 0 until (files?.length() ?: 0)) {
+            val file = files!!.optJSONObject(i) ?: continue
+            val name = file.optString("name").ifEmpty { "config" }
+            val index = file.optInt("index", i)
+            add {
+                AddActionRow(Icons.Outlined.InsertDriveFile, "${model.t("exportOriginalFile")}: $name", tint = fileTint, chevron = false) {
+                    fileName = name
+                    fileIndex = index
+                    save.launch(name)
+                }
+            }
         }
     }
     if (rows.isEmpty()) Mix(model.t("nothingToShare"), size = 13, color = C.muted, modifier = Modifier.padding(8.dp))

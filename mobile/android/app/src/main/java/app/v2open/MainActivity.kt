@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import app.v2open.core.ImportLinks
 import app.v2open.core.Model
 import app.v2open.ui.Root
 
@@ -71,7 +72,7 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
     }
 
-    /** `v2open://import?text=…` (like the Mac app) and text shared from another app import the payload. */
+    /** Share links (vless://, v2open://import?text=…, …), config files and shared text or files import their payload, like the Mac app. */
     private fun handleLink(intent: Intent?) {
         if (intent?.action == ACTION_CONNECT) {
             model.go("home")
@@ -79,18 +80,20 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent?.action == Intent.ACTION_SEND) {
+            // A shared file (a config from a chat app) or shared text (links, a subscription).
+            val stream = if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-            if (shared.isNotBlank()) {
-                model.go("configs")
-                model.importText(shared)
-            }
+            if (stream != null) { model.go("configs"); model.importUri(stream) }
+            else if (shared.isNotBlank()) { model.go("configs"); model.importText(shared) }
             return
         }
         val uri = intent?.data ?: return
-        if (uri.scheme != "v2open") return
-        // Without `text=` the Mac imports the whole URL; so does Android now.
-        val text = uri.getQueryParameter("text").orEmpty().ifBlank { uri.toString() }
         model.go("configs")
-        model.importText(text)
+        // A config file opened from a file manager: same path as the Add sheet's file picker.
+        if (uri.scheme == "content" || uri.scheme == "file") { model.importUri(uri); return }
+        // vless://, hiddify://, sub://, … and v2open://import?text=… (without `text` the whole URL), as on the Mac.
+        val text = runCatching { if (uri.isHierarchical) uri.getQueryParameter("text") else null }.getOrNull()
+        model.importText(ImportLinks.payload(uri.toString(), text))
     }
 }

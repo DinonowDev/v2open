@@ -765,5 +765,6 @@
   "vpnChannel": "Kết nối VPN",
   "vpnInterfaceFailed": "Android không thể tạo giao diện VPN",
   "appsTunnelNoteMobile": "Ứng dụng bị loại trừ hoàn toàn bỏ qua VPN, kể cả DNS. Trình duyệt có nút Trang web để gửi từng trang qua VPN hoặc trực tiếp.",
-  "appsDomainsNeedsAndroid10": "Quy tắc trang web cần Android 10 trở lên."
+  "appsDomainsNeedsAndroid10": "Quy tắc trang web cần Android 10 trở lên.",
+  "shareQrImage": "Chia sẻ ảnh QR"
 }

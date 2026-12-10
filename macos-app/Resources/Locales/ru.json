@@ -765,5 +765,6 @@
   "vpnChannel": "VPN-подключение",
   "vpnInterfaceFailed": "Android не смог создать VPN-интерфейс",
   "appsTunnelNoteMobile": "Исключённые приложения полностью идут мимо VPN, включая DNS. У браузеров есть кнопка «Сайты», чтобы пускать отдельные сайты через VPN или напрямую.",
-  "appsDomainsNeedsAndroid10": "Правилам сайтов нужен Android 10 или новее."
+  "appsDomainsNeedsAndroid10": "Правилам сайтов нужен Android 10 или новее.",
+  "shareQrImage": "Поделиться QR-кодом"
 }

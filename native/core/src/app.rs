@@ -546,8 +546,9 @@ impl Core {
                         Some(data) => json!({"name": file_name, "data": data}),
                         None => json!({"name": file_name, "text": args["text"].as_str().unwrap_or("")}),
                     };
-                    self.remember_source_file(&before, source);
+                    // Mark first: remember_source_file saves, so the profiles' `source_file` reaches disk too.
                     self.mark_source_file(&before_ids, &file_name);
+                    self.remember_source_file(&before, source);
                 }
                 let mut state = self.state();
                 if let Some(obj) = state.as_object_mut() {

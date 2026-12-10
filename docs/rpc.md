@@ -45,7 +45,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `warp_create` | `{name?, license?, wow?}` | Registers a Cloudflare WARP account (two for `wow`), saves a `warp` profile; snapshot plus `created_id` |
 | `warp_register` | `{id}` | Replaces the keys of a WARP profile with a newly registered account |
 
-WARP keys are X25519 pairs made in Rust.
+WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezia` blocks (noise and full AmneziaWG): the phone's libbox is the same sing-box extended as the Mac.
 | `warp_license` | `{id, license}` | Applies a WARP+ license to the account behind a WARP profile |
 | `select` | `{id}` | `selected_id` |
 | `delete` | `{id}` | Delete profile or group (id) |

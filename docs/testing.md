@@ -10,7 +10,8 @@ cargo test -p v2core
 
 | File | What it covers | Network |
 | --- | --- | --- |
-| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes | No (needs bundled `sing-box`) |
+| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules; `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
+| `tests/per_app_settings.rs` | `per_app_paths` / `per_app_domains` defaults and backup → restore / exported backup | No |
 | `tests/clash.rs` | Clash YAML (incl. tuic, anytls, AWG, shadow-tls, ECH) | No |
 | `tests/dns_balancers.rs` | DNS items and Xray balancer export | No |
 | `tests/ping.rs` | ICMP/TCP ping to a real host | Yes (small) |
@@ -18,6 +19,8 @@ cargo test -p v2core
 | `tests/live_matrix.rs` | Site matrix (Telegram / YouTube / Instagram) | Yes, `#[ignore]` |
 
 `config.rs` tests **return early** if `binaries/macos/sing-box` or `assets/rulesets` are missing. Keep those files in place for a meaningful run.
+
+`per_app_rules_route_real_connections` also **skips** (and says so with `--nocapture`) when macOS hides the kernel socket table from the test's child processes. That happens when the test binary (ad-hoc signed) is started by a host whose app may not see other apps' sockets; sing-box cannot match any process then. If it skips, check by hand: start sing-box from a shell with a generated config and `curl -x` through it, then look for `router: match[…] process_path_regex=… => route(direct)` in its debug log.
 
 Ignored tests use `~/Library/Application Support/V2Open` and the currently selected profile. They can change system proxy and must tear the tunnel down in `Drop`. **Do not run them in CI. Do not commit `dev-logs/connection-matrix.txt`.**
 

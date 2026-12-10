@@ -193,6 +193,8 @@ fn defaults() -> Value {
         "per_app_text": "",
         "per_app_packages": [],
         "start_on_boot": false,
+        "per_app_paths": {},
+        "per_app_domains": {},
         "fake_dns": false,
         "kill_switch": false,
         "on_demand": false,

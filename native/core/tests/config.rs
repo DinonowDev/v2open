@@ -66,7 +66,16 @@ fn per_app_modes_pass_sing_box_check() {
             "remote_dns": "https://1.1.1.1/dns-query", "domestic_dns": "223.5.5.5",
             "final": "proxy", "block_udp_443": true, "bypass_lan": true,
             "per_app_mode": mode,
-            "per_app_text": "Safari\nFinder\nNotes"
+            "per_app_text": "Safari\nFinder\nNotes\nGoogle Chrome\nApp (Beta) 1.0+",
+            "per_app_paths": {"Google Chrome": "/Applications/Google Chrome.app", "App (Beta) 1.0+": "/Applications/App [Beta].app"},
+            "per_app_domains": {
+                "Google Chrome": [
+                    {"value": "https://www.youtube.com/watch?v=1", "action": "proxy"},
+                    {"value": "bank.example", "match": "domain", "action": "direct"},
+                    {"value": "ads", "match": "keyword", "action": "block"}
+                ],
+                "Safari": [{"value": "*.example.com", "action": "direct"}]
+            }
         });
         let config = build_config(&settings, &[node.clone()], &rules, &rules_dir, "tun").unwrap();
         let file = std::env::temp_dir().join(format!("v2open-per-app-{mode}.json"));
@@ -167,4 +176,97 @@ fn b64(text: &str) -> String {
         }
     }
     out
+}
+
+/// Real traffic through the bundled sing-box (proxy mode, loopback only), with `/usr/bin/curl` as the
+/// "app". Its requests must follow the per-app exclude rule (matched by executable/bundle path, not just
+/// a bare process name) and the per-app domain children, which override the app-wide rule.
+#[test]
+fn per_app_rules_route_real_connections() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::{Duration, Instant};
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let core = root.join("binaries/macos/sing-box");
+    let curl = std::path::Path::new("/usr/bin/curl");
+    if !core.exists() || !curl.exists() || !cfg!(target_os = "macos") {
+        return;
+    }
+    // sing-box finds a connection's process in the kernel socket table. macOS hides that table from
+    // processes whose responsible app may not see other apps' sockets (seen with ad-hoc signed launchers,
+    // such as a cargo test binary started from some hosts); then nothing can be matched, so skip.
+    let table = Command::new("/usr/sbin/sysctl").args(["-b", "net.inet.tcp.pcblist_n"]).output().map(|o| o.stdout.len()).unwrap_or(0);
+    if table <= 64 {
+        eprintln!("skipping per_app_rules_route_real_connections: the socket table is hidden from this process tree");
+        return;
+    }
+    let free = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in target.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        }
+    });
+    // The "VPN" is a SOCKS server that is not listening, so proxied requests fail and direct ones succeed.
+    let profile = json!({"protocol":"socks","address":"127.0.0.1","port": free(), "remark":"dead", "username":"", "password":"", "tls":"none", "network":"tcp"});
+    // Returns the outbound sing-box chose: "direct", or "proxy" for the profile or the final fallback.
+    let run = |per_app: serde_json::Value, host: &str| -> String {
+        let http_port = free();
+        let mut settings = json!({
+            "socks_enabled": false, "http_enabled": true, "http_port": http_port,
+            "clash_port": free(), "sniffing": true, "routing_enabled": false,
+            "remote_dns": "223.5.5.5", "domestic_dns": "223.5.5.5", "final": "proxy",
+            "bypass_lan": false, "loglevel": "debug", "logging_enabled": true,
+            "hosts": {"per-app.v2open.test": "127.0.0.1"}
+        });
+        for (k, v) in per_app.as_object().unwrap() {
+            settings[k] = v.clone();
+        }
+        let config = build_config(&settings, &[profile.clone()], &[], std::path::Path::new("/nonexistent-rules"), "proxy").unwrap();
+        let tmp = std::env::temp_dir().join(format!("v2open-per-app-live-{}-{http_port}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("config.json");
+        std::fs::write(&file, serde_json::to_string(&config).unwrap()).unwrap();
+        let mut child = Command::new(&core).args(["run", "-c"]).arg(&file).current_dir(&tmp)
+            .stdout(std::process::Stdio::null()).stderr(std::fs::File::create(tmp.join("log.txt")).unwrap()).spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect(("127.0.0.1", http_port)).is_err() {
+            assert!(Instant::now() < deadline, "sing-box did not start");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = Command::new(curl)
+            .args(["-s", "--max-time", "3", "--noproxy", "", "-x", &format!("http://127.0.0.1:{http_port}"), &format!("http://{host}:{target_port}/")])
+            .output()
+            .unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        let log = std::fs::read_to_string(tmp.join("log.txt")).unwrap_or_default();
+        if std::env::var("V2OPEN_PER_APP_LOG").is_ok() {
+            eprintln!("{log}");
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+        let chosen = log
+            .lines()
+            .filter(|l| l.contains("router: match[") && l.contains("=> route("))
+            .last()
+            .and_then(|l| l.rsplit("=> route(").next())
+            .map(|rest| rest.trim_end_matches(')').to_string())
+            .unwrap_or_else(|| "proxy".into());
+        if chosen == "direct" { chosen } else { "proxy".into() }
+    };
+    let host = "per-app.v2open.test";
+    assert_eq!(run(json!({"per_app_mode": "off"}), host), "proxy");
+    assert_eq!(run(json!({"per_app_mode": "exclude", "per_app_text": "curl"}), host), "direct", "excluded by executable name");
+    assert_eq!(run(json!({"per_app_mode": "exclude", "per_app_text": "Not Curl", "per_app_paths": {"Not Curl": "/usr/bin"}}), host), "direct", "excluded by recorded bundle path");
+    assert_eq!(run(json!({"per_app_mode": "exclude", "per_app_text": "SomeOtherApp"}), host), "proxy", "other apps are not excluded");
+    let child_proxy = json!({"per_app_mode": "exclude", "per_app_text": "curl", "per_app_domains": {"curl": [{"value": "v2open.test", "action": "proxy"}]}});
+    assert_eq!(run(child_proxy.clone(), host), "proxy", "a proxy child overrides the app-wide exclude");
+    assert_eq!(run(child_proxy, "127.0.0.1"), "direct", "other destinations still follow the exclude");
+    let child_direct = json!({"per_app_mode": "include", "per_app_text": "curl", "per_app_domains": {"curl": [{"value": host, "match": "domain", "action": "direct"}]}});
+    assert_eq!(run(child_direct.clone(), host), "direct", "a direct child overrides the app-wide include");
+    assert_eq!(run(child_direct, "127.0.0.1"), "proxy", "other destinations of an included app use the proxy");
 }

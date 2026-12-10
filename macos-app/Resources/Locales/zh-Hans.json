@@ -739,5 +739,11 @@
   "aboutTaglineMobile": "本地客户端。你的配置只保存在这台设备上。",
   "import": "导入",
   "name": "名称",
-  "confirmDeleteBackup": "删除此备份？此操作无法撤销。"
+  "confirmDeleteBackup": "删除此备份？此操作无法撤销。",
+  "appsHintMobile": "选择此手机上已安装的应用。默认所有应用都经过 VPN。",
+  "appsSystem": "系统应用",
+  "startOnBoot": "开机启动",
+  "startOnBootHint": "若已授予 VPN 权限，手机开机时自动连接。",
+  "alwaysOnVpn": "始终开启的 VPN",
+  "alwaysOnVpnHint": "系统设置"
 }

@@ -739,5 +739,11 @@
   "aboutTaglineMobile": "Klien lokal. Konfigurasi Anda tetap di perangkat ini.",
   "import": "Impor",
   "name": "Nama",
-  "confirmDeleteBackup": "Hapus cadangan ini? Tindakan ini tidak bisa dibatalkan."
+  "confirmDeleteBackup": "Hapus cadangan ini? Tindakan ini tidak bisa dibatalkan.",
+  "appsHintMobile": "Pilih aplikasi yang terpasang di ponsel ini. Secara bawaan semua aplikasi lewat VPN.",
+  "appsSystem": "Aplikasi sistem",
+  "startOnBoot": "Mulai saat boot",
+  "startOnBootHint": "Sambungkan saat ponsel menyala, jika izin VPN sudah diberikan.",
+  "alwaysOnVpn": "VPN selalu aktif",
+  "alwaysOnVpnHint": "Pengaturan sistem"
 }

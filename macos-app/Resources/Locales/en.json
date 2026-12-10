@@ -739,5 +739,11 @@
   "aboutTaglineMobile": "A local client. Your configs stay on this device.",
   "import": "Import",
   "name": "Name",
-  "confirmDeleteBackup": "Delete this backup? This cannot be undone."
+  "confirmDeleteBackup": "Delete this backup? This cannot be undone.",
+  "appsHintMobile": "Pick apps installed on this phone. The default sends every app through the VPN.",
+  "appsSystem": "System apps",
+  "startOnBoot": "Start on boot",
+  "startOnBootHint": "Connect when the phone starts, if VPN permission was given.",
+  "alwaysOnVpn": "Always-on VPN",
+  "alwaysOnVpnHint": "System settings"
 }

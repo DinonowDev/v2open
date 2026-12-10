@@ -9,6 +9,7 @@ import android.util.Base64
 import android.content.Intent
 import android.net.VpnService
 import app.v2open.vpn.BoxVpnService
+import app.v2open.vpn.Tunnel
 import app.v2open.vpn.VpnState
 import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
@@ -80,7 +81,6 @@ class Model(private val context: Context) {
     /** Set by the activity: shows Android's VPN consent dialog, then calls [onVpnPermission]. */
     var requestVpnPermission: ((Intent) -> Unit)? = null
     private var pendingSmart: Boolean? = null
-    private var connectId = ""
     private var pollJob: Job? = null
 
     val settings: JSONObject get() = state.optJSONObject("settings") ?: JSONObject()
@@ -97,9 +97,7 @@ class Model(private val context: Context) {
     val current: String get() = stack.lastOrNull() ?: page
 
     fun boot() {
-        val support = File(context.filesDir, "V2Open").apply { mkdirs() }
-        val engine = File(context.applicationInfo.nativeLibraryDir, "libsingbox.so").path
-        V2Core.init(support.path, engine, File(support, "rulesets").path)
+        Tunnel.ensureCore(context)
         refresh()
         scope.launch { VpnState.status.collect(::onVpnStatus) }
     }
@@ -571,40 +569,36 @@ class Model(private val context: Context) {
         connecting = true
         showToast(t(if (smart) "smartConnectProgress" else "connecting"))
         scope.launch {
-            val reply = io { V2Core.rpc("mobile_config", JSONObject().put("smart", smart)) }
-            if (!reply.optBoolean("ok", false)) {
-                connecting = false
-                showToast(reply.optString("error", t("failed")), ToastTone.Error)
-                return@launch
-            }
-            val data = reply.getJSONObject("data")
-            val file = File(File(context.filesDir, "V2Open"), "mobile-config.json")
-            io { file.writeText(data.getString("config")) }
-            connectId = data.optString("id")
-            BoxVpnService.start(context, file.path, data.optString("profile_name"))
+            io { Tunnel.plan(context, smart) }.fold(
+                onSuccess = { BoxVpnService.start(context, it) },
+                onFailure = {
+                    connecting = false
+                    showToast(it.message ?: t("failed"), ToastTone.Error)
+                },
+            )
         }
     }
 
     private fun onVpnStatus(status: VpnStatus) {
         when (status) {
             VpnStatus.Starting -> connecting = true
+            // The service reports mark_connected / disconnect to the core; here the UI only follows.
             VpnStatus.Started -> scope.launch {
-                merge(io { V2Core.rpc("mark_connected", JSONObject().put("id", connectId)) })
+                refresh()
+                // Opening the app while the tile or always-on VPN already runs the tunnel shows no toast.
+                if (connecting) showToast(t("connected"), ToastTone.Success)
                 connecting = false
-                showToast(t("connected"), ToastTone.Success)
                 pollJob?.cancel()
                 pollJob = scope.launch { while (true) { delay(1000); refresh() } }
             }
             is VpnStatus.Failed -> scope.launch {
                 pollJob?.cancel()
-                io { V2Core.rpc("disconnect") }
                 connecting = false
                 refresh()
                 showToast(status.message, ToastTone.Error)
             }
             VpnStatus.Stopped -> scope.launch {
                 pollJob?.cancel()
-                if (connected || connecting) io { V2Core.rpc("disconnect") }
                 connecting = false
                 refresh()
             }

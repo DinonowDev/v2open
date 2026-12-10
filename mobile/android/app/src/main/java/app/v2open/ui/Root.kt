@@ -54,6 +54,7 @@ fun Root(model: Model) {
                     "about" -> AboutScreen(model)
                     "backup" -> BackupScreen(model)
                     "logs" -> LogsScreen(model)
+                    "apps" -> AppsScreen(model)
                     "editor" -> EditorScreen(model)
                     "routing" -> RoutingScreen(model)
                     "route_editor" -> RouteEditorScreen(model)

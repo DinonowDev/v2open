@@ -739,5 +739,11 @@
   "aboutTaglineMobile": "Ứng dụng cục bộ. Cấu hình của bạn ở lại trên thiết bị này.",
   "import": "Nhập",
   "name": "Tên",
-  "confirmDeleteBackup": "Xóa bản sao lưu này? Không thể hoàn tác."
+  "confirmDeleteBackup": "Xóa bản sao lưu này? Không thể hoàn tác.",
+  "appsHintMobile": "Chọn ứng dụng đã cài trên điện thoại này. Mặc định mọi ứng dụng đi qua VPN.",
+  "appsSystem": "Ứng dụng hệ thống",
+  "startOnBoot": "Khởi động cùng máy",
+  "startOnBootHint": "Kết nối khi điện thoại khởi động, nếu đã cấp quyền VPN.",
+  "alwaysOnVpn": "VPN luôn bật",
+  "alwaysOnVpnHint": "Cài đặt hệ thống"
 }

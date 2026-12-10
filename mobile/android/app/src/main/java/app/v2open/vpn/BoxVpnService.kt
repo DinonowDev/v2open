@@ -20,6 +20,8 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import app.v2open.MainActivity
 import app.v2open.R
+import app.v2open.core.V2Core
+import org.json.JSONObject
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
@@ -55,16 +57,18 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_STOP = "app.v2open.vpn.STOP"
         const val EXTRA_CONFIG_PATH = "config_path"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_ID = "id"
         private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
         private const val TAG = "V2OpenVpn"
         private var setupDone = false
 
-        fun start(context: Context, configPath: String, title: String) {
+        fun start(context: Context, plan: Tunnel.Plan) {
             val intent = Intent(context, BoxVpnService::class.java)
                 .setAction(ACTION_START)
-                .putExtra(EXTRA_CONFIG_PATH, configPath)
-                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_CONFIG_PATH, plan.path)
+                .putExtra(EXTRA_TITLE, plan.title)
+                .putExtra(EXTRA_ID, plan.id)
             context.startForegroundService(intent)
         }
 
@@ -77,6 +81,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private var tun: ParcelFileDescriptor? = null
     private val main = Handler(Looper.getMainLooper())
     private var monitor: ConnectivityManager.NetworkCallback? = null
+    private var connectId = ""
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -84,9 +89,22 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             ACTION_START -> {
                 val path = intent.getStringExtra(EXTRA_CONFIG_PATH).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+                connectId = intent.getStringExtra(EXTRA_ID).orEmpty()
                 goForeground(title)
                 VpnState.set(VpnStatus.Starting)
                 Thread({ startBox(path) }, "libbox-start").start()
+            }
+            // Always-on VPN (system start, action `android.net.VpnService` or none): build the config here.
+            else -> {
+                if (Tunnel.running) return START_NOT_STICKY
+                goForeground("")
+                VpnState.set(VpnStatus.Starting)
+                Thread({
+                    Tunnel.plan(this).fold(
+                        onSuccess = { plan -> connectId = plan.id; main.post { goForeground(plan.title) }; startBox(plan.path) },
+                        onFailure = { fail(it) },
+                    )
+                }, "libbox-start").start()
             }
         }
         return START_NOT_STICKY
@@ -111,14 +129,21 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             created.start()
             server = created
             created.startOrReloadService(config, OverrideOptions())
+            // The core tracks the session itself, so the UI does not have to be open (tile, boot, always-on).
+            Tunnel.ensureCore(this)
+            V2Core.rpc("mark_connected", JSONObject().put("id", connectId))
             VpnState.set(VpnStatus.Started)
         } catch (e: Throwable) {
-            Log.e(TAG, "start failed", e)
-            // The Logs page reads core.log; a start error never reaches sing-box's own log.
-            runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR start failed: ${e.message ?: e}\n") }
-            VpnState.set(VpnStatus.Failed(e.message ?: e.toString()))
-            main.post { shutdown(keepStatus = true) }
+            fail(e)
         }
+    }
+
+    private fun fail(e: Throwable) {
+        Log.e(TAG, "start failed", e)
+        // The Logs page reads core.log; a start error never reaches sing-box's own log.
+        runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR start failed: ${e.message ?: e}\n") }
+        VpnState.set(VpnStatus.Failed(e.message ?: e.toString()))
+        main.post { shutdown(keepStatus = true) }
     }
 
     private fun closeServer() {
@@ -134,6 +159,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun shutdown(keepStatus: Boolean = false) {
         Thread({
             closeServer()
+            runCatching { V2Core.rpc("disconnect") }
             main.post {
                 if (!keepStatus) VpnState.set(VpnStatus.Stopped)
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -159,7 +185,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         val notification: Notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setContentTitle("V2Open")
-            .setContentText(title)
+            .setContentText(title.ifEmpty { "VPN" })
             .setContentIntent(open)
             .setOngoing(true)
             .build()

@@ -9,7 +9,10 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.*
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -94,6 +97,16 @@ fun SettingsScreen(model: Model) {
                 SettingsNavRow(Icons.Filled.CallSplit, model.t("routing")) { model.push("routing") }
                 SettingsDivider(58.dp)
                 SettingsNavRow(Icons.Filled.Dns, model.t("dns")) { model.push("dns") }
+                SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.Apps, model.t("apps"), value = appsModeLabel(model)) { model.push("apps") }
+            }
+            SettingsCard {
+                SettingsToggleRow(model.t("startOnBoot"), model.t("startOnBootHint"), s.optBoolean("start_on_boot", false)) { model.set("start_on_boot", it) }
+                SettingsDivider()
+                val context = LocalContext.current
+                SettingsNavRow(Icons.Filled.VpnLock, model.t("alwaysOnVpn"), value = model.t("alwaysOnVpnHint")) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
             }
         }
 

@@ -99,7 +99,9 @@ Defined in `native/core/src/lib.rs` and imported from Swift with `@_silgen_name`
 | `v2_call(method, args_json) -> *mut c_char` | JSON in, JSON out: `{"ok":true,"data":…}` or `{"ok":false,"error":"…"}`. Caller **must** `v2_free`. |
 | `v2_free(ptr)` | Drops the CString. |
 
-`v2core` is `crate-type = ["rlib", "staticlib"]` and **macOS-only** (`compile_error` on other OS). Swift links `-lv2core` plus C++/iconv.
+`v2core` is `crate-type = ["rlib", "staticlib"]` and builds for macOS, iOS and Android (`compile_error` on any other OS). Swift links `-lv2core` plus C++/iconv.
+
+For Android, build it as a shared library with `cargo rustc -p v2core --lib --crate-type cdylib --target aarch64-linux-android` (NDK clang as linker). `native/core/src/android.rs` exports `Java_app_v2open_core_V2Core_init` / `_call` for a Kotlin `app.v2open.core.V2Core` object; they are thin wrappers over `v2_init` / `v2_call` / `v2_free`, so Android speaks the same RPC as Swift. On Android, `bind_socket_iface` and the OpenVPN probe binding are no-ops: sockets are kept off the tunnel with `VpnService.protect` instead of `IP_BOUND_IF`.
 
 Special-case methods `speed`, `speed_start`, and `speed_progress` run **without** holding the `Core` mutex for the whole probe so the UI can poll progress.
 

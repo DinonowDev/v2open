@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Core: `v2core` now builds for Android (and is allowed on iOS) so the mobile apps can share it. On Android the macOS-only interface binding (`IP_BOUND_IF`) is skipped, and `native/core/src/android.rs` exports JNI entry points (`Java_app_v2open_core_V2Core_init` / `_call`) over the same RPC. macOS behaviour is unchanged.
+
 ## [1.4.0] - 2026-12-10
 
 - Configs: each group header shows badges for the kinds of config in it (V2Ray, OpenVPN, WireGuard, NPV, SSH, DNSTT). A profile imported from a file has **Export original file: <name>** in its menu, which saves that file unchanged (RPC `save_profile_file`).

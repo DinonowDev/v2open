@@ -491,6 +491,9 @@ fn is_server_reset(reply: &[u8]) -> bool {
 fn udp_socket(addr: std::net::SocketAddr, bind_index: Option<u32>) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::DGRAM, Some(Protocol::UDP))?;
+    #[cfg(target_os = "android")]
+    let _ = bind_index;
+    #[cfg(not(target_os = "android"))]
     if let (Some(index), false) = (bind_index, addr.ip().is_loopback()) {
         use std::os::unix::io::AsRawFd;
         let (level, opt) = if addr.is_ipv4() { (libc::IPPROTO_IP, libc::IP_BOUND_IF) } else { (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF) };

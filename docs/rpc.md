@@ -45,7 +45,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `warp_create` | `{name?, license?, wow?}` | Registers a Cloudflare WARP account (two for `wow`), saves a `warp` profile; snapshot plus `created_id` |
 | `warp_register` | `{id}` | Replaces the keys of a WARP profile with a newly registered account |
 
-WARP keys are X25519 pairs made in Rust. `mobile_config` drops a noise-only WireGuard `amnezia` block (the phone's sing-box is stock) and errors with `AmneziaWG is not supported on mobile yet` for full AmneziaWG profiles.
+WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezia` blocks (noise and full AmneziaWG): the phone's libbox is the same sing-box extended as the Mac.
 | `warp_license` | `{id, license}` | Applies a WARP+ license to the account behind a WARP profile |
 | `select` | `{id}` | `selected_id` |
 | `delete` | `{id}` | Delete profile or group (id) |
@@ -76,7 +76,7 @@ WARP keys are X25519 pairs made in Rust. `mobile_config` drops a noise-only Wire
 | --- | --- | --- |
 | `prepare` | `{id, smart?, group_id?, keep_alive?}` | Writes `config.json`; returns `path`, `socks_port`, `mtu`, `dns`, `engine`, `launch_core`, tunnel flags |
 | `connect` | `{id, smart?, group_id?}` | Spawns engine in-process (dev / fallback) |
-| `mobile_config` | `{id?, smart?, group_id?}` | Mobile apps: sing-box `tun` config as text for libbox (`config`), plus `profile_name`, `id`, `smart`. No processes are started; local SOCKS/HTTP inbounds are left out. With `per_app_mode` `include` / `exclude` and a non-empty `per_app_packages`, the tun inbound gets `include_package` / `exclude_package` and no `process_name` rules. Errors: `no profile`, `this config type is not supported on mobile yet` (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) |
+| `mobile_config` | `{id?, smart?, group_id?, xray_bin?}` | Mobile apps: sing-box `tun` config as text for libbox (`config`), plus `profile_name`, `id`, `smart`, `engine` (`xray` or `sing-box`). With `xray_bin` (Android: the app's `libxray.so`) the core fronts every xray-capable profile with an `xray run` process like the Mac (local SOCKS on 18080+, `build_pipe` when xray owns routing) and adds the xray server addresses to the tun's `route_exclude_address`; the pids go to `xray.pids` and a later `mobile_config` kills any left over. Up to 8 profiles are fronted; larger Smart sets are dialed by sing-box. Without `xray_bin` no processes are started. Local SOCKS/HTTP inbounds are left out. With `per_app_mode` `include` / `exclude` and a non-empty `per_app_packages`, the tun inbound gets `include_package` / `exclude_package` and no `process_name` rules. Errors: `no profile`, `this config type is not supported on mobile yet` (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) |
 | `mark_connected` | `{id}` | Runtime connected after Packet Tunnel starts |
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |
@@ -89,7 +89,7 @@ On mobile (after `mobile_config` and `mark_connected`) the app's own traffic is 
 
 Swift path: `prepare` → `TunnelManager.connect/reload` → `mark_connected`. If the extension is missing or start fails: `connect`.
 
-Android path: `mobile_config` → libbox in `VpnService` → `mark_connected` (traffic comes from the Clash API, as on the Mac) → `disconnect` when the tunnel stops or fails.
+Android path: `mobile_config` → libbox in `VpnService` → `mark_connected` (traffic comes from the Clash API, as on the Mac) → `disconnect` when the tunnel stops or fails (it also stops the xray processes).
 
 `prepare` / connect may fail with a clear error when **WARP-after-config** is enabled but `warp_chain_id` is empty, invalid, or the same profile as the one being connected. WARP profiles without keys are registered lazily on prepare (including WARP hops inside a **chain** profile).
 

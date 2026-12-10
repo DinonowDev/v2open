@@ -101,3 +101,19 @@ fn start_on_boot_defaults_off() {
     assert_eq!(state["settings"]["per_app_packages"], json!([]));
     cleanup(&dir);
 }
+
+#[test]
+fn speed_test_measures_inside_the_mobile_tunnel() {
+    // On the phone there is no local SOCKS/HTTP inbound; the app's own traffic is in the VPN.
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_VLESS]);
+    core.call("mark_connected", &json!({"id": ids[0]})).unwrap();
+    assert!(!core.speed_plan().in_tunnel, "a Mac system tunnel keeps using the local proxy");
+    core.call("disconnect", &json!({})).unwrap();
+    core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
+    assert!(!core.speed_plan().in_tunnel, "not connected yet");
+    core.call("mark_connected", &json!({"id": ids[0]})).unwrap();
+    let plan = core.speed_plan();
+    assert!(plan.connected && plan.in_tunnel);
+    cleanup(&dir);
+}

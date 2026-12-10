@@ -198,6 +198,8 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
 
+On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
+
 This is **not** a guarantee of line speed and does not send results to the developer.
 
 ---

@@ -63,6 +63,7 @@ fun Root(model: Model) {
                     "dns_items" -> DnsItemsScreen(model)
                     "configs" -> ConfigsScreen(model)
                     "speedtest" -> SpeedTestScreen(model)
+                    "speed_settings" -> SpeedSettingsScreen(model)
                     "settings" -> SettingsScreen(model)
                     else -> HomeScreen(model)
                 }

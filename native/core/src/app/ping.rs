@@ -145,9 +145,12 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
             }
         }
     }
-    let output = Command::new("/sbin/ping")
-        .args(["-c", "1", "-t", "2", host])
-        .output();
+    // Fallback when ICMP sockets are refused. Android's toybox ping takes the wait as `-W` (`-t` is TTL there).
+    let output = if cfg!(target_os = "android") {
+        Command::new("/system/bin/ping").args(["-c", "1", "-W", "2", host]).output()
+    } else {
+        Command::new("/sbin/ping").args(["-c", "1", "-t", "2", host]).output()
+    };
     let Ok(output) = output else { return -1 };
     let text = String::from_utf8_lossy(&output.stdout);
     for token in text.split_whitespace() {

@@ -55,6 +55,8 @@ struct Runtime {
     net_at: u64,
     tunnel: String,
     engine: String,
+    /// The app runs the tunnel itself (Android / iOS `mobile_config`): its own traffic is inside the VPN.
+    mobile: bool,
 }
 
 impl Default for Runtime {
@@ -81,6 +83,7 @@ impl Default for Runtime {
             net_at: 0,
             tunnel: "admin".into(),
             engine: "sing-box".into(),
+            mobile: false,
         }
     }
 }

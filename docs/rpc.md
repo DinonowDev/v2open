@@ -83,6 +83,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `speed_start` | `{}` | Start async probe (no Core lock for the whole run) |
 | `speed_progress` | `{}` | Poll async probe |
 
+On mobile (after `mobile_config` and `mark_connected`) the app's own traffic is already in the VPN and there is no local SOCKS/HTTP inbound: HTTP mode measures without a proxy and reports `vpn_active: true`.
+
 Swift path: `prepare` → `TunnelManager.connect/reload` → `mark_connected`. If the extension is missing or start fails: `connect`.
 
 Android path: `mobile_config` → libbox in `VpnService` → `mark_connected` (traffic comes from the Clash API, as on the Mac) → `disconnect` when the tunnel stops or fails.

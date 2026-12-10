@@ -90,6 +90,7 @@ impl Core {
             self.settings["selected_id"] = json!(chosen);
         }
         self.runtime.smart = profiles.len() > 1;
+        self.runtime.mobile = true;
         self.runtime.profile_name = profile_name.clone();
         self.save();
         Ok(json!({

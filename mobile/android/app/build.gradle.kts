@@ -27,6 +27,13 @@ val syncSharedLocales by tasks.registering(Copy::class) {
     into(sharedAssets.map { it.dir("Locales") })
 }
 
+// The Speed tab's gauge is the Mac's ECharts page; Inter goes next to it for the WebView.
+val syncSharedSpeedometer by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("macos-app/Resources/speedometer"))
+    from(repoRoot.resolve("assets/fonts")) { include("Inter-SemiBold.ttf", "Inter-Bold.ttf") }
+    into(sharedAssets.map { it.dir("speedometer") })
+}
+
 android {
     namespace = "app.v2open"
     compileSdk = 36
@@ -59,7 +66,7 @@ android {
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
-tasks.named("preBuild") { dependsOn(syncSharedFonts, syncSharedIcon, syncSharedLocales) }
+tasks.named("preBuild") { dependsOn(syncSharedFonts, syncSharedIcon, syncSharedLocales, syncSharedSpeedometer) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")

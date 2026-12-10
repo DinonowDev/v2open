@@ -29,7 +29,8 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | Backup/restore (`.v2box` export/import, restore, rename, delete), logs (tabs, filter, live, copy/export/clear) | done (phase 3d) |
 | App tunnel (per-app VPN), Quick Settings tile, start on boot, always-on VPN | done (phase 4a) |
 | Home-screen widget, background subscription and geo refresh (JobScheduler) | done (phase 4b) |
-| Speed test | later |
+| Speed tab (gauge, ping/jitter/latency, exit IP) and Speed test settings | done (phase 5a) |
+| Diagnostics, Warp, Xray advanced, more protocols | later (phase 5) |
 
 ## Layout
 

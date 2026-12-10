@@ -153,13 +153,14 @@ fun SheetTextField(
     placeholder: String,
     password: Boolean = false,
     keyboard: KeyboardType = KeyboardType.Text,
+    autoFocus: Boolean = true,
     onDone: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     val latin = value.isEmpty() || value.none { it in '؀'..'ۿ' }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     Box(
         Modifier.fillMaxWidth().height(46.dp).clip(shape).background(if (focused) C.fieldFillFocus else C.fieldFill)
             .border(if (focused) 1.2.dp else 1.dp, if (focused) C.fieldStrokeFocus else C.fieldStroke, shape)

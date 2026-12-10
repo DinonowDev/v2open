@@ -735,5 +735,6 @@
   "mobileComingSoon": "Sắp có trên ứng dụng di động.",
   "vpnPermissionDenied": "Chưa cấp quyền VPN.",
   "cameraDenied": "Quyền camera đang tắt. Hãy cho phép trong cài đặt Android để quét mã QR.",
-  "wrongPassword": "Sai mật khẩu"
+  "wrongPassword": "Sai mật khẩu",
+  "aboutTaglineMobile": "Ứng dụng cục bộ. Cấu hình của bạn ở lại trên thiết bị này."
 }

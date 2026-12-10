@@ -24,6 +24,7 @@ fun Root(model: Model) {
     val light = model.themeLight
     CompositionLocalProvider(
         LocalLight provides light,
+        LocalGlassy provides model.glassy,
         LocalLayoutDirection provides if (model.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
     ) {
         BackHandler(enabled = model.sheet != null || model.stack.isNotEmpty() || model.page != "home") {
@@ -37,7 +38,8 @@ fun Root(model: Model) {
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.bgGradientTop, C.bgGradientBottom))),
         ) {
             Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                when (model.page) {
+                when (model.stack.lastOrNull() ?: model.page) {
+                    "about" -> AboutScreen(model)
                     "configs" -> ConfigsScreen(model)
                     "speedtest" -> SpeedTestScreen(model)
                     "settings" -> SettingsScreen(model)

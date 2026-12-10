@@ -40,7 +40,8 @@ sealed interface Sheet {
     data class Qr(val title: String, val link: String) : Sheet
     /** One text field: "rename" / "group_url" (target = group) or "password" (payload = locked import). */
     data class Input(val kind: String, val initial: String = "", val target: JSONObject? = null, val payload: ImportPayload? = null) : Sheet
-    data class Confirm(val title: String, val message: String, val action: () -> Unit) : Sheet
+    /** [confirm] labels the red button; null means "Delete". */
+    data class Confirm(val title: String, val message: String, val confirm: String? = null, val action: () -> Unit) : Sheet
 }
 
 /** What `import` receives: text (links, subscription, YAML, NPV text) or a binary file as base64. */
@@ -306,6 +307,32 @@ class Model(private val context: Context) {
     /** `profile_json`: key is "xray" or "singbox". */
     fun copyProfileJson(id: String, key: String) {
         rpc("profile_json", JSONObject().put("id", id)) { copy(it.optJSONObject("data")?.optString(key).orEmpty()) }
+    }
+
+    val glassy: Boolean get() = settings.optBoolean("glassy", false)
+
+    /** Settings → "Reset appearance" (the Mac row, minus the desktop-only keys). */
+    fun resetAppearance() {
+        scope.launch {
+            io {
+                for ((key, value) in listOf("theme" to "dark", "glassy" to false, "connect_button_size" to "medium")) {
+                    V2Core.rpc("set", JSONObject().put("key", key).put("value", value))
+                }
+            }
+            refresh()
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
+
+    /** `reset` (settings to defaults, configs kept) or `erase` (configs removed), after a confirm sheet. */
+    fun confirmWipe(method: String) {
+        val title = t(method)
+        sheet = Sheet.Confirm(title, t(if (method == "reset") "confirmReset" else "confirmErase"), confirm = title) {
+            rpc(method) { response ->
+                merge(response)
+                showToast(t("saved"), ToastTone.Success)
+            }
+        }
     }
 
     fun copy(text: String) {

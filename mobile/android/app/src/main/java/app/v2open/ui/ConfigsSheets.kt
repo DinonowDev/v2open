@@ -213,6 +213,6 @@ private fun InputSheet(model: Model, s: Sheet.Input) {
 @Composable
 private fun ConfirmSheet(model: Model, s: Sheet.Confirm) {
     SheetHeader(s.title, s.message)
-    SheetActionButton(model.t("delete"), danger = true, icon = Icons.Outlined.Delete) { model.sheet = null; s.action() }
+    SheetActionButton(s.confirm ?: model.t("delete"), danger = true, icon = Icons.Outlined.Delete) { model.sheet = null; s.action() }
     SheetActionButton(model.t("cancel"), Modifier.padding(top = 8.dp)) { model.sheet = null }
 }

@@ -5,7 +5,7 @@ plugins {
 }
 
 val repoRoot = rootDir.resolve("../..")
-val appVersion = repoRoot.resolve("VERSION").readText().trim()
+val appVersion = repoRoot.resolve("VERSION").readLines().first().trim() // line 1: version, line 2: build
 val buildNumber = Regex("<key>CFBundleVersion</key>\\s*<string>(\\d+)</string>")
     .find(repoRoot.resolve("macos-app/Info.plist").readText())?.groupValues?.get(1)?.toInt() ?: 1
 

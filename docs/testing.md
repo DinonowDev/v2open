@@ -170,6 +170,7 @@ mobile/android/build-libbox.sh                       # app/libs/libbox.aar from 
 Manual Android checks on the emulator (loopback, no real configs): run a local sing-box Shadowsocks server on the Mac (`127.0.0.1`, any port), import `ss://…@10.0.2.2:<port>` with `adb shell am start -a android.intent.action.VIEW -d 'v2open://import?text=<url-encoded link>'`, then
 - Connect / Disconnect from Home: the VPN key icon appears, the SS server logs connections, `adb shell ip addr show tun0` is gone after Disconnect.
 - Configs: Add sheet (clipboard, Scan QR with the camera permission prompt, photo QR, file picker), search, sort cycle, ping one config / group / all, group rename, pin, update URL, copy/share, delete + Undo, config menu (copy link and JSON, Show QR, share, delete).
+- Settings: change each select/toggle and check `adb shell run-as app.v2open cat files/V2Open/library.json` (`settings`); Mux concurrency saves only with Save; Reset settings keeps every config; About shows the app, libbox and Android versions.
 
 `./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
 

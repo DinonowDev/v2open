@@ -735,5 +735,6 @@
   "mobileComingSoon": "قريبًا في تطبيق الجوال.",
   "vpnPermissionDenied": "لم يتم منح إذن VPN.",
   "cameraDenied": "الوصول إلى الكاميرا متوقف. فعّله من إعدادات أندرويد لمسح رموز QR.",
-  "wrongPassword": "كلمة المرور غير صحيحة"
+  "wrongPassword": "كلمة المرور غير صحيحة",
+  "aboutTaglineMobile": "عميل محلي. تبقى إعداداتك على هذا الجهاز."
 }

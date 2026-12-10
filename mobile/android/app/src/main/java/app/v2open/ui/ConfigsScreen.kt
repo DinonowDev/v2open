@@ -226,7 +226,7 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
     val name = group.optString("name").ifEmpty { model.t("local") }
     val subtitle = if (group.optString("url").isBlank()) model.t("custom") else model.t("remoteGroup")
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(C.card).border(1.dp, C.line, shape)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(if (LocalGlassy.current) C.text.copy(alpha = 0.06f) else C.card).border(1.dp, C.line, shape)) {
         Row(
             Modifier.fillMaxWidth().quietClick(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

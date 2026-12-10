@@ -735,5 +735,6 @@
   "mobileComingSoon": "Yakında mobil uygulamada.",
   "vpnPermissionDenied": "VPN izni verilmedi.",
   "cameraDenied": "Kamera erişimi kapalı. QR kodu taramak için Android ayarlarından izin verin.",
-  "wrongPassword": "Yanlış parola"
+  "wrongPassword": "Yanlış parola",
+  "aboutTaglineMobile": "Yerel bir istemci. Yapılandırmalarınız bu cihazda kalır."
 }

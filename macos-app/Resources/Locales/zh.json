@@ -735,5 +735,6 @@
   "mobileComingSoon": "即将在移动版推出。",
   "vpnPermissionDenied": "未授予 VPN 权限。",
   "cameraDenied": "相機權限已關閉。請在 Android 設定中允許，以掃描 QR 碼。",
-  "wrongPassword": "密碼錯誤"
+  "wrongPassword": "密碼錯誤",
+  "aboutTaglineMobile": "本機用戶端。你的設定只保存在這台裝置上。"
 }

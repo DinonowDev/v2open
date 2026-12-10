@@ -735,5 +735,6 @@
   "mobileComingSoon": "به‌زودی در نسخهٔ موبایل.",
   "vpnPermissionDenied": "اجازهٔ VPN داده نشد.",
   "cameraDenied": "دسترسی دوربین خاموش است. برای اسکن QR آن را در تنظیمات اندروید روشن کنید.",
-  "wrongPassword": "رمز اشتباه است"
+  "wrongPassword": "رمز اشتباه است",
+  "aboutTaglineMobile": "یک کلاینت محلی. کانفیگ‌های شما روی همین دستگاه می‌مانند."
 }

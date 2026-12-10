@@ -735,5 +735,6 @@
   "mobileComingSoon": "Segera hadir di aplikasi seluler.",
   "vpnPermissionDenied": "Izin VPN tidak diberikan.",
   "cameraDenied": "Akses kamera nonaktif. Izinkan di pengaturan Android untuk memindai kode QR.",
-  "wrongPassword": "Kata sandi salah"
+  "wrongPassword": "Kata sandi salah",
+  "aboutTaglineMobile": "Klien lokal. Konfigurasi Anda tetap di perangkat ini."
 }

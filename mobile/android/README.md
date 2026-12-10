@@ -23,11 +23,13 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | VPN tunnel (`VpnService` + sing-box libbox via gomobile), timer, live traffic, notification | done (phase 1) |
 | Configs page: Add sheet (clipboard, QR camera/photo, files), share intent, search, sort, group actions (ping, update, rename, pin, update URL, copy/share, delete + undo), config menu (ping, copy link/JSON, QR, share, delete) | done (phase 2) |
 | Manual config editor, OpenVPN import, Warp | later |
-| Speed test, routing, DNS, the rest of Settings | later |
+| Settings page: language, log level, theme, glassy cards, button size, reset appearance, insecure/IPv6, device ID, send HWID, Mux, throughput test, Smart Connect strategy, reset/erase, About | done (phase 3a) |
+| Config editor, routing, DNS, geo assets, backup/restore, logs | phase 3 (next) |
+| Speed test | later |
 
 ## Layout
 
 - `core/V2Core.kt` — JNI bridge (`native/core/src/android.rs`), same `{ok, data | error}` envelope as `V2RPC.swift`.
 - `core/Model.kt` — state, navigation and locale lookup (port of `Model.swift` / `LocaleStore.swift`); core calls run on `Dispatchers.IO`.
 - `vpn/BoxVpnService.kt` — `VpnService` + libbox `PlatformInterface` (opens the tun, protects sockets, reports the default network). Config comes from the core's `mobile_config` RPC.
-- `ui/` — one file per macOS counterpart: `Theme.kt`, `Type.kt` (`Mix`), `Components.kt`, `HomeScreen.kt`, `ConfigsScreen.kt` + `ConfigsSheets.kt` (the Mac sheets), `Sheets.kt` (`SheetCard`, `SheetHeader`, add tiles/rows), `Qr.kt` (CameraX + ZXing scan/draw), `SettingsScreen.kt`.
+- `ui/` — one file per macOS counterpart: `Theme.kt`, `Type.kt` (`Mix`), `Components.kt`, `HomeScreen.kt`, `ConfigsScreen.kt` + `ConfigsSheets.kt` (the Mac sheets), `Sheets.kt` (`SheetCard`, `SheetHeader`, add tiles/rows), `Qr.kt` (CameraX + ZXing scan/draw), `SettingsScreen.kt`, `AboutScreen.kt`. Pushed pages (`model.push`) render from `Root.kt`.

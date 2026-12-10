@@ -23,6 +23,9 @@ object PageLayout {
 
 val LocalLight = staticCompositionLocalOf { false }
 
+/** Settings → Glassy cards: config group cards turn frosted. Sheets stay opaque: without the Mac's blur the list behind would show through. */
+val LocalGlassy = staticCompositionLocalOf { false }
+
 private fun rgb(r: Double, g: Double, b: Double, a: Double = 1.0) =
     Color(r.toFloat(), g.toFloat(), b.toFloat(), a.toFloat())
 

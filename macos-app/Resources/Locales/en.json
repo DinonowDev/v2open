@@ -735,5 +735,6 @@
   "mobileComingSoon": "Coming soon to the mobile app.",
   "vpnPermissionDenied": "VPN permission was not granted.",
   "cameraDenied": "Camera access is off. Allow it in Android settings to scan QR codes.",
-  "wrongPassword": "Wrong password"
+  "wrongPassword": "Wrong password",
+  "aboutTaglineMobile": "A local client. Your configs stay on this device."
 }

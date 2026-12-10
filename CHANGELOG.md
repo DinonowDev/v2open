@@ -9,8 +9,11 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android (work in progress): new `mobile/android` app (Kotlin, Jetpack Compose) with the same design as the Mac app: same colours, Inter/Vazir fonts, locales, RTL, Home, Configs (import from clipboard, ping) and Settings (language, theme, connect button size), on the shared Rust core over JNI. Plan: `mobile/android/ROADMAP.md`.
+- Android: **Connect** works. sing-box runs in-process as libbox (built from source by `mobile/android/build-libbox.sh`) behind Android's VPN service, with the VPN consent dialog, an ongoing notification, the connection timer and live upload/download on Home. Smart Connect races the ready configs. OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive and SSR configs are not supported on mobile yet and say so.
+- Android: the **Configs** page works like the Mac one: Add sheet (clipboard, QR from the camera or a photo, Clash YAML or any config file, NPV password prompt), links shared from other apps and `v2open://import`, search, sort, ping per config/group/all, subscription update (one or all), rename, pin, set update URL, copy or share links and subscription QR, delete group with Undo, and a config menu (ping, copy link, Xray/sing-box JSON, show QR, share, delete). New locale keys `cameraDenied` and `wrongPassword` (the Mac app already looked up `wrongPassword`; it now has text).
+- Core: new RPC `mobile_config` returns a ready sing-box `tun` config for the mobile apps without starting any process.
 - Core: `v2core` now builds for Android (and is allowed on iOS) so the mobile apps can share it. On Android the macOS-only interface binding (`IP_BOUND_IF`) is skipped, and `native/core/src/android.rs` exports JNI entry points (`Java_app_v2open_core_V2Core_init` / `_call`) over the same RPC. macOS behaviour is unchanged.
-- Core: new RPC `mobile_config` returns a ready sing-box `tun` config for the mobile apps (run in-process with libbox) without starting any process; configs that need a helper process (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) return `this config type is not supported on mobile yet`.
 
 ## [1.4.0] - 2026-12-10
 

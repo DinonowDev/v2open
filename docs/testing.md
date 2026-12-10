@@ -40,7 +40,6 @@ RPC coverage (one temp library per test, loopback mocks only):
 | `rpc_group_share.rs` | `group_share` / `save_group_file`: subscription URL, links, original imported files (`import` with `file_name`), locked groups refused, error strings |
 | `rpc_profile_source.rs` | `family` / `families` in state, `source_file` set only on profiles a file import added, `save_profile_file` and its errors |
 | `rpc_openvpn.rs` | OpenVPN imports land in the OpenVPN group (explicit `group_id` wins; reopening moves old ones out of Local); `export_ovpn` file, re-import and errors |
-| `rpc_mobile.rs` | `mobile_config`: tun-only config for libbox (no SOCKS/HTTP inbounds, Clash API on), Smart with several configs, error strings |
 | `rpc_routing_dns.rs` | presets, `toggle_route`, `delete_route`, `import_routes` (replace + flags), export → import round trip, `delete_route_set` guards, `import_hosts`, DNS items (`save_dns_item`, `set_active_dns`, `delete_dns_item`), `save_xray_advanced`, Xray balancers |
 | `rpc_backup_share.rs` | backup rename / export / delete / import / restore, raw payload import, `seal` / `unseal`, password `.v2box` round trip, device / allowed-ids / expiry locks, `share_locked` for one profile |
 | `rpc_system.rs` | geo assets (download from a mock server, tiny download, file import, delete, built-in guard), logs + `clear_logs`, `about` vs `VERSION`, `processes`, `diagnostics`, `prepare` (+ `sing-box check`), WARP chain guard, `mark_connected` / `disconnect`, connect error phase, Clash RPC errors |
@@ -157,6 +156,20 @@ Write the path you clicked in the PR template.
 ./scripts/test-ui.sh          # automated UI screenshots (builds the dev app)
 ./scripts/test.sh             # docs + Swift + RPC smoke + E2E + UI + cargo test -p v2core
 ```
+
+Android (`mobile/android`, see its README):
+
+```bash
+mobile/android/build-core.sh                         # libv2core.so for arm64-v8a + x86_64 (needs the NDK)
+mobile/android/build-libbox.sh                       # app/libs/libbox.aar from sing-box source (Go + gomobile; GOPROXY=direct if proxy.golang.org is blocked)
+(cd mobile/android && ./gradlew assembleDebug)       # APK in app/build/outputs/apk/debug
+```
+
+`tests/rpc_mobile.rs` covers the `mobile_config` RPC (tun-only config, Smart, error strings). The Android app itself has no automated tests yet; check it by hand on the emulator against the Mac screenshots from `./scripts/test-ui.sh` (Home, Configs, Settings in EN, FA/RTL and light).
+
+Manual Android checks on the emulator (loopback, no real configs): run a local sing-box Shadowsocks server on the Mac (`127.0.0.1`, any port), import `ss://…@10.0.2.2:<port>` with `adb shell am start -a android.intent.action.VIEW -d 'v2open://import?text=<url-encoded link>'`, then
+- Connect / Disconnect from Home: the VPN key icon appears, the SS server logs connections, `adb shell ip addr show tun0` is gone after Disconnect.
+- Configs: Add sheet (clipboard, Scan QR with the camera permission prompt, photo QR, file picker), search, sort cycle, ping one config / group / all, group rename, pin, update URL, copy/share, delete + Undo, config menu (copy link and JSON, Show QR, share, delete).
 
 `./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
 

@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+app/src/main/jniLibs/
+*.apk
+.idea/
+app/libs/
+.libbox/
+
+# The root .gitignore drops any folder named v2open/; this one is the app's Kotlin package.
+!app/src/main/java/app/v2open/

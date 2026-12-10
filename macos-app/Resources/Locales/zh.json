@@ -731,5 +731,9 @@
   "copySubscriptionLink": "複製訂閱連結",
   "exportOriginalFile": "匯出原始檔案",
   "exportOvpn": "匯出 .ovpn 檔案",
-  "nothingToShare": "暫無可分享內容"
+  "nothingToShare": "暫無可分享內容",
+  "mobileComingSoon": "即将在移动版推出。",
+  "vpnPermissionDenied": "未授予 VPN 权限。",
+  "cameraDenied": "相機權限已關閉。請在 Android 設定中允許，以掃描 QR 碼。",
+  "wrongPassword": "密碼錯誤"
 }

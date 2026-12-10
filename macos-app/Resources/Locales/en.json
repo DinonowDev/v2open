@@ -731,5 +731,9 @@
   "copySubscriptionLink": "Copy subscription link",
   "exportOriginalFile": "Export original file",
   "exportOvpn": "Export .ovpn file",
-  "nothingToShare": "Nothing to share yet"
+  "nothingToShare": "Nothing to share yet",
+  "mobileComingSoon": "Coming soon to the mobile app.",
+  "vpnPermissionDenied": "VPN permission was not granted.",
+  "cameraDenied": "Camera access is off. Allow it in Android settings to scan QR codes.",
+  "wrongPassword": "Wrong password"
 }

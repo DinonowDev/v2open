@@ -731,5 +731,9 @@
   "copySubscriptionLink": "Salin tautan langganan",
   "exportOriginalFile": "Ekspor file asli",
   "exportOvpn": "Ekspor file .ovpn",
-  "nothingToShare": "Belum ada yang bisa dibagikan"
+  "nothingToShare": "Belum ada yang bisa dibagikan",
+  "mobileComingSoon": "Segera hadir di aplikasi seluler.",
+  "vpnPermissionDenied": "Izin VPN tidak diberikan.",
+  "cameraDenied": "Akses kamera nonaktif. Izinkan di pengaturan Android untuk memindai kode QR.",
+  "wrongPassword": "Kata sandi salah"
 }

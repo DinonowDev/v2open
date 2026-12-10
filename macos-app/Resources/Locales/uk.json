@@ -731,5 +731,9 @@
   "copySubscriptionLink": "Копіювати посилання підписки",
   "exportOriginalFile": "Експорт вихідного файлу",
   "exportOvpn": "Експорт файлу .ovpn",
-  "nothingToShare": "Поки нічим поділитися"
+  "nothingToShare": "Поки нічим поділитися",
+  "mobileComingSoon": "Незабаром у мобільному застосунку.",
+  "vpnPermissionDenied": "Дозвіл на VPN не надано.",
+  "cameraDenied": "Доступ до камери вимкнено. Дозвольте його в налаштуваннях Android, щоб сканувати QR-коди.",
+  "wrongPassword": "Неправильний пароль"
 }

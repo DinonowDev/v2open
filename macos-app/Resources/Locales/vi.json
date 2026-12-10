@@ -731,5 +731,9 @@
   "copySubscriptionLink": "Sao chép liên kết đăng ký",
   "exportOriginalFile": "Xuất tệp gốc",
   "exportOvpn": "Xuất tệp .ovpn",
-  "nothingToShare": "Chưa có gì để chia sẻ"
+  "nothingToShare": "Chưa có gì để chia sẻ",
+  "mobileComingSoon": "Sắp có trên ứng dụng di động.",
+  "vpnPermissionDenied": "Chưa cấp quyền VPN.",
+  "cameraDenied": "Quyền camera đang tắt. Hãy cho phép trong cài đặt Android để quét mã QR.",
+  "wrongPassword": "Sai mật khẩu"
 }

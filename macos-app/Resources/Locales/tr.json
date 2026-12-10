@@ -731,5 +731,9 @@
   "copySubscriptionLink": "Abonelik bağlantısını kopyala",
   "exportOriginalFile": "Orijinal dosyayı dışa aktar",
   "exportOvpn": ".ovpn dosyasını dışa aktar",
-  "nothingToShare": "Paylaşılacak bir şey yok"
+  "nothingToShare": "Paylaşılacak bir şey yok",
+  "mobileComingSoon": "Yakında mobil uygulamada.",
+  "vpnPermissionDenied": "VPN izni verilmedi.",
+  "cameraDenied": "Kamera erişimi kapalı. QR kodu taramak için Android ayarlarından izin verin.",
+  "wrongPassword": "Yanlış parola"
 }

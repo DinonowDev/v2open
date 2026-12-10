@@ -1,0 +1,33 @@
+# V2Open for Android
+
+Kotlin + Jetpack Compose app that reuses the Mac app's Rust core (`native/core`) over JNI and copies its design 1:1:
+colours from `macos-app/Sources/Design/Theme.swift`, Inter/Vazir from `assets/fonts`, strings from
+`macos-app/Resources/Locales` (fonts, locales and the app icon are copied in at build time, not duplicated).
+
+## Build
+
+Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targets (`build-core.sh` adds them).
+
+```bash
+./build-core.sh            # builds libv2core.so into app/src/main/jniLibs (arm64-v8a, x86_64)
+./build-libbox.sh          # builds app/libs/libbox.aar from sing-box source (once per sing-box version)
+./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Status
+
+| Area | State |
+| --- | --- |
+| Theme, fonts, locales, RTL, light/dark | done |
+| Home, Configs (import from clipboard, select, ping), Settings (language, theme, button size) | done |
+| VPN tunnel (`VpnService` + sing-box libbox via gomobile), timer, live traffic, notification | done (phase 1) |
+| Configs page: Add sheet (clipboard, QR camera/photo, files), share intent, search, sort, group actions (ping, update, rename, pin, update URL, copy/share, delete + undo), config menu (ping, copy link/JSON, QR, share, delete) | done (phase 2) |
+| Manual config editor, OpenVPN import, Warp | later |
+| Speed test, routing, DNS, the rest of Settings | later |
+
+## Layout
+
+- `core/V2Core.kt` — JNI bridge (`native/core/src/android.rs`), same `{ok, data | error}` envelope as `V2RPC.swift`.
+- `core/Model.kt` — state, navigation and locale lookup (port of `Model.swift` / `LocaleStore.swift`); core calls run on `Dispatchers.IO`.
+- `vpn/BoxVpnService.kt` — `VpnService` + libbox `PlatformInterface` (opens the tun, protects sockets, reports the default network). Config comes from the core's `mobile_config` RPC.
+- `ui/` — one file per macOS counterpart: `Theme.kt`, `Type.kt` (`Mix`), `Components.kt`, `HomeScreen.kt`, `ConfigsScreen.kt` + `ConfigsSheets.kt` (the Mac sheets), `Sheets.kt` (`SheetCard`, `SheetHeader`, add tiles/rows), `Qr.kt` (CameraX + ZXing scan/draw), `SettingsScreen.kt`.

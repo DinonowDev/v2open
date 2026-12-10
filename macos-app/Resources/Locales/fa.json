@@ -731,5 +731,9 @@
   "copySubscriptionLink": "کپی لینک سابسکریپشن",
   "exportOriginalFile": "خروجی فایل اصلی",
   "exportOvpn": "خروجی فایل .ovpn",
-  "nothingToShare": "چیزی برای اشتراک نیست"
+  "nothingToShare": "چیزی برای اشتراک نیست",
+  "mobileComingSoon": "به‌زودی در نسخهٔ موبایل.",
+  "vpnPermissionDenied": "اجازهٔ VPN داده نشد.",
+  "cameraDenied": "دسترسی دوربین خاموش است. برای اسکن QR آن را در تنظیمات اندروید روشن کنید.",
+  "wrongPassword": "رمز اشتباه است"
 }

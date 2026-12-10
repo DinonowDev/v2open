@@ -16,6 +16,27 @@ fn mobile_ready(profile: &Value) -> bool {
     !NEEDS_SIDECAR.contains(&protocol)
 }
 
+/// `per_app_mode` with the Android package list (`per_app_packages`) → the tun option to set.
+/// The Mac's process-name list (`per_app_list` / `per_app_text`) is not used: the names differ.
+fn per_app_packages(settings: &Value) -> Option<(&'static str, Vec<String>)> {
+    let key = match settings["per_app_mode"].as_str().unwrap_or("off") {
+        "include" => "include_package",
+        "exclude" => "exclude_package",
+        _ => return None,
+    };
+    let mut packages: Vec<String> = settings["per_app_packages"]
+        .as_array()
+        .map(|list| list.iter().filter_map(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    packages.sort();
+    packages.dedup();
+    if packages.is_empty() {
+        None
+    } else {
+        Some((key, packages))
+    }
+}
+
 impl Core {
     /// `mobile_config {id?, smart?, group_id?}` → `{config, profile_name, id, smart}`.
     /// `config` is sing-box JSON (text) with a `tun-in` inbound and the Clash API for traffic stats;
@@ -42,7 +63,18 @@ impl Core {
         settings["socks_enabled"] = json!(false);
         settings["http_enabled"] = json!(false);
         settings["lan_sharing"] = json!(false);
+        // Android cannot tell sing-box which process owns a connection, so per-app routing is done by
+        // the VPN itself: the tun inbound gets the package list and the process-name rules are left out.
+        let per_app = per_app_packages(&settings);
+        settings["per_app_mode"] = json!("off");
         let mut config = build_config(&settings, &profiles, &self.routes, &self.rules, "tun")?;
+        if let Some((key, packages)) = per_app {
+            if let Some(inbounds) = config["inbounds"].as_array_mut() {
+                for inbound in inbounds.iter_mut().filter(|i| i["type"].as_str() == Some("tun")) {
+                    inbound[key] = json!(packages);
+                }
+            }
+        }
         // libbox runs in-process, so sing-box writes its log straight to the `core.log` the Logs page
         // reads; each connect starts it fresh, like the Mac's `File::create` in `start_user`.
         let log_path = self.path.parent().unwrap_or(std::path::Path::new(".")).join("core.log");

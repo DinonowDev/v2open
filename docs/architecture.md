@@ -196,7 +196,7 @@ OpenVPN details (`openvpn.rs`, `sidecar.rs`): the stored `.ovpn` is rebuilt from
 | `tun` | System VPN (or core TUN if the extension is missing) |
 | `proxy` | Local SOCKS (`socks_port`, default 10808) and HTTP (`http_port`, default 10807). Optional `apply_system_proxy`. |
 
-Related flags: `kill_switch`, `include_local`, `include_all_networks`, `include_apns`, `include_cellular_services`, `enforce_routes`, `net_combiner`, `per_app_mode` (`off` / `include` / `exclude`).
+Related flags: `kill_switch`, `include_local`, `include_all_networks`, `include_apns`, `include_cellular_services`, `enforce_routes`, `net_combiner`, `per_app_mode` (`off` / `include` / `exclude`). On Android `mobile_config` turns `per_app_packages` into the tun inbound's `include_package` / `exclude_package` instead of `process_name` rules.
 
 ---
 

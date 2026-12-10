@@ -139,7 +139,8 @@ From Settings:
 - **Speed test settings** — `speed_mode` `http` / `tcp` / `icmp`, `speed_endpoint`, `speed_timeout`, `speed_concurrency`.
 - **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN.
 - **Clash API** — `clash_status`, `clash_select`, `clash_delay`, `clash_close`.
-- **Per-app** — `per_app_mode` `off` / `include` / `exclude`. The UI lists apps installed on the Mac; the saved value is still process names in `per_app_text`.
+- **Per-app** — `per_app_mode` `off` / `include` / `exclude`. The UI lists apps installed on the Mac; the saved value is still process names in `per_app_text`. On Android the list is package names in `per_app_packages`, applied by Android's VPN itself.
+- **Start on boot** (Android) — `start_on_boot`, default off: connect after the phone starts if VPN permission was given.
 - **Apply system proxy** — `apply_system_proxy` (default true) when in proxy mode.
 
 ### WARP

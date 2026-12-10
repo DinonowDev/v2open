@@ -2,6 +2,7 @@ mod common;
 
 use common::core_harness::{cleanup, import_links, open_core, SAMPLE_TROJAN, SAMPLE_VLESS};
 use serde_json::{json, Value};
+use v2core::Core;
 
 fn config_of(reply: &Value) -> Value {
     serde_json::from_str(reply["config"].as_str().expect("config text")).expect("config json")
@@ -57,5 +58,46 @@ fn mobile_config_errors() {
     assert_eq!(ids.len(), 1);
     let err = core.call("mobile_config", &json!({"id": ids[0]})).unwrap_err();
     assert_eq!(err, "this config type is not supported on mobile yet");
+    cleanup(&dir);
+}
+
+#[test]
+fn mobile_config_puts_per_app_packages_on_the_tun_inbound() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_VLESS]);
+    let tun = |core: &mut Core| -> Value {
+        let config = config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+        config["inbounds"].as_array().unwrap().iter().find(|i| i["type"].as_str() == Some("tun")).cloned().unwrap()
+    };
+    // Off (default): no package options.
+    let inbound = tun(&mut core);
+    assert!(inbound.get("include_package").is_none() && inbound.get("exclude_package").is_none(), "{inbound}");
+    core.call("set", &json!({"key": "per_app_packages", "value": ["org.telegram.messenger", " com.example.app ", ""]})).unwrap();
+    core.call("set", &json!({"key": "per_app_text", "value": "Telegram"})).unwrap();
+    core.call("set", &json!({"key": "per_app_mode", "value": "include"})).unwrap();
+    let config = config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+    let inbound = config["inbounds"].as_array().unwrap().iter().find(|i| i["type"].as_str() == Some("tun")).cloned().unwrap();
+    assert_eq!(inbound["include_package"], json!(["com.example.app", "org.telegram.messenger"]));
+    // Mac process names never reach the Android config, and the final outbound stays the proxy.
+    let text = config.to_string();
+    assert!(!text.contains("process_name"), "{text}");
+    assert_ne!(config["route"]["final"].as_str(), Some("direct"));
+    core.call("set", &json!({"key": "per_app_mode", "value": "exclude"})).unwrap();
+    let inbound = tun(&mut core);
+    assert_eq!(inbound["exclude_package"], json!(["com.example.app", "org.telegram.messenger"]));
+    assert!(inbound.get("include_package").is_none());
+    // A mode with no packages is the same as off.
+    core.call("set", &json!({"key": "per_app_packages", "value": []})).unwrap();
+    let inbound = tun(&mut core);
+    assert!(inbound.get("exclude_package").is_none(), "{inbound}");
+    cleanup(&dir);
+}
+
+#[test]
+fn start_on_boot_defaults_off() {
+    let (mut core, dir) = open_core();
+    let state = core.call("state", &json!({})).unwrap();
+    assert_eq!(state["settings"]["start_on_boot"].as_bool(), Some(false));
+    assert_eq!(state["settings"]["per_app_packages"], json!([]));
     cleanup(&dir);
 }

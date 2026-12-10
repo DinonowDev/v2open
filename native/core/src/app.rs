@@ -185,6 +185,8 @@ fn defaults() -> Value {
         "per_app_mode": "off",
         "per_app_list": [],
         "per_app_text": "",
+        "per_app_packages": [],
+        "start_on_boot": false,
         "fake_dns": false,
         "kill_switch": false,
         "on_demand": false,

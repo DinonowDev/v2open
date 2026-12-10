@@ -74,7 +74,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | --- | --- | --- |
 | `prepare` | `{id, smart?, group_id?, keep_alive?}` | Writes `config.json`; returns `path`, `socks_port`, `mtu`, `dns`, `engine`, `launch_core`, tunnel flags |
 | `connect` | `{id, smart?, group_id?}` | Spawns engine in-process (dev / fallback) |
-| `mobile_config` | `{id?, smart?, group_id?}` | Mobile apps: sing-box `tun` config as text for libbox (`config`), plus `profile_name`, `id`, `smart`. No processes are started; local SOCKS/HTTP inbounds are left out. Errors: `no profile`, `this config type is not supported on mobile yet` (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) |
+| `mobile_config` | `{id?, smart?, group_id?}` | Mobile apps: sing-box `tun` config as text for libbox (`config`), plus `profile_name`, `id`, `smart`. No processes are started; local SOCKS/HTTP inbounds are left out. With `per_app_mode` `include` / `exclude` and a non-empty `per_app_packages`, the tun inbound gets `include_package` / `exclude_package` and no `process_name` rules. Errors: `no profile`, `this config type is not supported on mobile yet` (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) |
 | `mark_connected` | `{id}` | Runtime connected after Packet Tunnel starts |
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |

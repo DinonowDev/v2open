@@ -40,7 +40,7 @@ RPC coverage (one temp library per test, loopback mocks only):
 | `rpc_group_share.rs` | `group_share` / `save_group_file`: subscription URL, links, original imported files (`import` with `file_name`), locked groups refused, error strings |
 | `rpc_profile_source.rs` | `family` / `families` in state, `source_file` set only on profiles a file import added, `save_profile_file` and its errors |
 | `rpc_openvpn.rs` | OpenVPN imports land in the OpenVPN group (explicit `group_id` wins; reopening moves old ones out of Local); `export_ovpn` file, re-import and errors |
-| `rpc_mobile.rs` | `mobile_config`: tun-only config for libbox (no SOCKS/HTTP inbounds, Clash API on), Smart with several configs, error strings, sing-box log goes to `core.log` |
+| `rpc_mobile.rs` | `mobile_config`: tun-only config for libbox (no SOCKS/HTTP inbounds, Clash API on), Smart with several configs, error strings, sing-box log goes to `core.log`, `per_app_packages` → `include_package` / `exclude_package` without `process_name` rules, new setting defaults |
 | `src/zipper.rs` (unit) | in-process `.v2box` zip: round trip with and without password, wrong password, CRC / DOS date, interop with the system `zip` / `unzip` when installed |
 | `rpc_routing_dns.rs` | presets, `toggle_route`, `delete_route`, `import_routes` (replace + flags), export → import round trip, `delete_route_set` guards, `import_hosts`, DNS items (`save_dns_item`, `set_active_dns`, `delete_dns_item`), `save_xray_advanced`, Xray balancers |
 | `rpc_backup_share.rs` | backup rename / export / delete / import / restore, raw payload import, `seal` / `unseal`, password `.v2box` round trip, device / allowed-ids / expiry locks, `share_locked` for one profile |

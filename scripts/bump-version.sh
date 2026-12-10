@@ -57,30 +57,6 @@ if n != 1:
 path.write_text(new, encoding="utf-8")
 PY
 
-python3 - "$ROOT/native/core/src/app.rs" "$VERSION" <<'PY'
-from pathlib import Path
-import re, sys
-path = Path(sys.argv[1])
-version = sys.argv[2]
-text = path.read_text(encoding="utf-8")
-new, n = re.subn(r'"app_version":\s*"[^"]+"', f'"app_version": "{version}"', text, count=1)
-if n != 1:
-    raise SystemExit("bump-version: could not patch app.rs app_version")
-path.write_text(new, encoding="utf-8")
-PY
-
-python3 - "$ROOT/macos-app/Sources/Settings/AboutView.swift" "$VERSION" <<'PY'
-from pathlib import Path
-import re, sys
-path = Path(sys.argv[1])
-version = sys.argv[2]
-text = path.read_text(encoding="utf-8")
-new, n = re.subn(r'(\?\?\s*")\d+\.\d+\.\d+(")', rf'\g<1>{version}\2', text, count=1)
-if n != 1:
-    raise SystemExit("bump-version: could not patch AboutView fallback")
-path.write_text(new, encoding="utf-8")
-PY
-
 python3 - "$ROOT/README.md" "$VERSION" "$BUILD" <<'PY'
 from pathlib import Path
 import re, sys

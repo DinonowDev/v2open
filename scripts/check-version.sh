@@ -61,25 +61,9 @@ PY
 )"
 check "native/core/Cargo.toml version" "$CRATE" "$VERSION"
 
-APP_RS="$(python3 - "$ROOT/native/core/src/app.rs" "$VERSION" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r'"app_version":\s*"([^"]+)"', text)
-print(m.group(1) if m else "")
-PY
-)"
-check "app.rs app_version" "$APP_RS" "$VERSION"
-
-ABOUT="$(python3 - "$ROOT/macos-app/Sources/Settings/AboutView.swift" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r'\?\?\s*"(?:\d+\.\d+\.\d+)"', text)
-# last fallback string in AboutView
-matches = re.findall(r'\?\?\s*"(\d+\.\d+\.\d+)"', text)
-print(matches[0] if matches else "")
-PY
-)"
-check "AboutView.swift fallback" "$ABOUT" "$VERSION"
+# app.rs reports env!("CARGO_PKG_VERSION") and AboutView reads Info.plist, so neither keeps a copy.
+grep -q '"app_version": env!("CARGO_PKG_VERSION")' "$ROOT/native/core/src/app.rs" \
+  || { echo "check-version: app.rs app_version must be env!(\"CARGO_PKG_VERSION\")" >&2; fail=1; }
 
 README_EN="$(python3 - "$ROOT/README.md" "$VERSION" "$BUILD" <<'PY'
 import re, sys

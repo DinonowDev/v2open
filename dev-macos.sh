@@ -55,17 +55,20 @@ stop_core_log_tail() {
 }
 
 stop_dev_app() {
-  local pid
-  pid=$(pgrep -f "$APP/Contents/MacOS/V2Open" 2>/dev/null || true)
-  if [[ -z "$pid" ]]; then
+  # Only the UI process: the `--daemon` Launch Agent shares the executable path and must keep
+  # running. Match the exact command line, and kill each pid separately.
+  local pattern="$APP/Contents/MacOS/V2Open\$"
+  local pids
+  pids=$(pgrep -f "$pattern" 2>/dev/null || true)
+  if [[ -z "$pids" ]]; then
     return 0
   fi
-  kill "$pid" 2>/dev/null || true
+  for pid in $pids; do kill "$pid" 2>/dev/null || true; done
   for _ in {1..30}; do
-    pgrep -f "$APP/Contents/MacOS/V2Open" >/dev/null 2>&1 || return 0
+    pgrep -f "$pattern" >/dev/null 2>&1 || return 0
     sleep 0.1
   done
-  kill -9 "$pid" 2>/dev/null || true
+  for pid in $pids; do kill -9 "$pid" 2>/dev/null || true; done
 }
 
 core_source_stamp_line() {
@@ -157,6 +160,13 @@ sync_cores() {
 }
 
 mark_dev_bundle() {
+  # The bundle's Info.plist is only copied when the app is scaffolded, so keep the version keys
+  # in step with macos-app/Info.plist on every build (About showed a stale 1.0.0 (1) otherwise).
+  local key value
+  for key in CFBundleShortVersionString CFBundleVersion; do
+    value=$(/usr/libexec/PlistBuddy -c "Print :$key" "$ROOT/macos-app/Info.plist")
+    /usr/libexec/PlistBuddy -c "Set :$key $value" "$APP/Contents/Info.plist"
+  done
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.v2open.dev" "$APP/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName V2Open Dev" "$APP/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName V2Open Dev" "$APP/Contents/Info.plist"

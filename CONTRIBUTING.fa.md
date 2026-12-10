@@ -73,7 +73,7 @@ SemVer: `MAJOR.MINOR.PATCH` به‌علاوه عدد **build** افزایشی.
 ./scripts/check-version.sh
 ```
 
-`Info.plist`، plist تونل، `Cargo.toml`، `app_version` در `app.rs` و فال‌بک About نباید با [`VERSION`](VERSION) فرق داشته باشند.
+`Info.plist`، plist تونل، و `Cargo.toml` نباید با [`VERSION`](VERSION) فرق داشته باشند.
 
 ### ۳. چنج‌لاگ برای انسان نوشته می‌شود
 

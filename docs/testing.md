@@ -32,6 +32,32 @@ Integration tests in `native/core/tests/` (no GUI, loopback HTTP only):
 | `routes_merge.rs` | `import_routes` replace vs `merge: true` |
 | `engines_rpc.rs` | `engines_status`, user `engines/` paths; `engines_update_live_xray` is `#[ignore]` unless `V2OPEN_LIVE_ENGINE_UPDATE=1` |
 
+RPC coverage (one temp library per test, loopback mocks only):
+
+| File | Covers |
+| --- | --- |
+| `rpc_profiles.rs` | import / duplicate links, select, delete, `save_profile` (edit, create, duplicate remark), `profile_json`, `xray_json`, `export_group`, `pin_group`, `set_group_url`, `update_group` errors, `lock_group` / `unlock_group`, `erase`, `set` / `reset`, persistence across reopen, unknown method, WARP validation |
+| `rpc_group_share.rs` | `group_share` / `save_group_file`: subscription URL, links, original imported files (`import` with `file_name`), locked groups refused, error strings |
+| `rpc_profile_source.rs` | `family` / `families` in state, `source_file` set only on profiles a file import added, `save_profile_file` and its errors |
+| `rpc_openvpn.rs` | OpenVPN imports land in the OpenVPN group (explicit `group_id` wins; reopening moves old ones out of Local); `export_ovpn` file, re-import and errors |
+| `rpc_routing_dns.rs` | presets, `toggle_route`, `delete_route`, `import_routes` (replace + flags), export → import round trip, `delete_route_set` guards, `import_hosts`, DNS items (`save_dns_item`, `set_active_dns`, `delete_dns_item`), `save_xray_advanced`, Xray balancers |
+| `rpc_backup_share.rs` | backup rename / export / delete / import / restore, raw payload import, `seal` / `unseal`, password `.v2box` round trip, device / allowed-ids / expiry locks, `share_locked` for one profile |
+| `rpc_system.rs` | geo assets (download from a mock server, tiny download, file import, delete, built-in guard), logs + `clear_logs`, `about` vs `VERSION`, `processes`, `diagnostics`, `prepare` (+ `sing-box check`), WARP chain guard, `mark_connected` / `disconnect`, connect error phase, Clash RPC errors |
+
+Unit tests also cover `vault.rs` (seal / open / tamper / lock hash) and `xray_balancers.rs` (legacy migration, export, rules).
+
+### E2E (loopback, real engine)
+
+`./scripts/test-e2e.sh` (also part of `./scripts/test.sh` and `cargo test -p v2core`). Needs `binaries/macos/sing-box`; skips without it. No internet, no root, no system proxy change.
+
+| File | Journey |
+| --- | --- |
+| `e2e_proxy_connect.rs` | import an `ss://` link for a local sing-box Shadowsocks server → connect in proxy mode → HTTP GET through **SOCKS** and **HTTP** inbounds reaches a local target and is seen by the server → Clash API status → `tick` → disconnect closes the inbound. Also: a `block` route rejects its domain; a wrong key delivers no traffic. |
+| `e2e_ffi_journey.rs` | the same calls the Swift app makes, through `v2_init` / `v2_call` / `v2_free`: "not ready" before init, error envelopes, import → rename group → select → preset → backup → erase → restore, `speed_progress`, then a real connect + traffic + disconnect. |
+| `ffi_lock_release.rs` | `update_group` waits on a slow local server while `state` and `set` are called through `v2_call`; they must answer within 1 s (the network wait runs without the core lock). |
+
+Fixtures are in `tests/common/e2e.rs`. E2E tests take `serial()` so they never race for ports.
+
 ```bash
 cargo test -p v2core deeplink panel routes engines
 cargo test -p v2core engines_update_live_xray -- --ignored   # optional, downloads Xray
@@ -42,11 +68,13 @@ cargo test -p v2core engines_update_live_xray -- --ignored   # optional, downloa
 cargo test -p v2core -- --ignored --nocapture
 ```
 
-OpenVPN: `openvpn.rs` and `sidecar.rs` unit tests cover `.ovpn` parsing, the directive allowlist, links, log parsing, the bridge config (`sing-box check`) and the root script (`bash -n`). Two `#[ignore]` tests skip unless `V2OPEN_OVPN_IN` points to a real `.ovpn`:
+OpenVPN: `openvpn.rs` and `sidecar.rs` unit tests cover `.ovpn` parsing, the directive allowlist, links, the handshake ping packet (plain / `tls-auth` / `tls-crypt`, loopback UDP server), log parsing, the bridge config (`sing-box check`) and the root script (`bash -n`). Two `#[ignore]` tests skip unless `V2OPEN_OVPN_IN` points to a real `.ovpn`:
 
 ```bash
 # runtime config only, no root: then run binaries/macos/openvpn --config out.ovpn to see TLS/auth succeed
 V2OPEN_OVPN_IN=a.ovpn V2OPEN_OVPN_OUT=out.ovpn V2OPEN_OVPN_USER=u V2OPEN_OVPN_PASS=p cargo test -p v2core --lib -- --ignored live_runtime_config
+# handshake ping probe against the real server (default route and physical interface)
+V2OPEN_OVPN_IN=a.ovpn cargo test -p v2core --lib -- --ignored --nocapture live_udp_probe
 # full connect (asks for the Mac password), fetches V2OPEN_OVPN_PROBE through the bridge
 V2OPEN_OVPN_IN=a.ovpn V2OPEN_OVPN_PROBE=http://10.8.0.1:8080/ V2OPEN_OVPN_EXPECT=vpn-ok cargo test -p v2core --lib -- --ignored --nocapture live_openvpn_connect
 ```
@@ -63,7 +91,7 @@ There is no Xcode project and no `xcodebuild test`. Helper tests compile with `s
 ./scripts/test-swift.sh
 ```
 
-Sources: `macos-app/Tests/SwiftTests.swift` plus `ViewFormatting.swift`, `LocaleStore.swift`, `Localization.swift`, and `TunnelAppList.swift`. Do **not** put `@main` test files under `macos-app/Sources/` or the app will fail to link.
+Sources: `macos-app/Tests/SwiftTests.swift` plus the helper files listed in `scripts/test-swift.sh` (formatting, locales, tunnel app list, import URLs, route matchers, `.ovpn` inlining, log classifier heuristic). Do **not** put `@main` test files under `macos-app/Sources/` or the app will fail to link.
 
 When you add a pure helper (formatting, parsing a version string, locale lookup), add a `check("name", …)` line in `SwiftTests.swift` in the same PR.
 
@@ -82,7 +110,20 @@ V2OPEN_LIVE_ENGINE_UPDATE=1 cargo test -p v2core engines_update_live_singbox -- 
 V2OPEN_LIVE_PING=1 cargo test -p v2core ping_sets_positive_ms_for_real_host -- --ignored
 ```
 
-UI verification for layout is still manual:
+### Automated UI check
+
+```bash
+./scripts/test-ui.sh                         # builds V2Open-Dev.app, ~1 min
+V2OPEN_UI_PAGES=about,logs ./scripts/test-ui.sh   # only these pushed pages (tabs always run)
+V2OPEN_UI_OUT=/tmp/v2open-ui ./scripts/test-ui.sh # keep screenshots in a known folder
+V2OPEN_SKIP_UI=1 ./scripts/test.sh                # skip it (e.g. over SSH)
+```
+
+The app starts with `V2OPEN_UI_SNAPSHOT=<dir>` and `V2OPEN_DATA_DIR=<temp>` (`macos-app/Sources/App/UISnapshot.swift`): it imports two sample profiles, opens every tab and pushed page in English and Persian (dark) and the tabs in the light theme, captures the real window and writes `<lang>-<theme>-<page>.png` plus `report.json`. A page fails when it is smaller than the app frame, nearly one colour (blank), identical to the previous page (stale: the main thread was blocked, or navigation did not happen), or Persian is not right-to-left. The rules are in `UISnapshotCheck.swift` and unit tested in `SwiftTests.swift`. Snapshot mode does not take the UI lock, start schedulers or updaters, or touch the real library. Needs a logged-in GUI session; it skips itself without one.
+
+Add a page to `UISnapshot.allStacked` when you add a pushed screen. Look at the PNGs when you change layout: the check catches blank, frozen and clipped-window pages, not every visual detail.
+
+Remaining manual checks for layout:
 
 1. Build with `./dev-macos.sh run`.
 2. Exercise the changed screen end to end (tap, type, save, navigate away and back).
@@ -111,7 +152,9 @@ Write the path you clicked in the PR template.
 ```bash
 ./scripts/check-docs.sh       # locales + version copies
 ./scripts/test-swift.sh       # macOS only
-./scripts/test.sh             # docs + Swift + cargo test -p v2core
+./scripts/test-e2e.sh         # loopback E2E (real sing-box)
+./scripts/test-ui.sh          # automated UI screenshots (builds the dev app)
+./scripts/test.sh             # docs + Swift + RPC smoke + E2E + UI + cargo test -p v2core
 ```
 
 `./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
@@ -120,10 +163,14 @@ Write the path you clicked in the PR template.
 
 ## What “good” looks like
 
+Every feature change updates its tests and docs in the same PR (see [CLAUDE.md](../CLAUDE.md)).
+
+
 - Parser change: `cargo test -p v2core` plus a new sample link in `config.rs`
 - Helper / formatting / locale lookup: a line in `macos-app/Tests/SwiftTests.swift`
 - Setting change: defaults + migrate + locale keys + user guide table
-- RPC change: documented in [rpc.md](rpc.md), error string stable
+- RPC change: documented in [rpc.md](rpc.md), error string stable, a `core.call` test in `tests/rpc_*.rs`
+- Connect / routing / traffic change: extend `e2e_proxy_connect.rs`
 - Visual change: screenshot or short recording on the PR
 - Engine binary swap: [binaries.md](binaries.md) + `VERSIONS` + [NOTICE](../NOTICE) if license/upstream changed
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @main
@@ -76,6 +77,13 @@ enum SwiftTests {
         failed += check("matcher flatten geosite", flat.domains.contains("geosite:google"))
         failed += check("matcher flatten geoip", flat.ips.contains("geoip:ir"))
         failed += ovpnChecks()
+        failed += formattingChecks()
+        failed += localeChecks()
+        failed += importURLChecks()
+        failed += matcherChecks()
+        failed += logClassifierChecks()
+        failed += clashYAMLChecks()
+        failed += uiSnapshotChecks()
         if failed > 0 {
             fputs("swift-tests: \(failed) failed\n", stderr)
             exit(1)
@@ -94,6 +102,10 @@ enum SwiftTests {
         let conf = "client\nremote vpn.example.com 1194\nca ca.crt\ntls-auth \"ta key.key\" 1\nauth-user-pass login.txt\ncert missing.crt\n<key>\nca inside-block\n</key>\n"
         let url = dir.appendingPathComponent("Office.ovpn")
         let out = OvpnFile.inlined(conf, url: url)
+        failed += check("family labels", familyLabel("v2ray") == "V2Ray" && familyLabel("openvpn") == "OpenVPN" && familyLabel("npv") == "NPV" && familyLabel("wireguard") == "WireGuard" && familyLabel("dnstt") == "DNSTT")
+        failed += check("family label unknown", familyLabel("foo") == "FOO")
+        failed += check("protocol badge openvpn", protocolBadge("openvpn") == "OVPN")
+        failed += check("protocol badge default", protocolBadge("shadowsocks") == "SHAD" && protocolBadge("vless") == "VLES")
         failed += check("ovpn detect by extension", OvpnFile.isOvpn("x", pathExtension: "ovpn"))
         failed += check("ovpn detect conf text", OvpnFile.isOvpn(conf, pathExtension: "conf"))
         failed += check("ovpn wireguard is not ovpn", !OvpnFile.isOvpn("[Interface]\nremote x\nclient", pathExtension: "conf"))
@@ -103,6 +115,108 @@ enum SwiftTests {
         failed += check("ovpn inline credentials", out.contains("<auth-user-pass>\nalice\npw\n</auth-user-pass>"))
         failed += check("ovpn keeps missing file", out.contains("cert missing.crt"))
         failed += check("ovpn block body untouched", out.contains("<key>\nca inside-block\n</key>"))
+        return failed
+    }
+
+
+    static func formattingChecks() -> Int {
+        var failed = 0
+        failed += check("jsonInt string", jsonInt("443") == 443 || jsonInt("443") == -1)
+        failed += check("formatBytes kb", formatBytes(2_048).contains("KB") || formatBytes(2_048).contains("kB"))
+        failed += check("formatBytes mb", formatBytes(5 * 1_048_576).contains("MB"))
+        failed += check("formatBps mb", formatBps(3_000_000).contains("MB/s"))
+        failed += check("formatSpeedRate zero", !formatSpeedRate(0, megabit: true).isEmpty)
+        failed += check("version numeric not lexical", AppVersion.parse("1.10.0").isNewer(than: AppVersion.parse("1.9.9")))
+        failed += check("version older", !AppVersion.parse("1.2.9").isNewer(than: AppVersion.parse("1.3.0")))
+        failed += check("asset build missing", v2openAssetBuild("V2Open-1.2.0-macos-arm64.zip") == 0 || v2openAssetBuild("V2Open-1.2.0-macos-arm64.zip") == -1)
+        failed += check("pick asset none", v2openPickReleaseAsset(names: ["notes.txt"], arch: "arm64") == nil)
+        return failed
+    }
+
+    static func localeChecks() -> Int {
+        var failed = 0
+        for (code, _) in LocaleStore.options {
+            failed += check("locale \(code) has home", !LocaleStore.string("home", language: code).isEmpty)
+        }
+        failed += check("locale fa differs from en", LocaleStore.string("home", language: "fa") != LocaleStore.string("home", language: "en"))
+        failed += check("locale unknown language falls back", !LocaleStore.string("home", language: "xx").isEmpty)
+        return failed
+    }
+
+    static func importURLChecks() -> Int {
+        var failed = 0
+        if let v2open = URL(string: "v2open://import/vless://uuid@host:443#n") {
+            failed += check("import url v2open not empty", !ImportURL.linkText(from: v2open).isEmpty)
+        }
+        if let plain = URL(string: "vless://uuid@host:443#n") {
+            failed += check("import url plain vless kept", ImportURL.linkText(from: plain).hasPrefix("vless://"))
+        }
+        return failed
+    }
+
+    static func matcherChecks() -> Int {
+        var failed = 0
+        let full = RouteMatcherKind.flatten([
+            MatcherRow(kind: .domainSuffix, value: "a.test"),
+            MatcherRow(kind: .geoip, value: "cn")
+        ])
+        failed += check("matcher flatten suffix", full.domains.contains("suffix:a.test"))
+        let back = RouteMatcherKind.rows(domains: full.domains.components(separatedBy: "\n"), ips: full.ips.components(separatedBy: "\n"), port: "", network: "", protocolName: "")
+        failed += check("matcher round trip count", back.count == 2)
+        let rowsBlank = RouteMatcherKind.rows(domains: ["  ", ""], ips: [], port: "", network: "", protocolName: "")
+        failed += check("matcher rows skip blank", rowsBlank.isEmpty)
+        return failed
+    }
+
+    static func logClassifierChecks() -> Int {
+        // No prepare(): the model is not trained, so classify() uses the deterministic heuristic.
+        let c = LogClassifier.shared
+        var failed = 0
+        failed += check("log empty is info", c.classify("   ") == "info")
+        failed += check("log dns", c.classify("dns: query A google.com") == "dns")
+        failed += check("log access", c.classify("inbound/socks accepted connection") == "access")
+        failed += check("log error", c.classify("fatal: core exited") == "error")
+        failed += check("log warning", c.classify("deprecated option mux") == "warning")
+        failed += check("log debug", c.classify("trace packet 52 bytes") == "debug")
+        failed += check("log info", c.classify("core started with 2 outbounds") == "info")
+        failed += check("log labels", LogClassifier.labels.count == 6)
+        let lines = c.classifyLines("error one\nwarn two\n", limit: 1)
+        failed += check("log lines limit", lines.count <= 1)
+        return failed
+    }
+
+    static func clashYAMLChecks() -> Int {
+        var failed = 0
+        failed += check("yaml quote plain", ClashYAML.quote("abc") == "\"abc\"")
+        failed += check("yaml quote escapes", ClashYAML.quote("a\"b\\c\nd") == "\"a\\\"b\\\\c\\nd\"")
+        let ss = ClashYAML.make(["remark": "DE #1: fast", "protocol": "ss", "address": "example.com", "port": 8388, "method": "aes-128-gcm", "password": "p:a#ss"])
+        failed += check("yaml ss name quoted", ss.contains("  - name: \"DE #1: fast\""))
+        failed += check("yaml ss password quoted", ss.contains("    password: \"p:a#ss\""))
+        failed += check("yaml ss port numeric", ss.contains("    port: 8388"))
+        let vless = ClashYAML.make(["remark": "x", "protocol": "vless", "address": "example.com", "port": "443", "uuid": "11111111-2222-3333-4444-555555555555", "tls": "tls"])
+        failed += check("yaml vless tls true", vless.contains("    tls: true"))
+        failed += check("yaml vless default network", vless.contains("    network: \"tcp\""))
+        let none = ClashYAML.make(["protocol": "vmess", "tls": "none"])
+        failed += check("yaml default name", none.contains("  - name: \"proxy\""))
+        failed += check("yaml vmess tls false", none.contains("    tls: false"))
+        return failed
+    }
+
+    static func uiSnapshotChecks() -> Int {
+        var failed = 0
+        let frame = CGSize(width: 418, height: 684)
+        failed += check("ui ok page", UISnapshotCheck.verdict(width: 418, height: 684, colors: 40, expected: frame).0)
+        failed += check("ui blank page fails", !UISnapshotCheck.verdict(width: 418, height: 684, colors: 3, expected: frame).0)
+        failed += check("ui small window fails", !UISnapshotCheck.verdict(width: 200, height: 684, colors: 40, expected: frame).0)
+        let plain = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        for x in 0..<64 { for y in 0..<64 { plain.setColor(NSColor(deviceRed: 0, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
+        failed += check("ui plain image has one color", UISnapshotCheck.distinctColors(plain, grid: 16) == 1)
+        for x in 0..<64 { for y in 0..<64 { plain.setColor(NSColor(deviceRed: CGFloat(x) / 63, green: CGFloat(y) / 63, blue: 0.5, alpha: 1), atX: x, y: y) } }
+        failed += check("ui gradient has many colors", UISnapshotCheck.distinctColors(plain, grid: 16) > 12)
+        let gradient = UISnapshotCheck.fingerprint(plain, grid: 8)
+        failed += check("ui fingerprint size", gradient.count == 64)
+        for x in 0..<64 { for y in 0..<64 { plain.setColor(NSColor(deviceRed: 0, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
+        failed += check("ui fingerprint changes with content", UISnapshotCheck.fingerprint(plain, grid: 8) != gradient)
         return failed
     }
 

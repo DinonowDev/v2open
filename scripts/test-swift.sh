@@ -18,6 +18,9 @@ swiftc -parse-as-library -g -Onone -target "$SWIFT_TARGET" \
   "$ROOT/macos-app/Sources/Core/ImportURL.swift" \
   "$ROOT/macos-app/Sources/Shared/RouteMatcherLogic.swift" \
   "$ROOT/macos-app/Sources/Configs/OvpnFile.swift" \
+  "$ROOT/macos-app/Sources/Core/LogClassifier.swift" \
+  "$ROOT/macos-app/Sources/Configs/ClashYAML.swift" \
+  "$ROOT/macos-app/Sources/App/UISnapshotCheck.swift" \
   -framework Foundation -framework AppKit -framework SwiftUI
 
 "$OUT/v2open-swift-tests"

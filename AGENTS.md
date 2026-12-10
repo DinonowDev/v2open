@@ -18,6 +18,12 @@
 
 روی `production` / `stage` / `dev` مستقیم کامیت نکن. force-push به `production` ممنوع.
 
+## تست و داکیومنت (اجباری)
+
+هر فیچر یا تغییری (اضافه، تغییر، حذف) باید در همان PR تست‌ها (یونیت، `tests/rpc_*.rs`، و برای اتصال/روتینگ `tests/e2e_*.rs`) و داکیومنت‌ها (CHANGELOG، `docs/rpc.md`، `docs/user-guide.md`، `docs/testing.md`، locales) را به‌روز کند و `./scripts/test.sh` سبز باشد. جزئیات: [CLAUDE.md](CLAUDE.md).
+
+برای صفحه‌های جدید یا تغییر ظاهر، `./scripts/test-ui.sh` را اجرا کن (اسکرین‌شات همهٔ صفحه‌ها به انگلیسی، فارسی/RTL و تم روشن) و عکس‌ها را نگاه کن. کار کند (شبکه، اجرای دستور) نباید روی main thread یا زیر قفل core اجرا شود: `model.callAsync` و `app/offlock.rs`.
+
 ## اسناد
 
 - فارسی (کامل): [docs/git-flow.fa.md](docs/git-flow.fa.md)

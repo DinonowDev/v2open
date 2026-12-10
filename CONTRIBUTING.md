@@ -77,7 +77,7 @@ How to bump, which files to touch, and examples: [docs/versioning.md](docs/versi
 ./scripts/check-version.sh             # all copies must match VERSION
 ```
 
-Never leave `Info.plist`, Packet Tunnel plist, `native/core/Cargo.toml`, `app_version` in `app.rs`, or the About fallback disagreeing with [`VERSION`](VERSION).
+Never leave `Info.plist`, Packet Tunnel plist, or `native/core/Cargo.toml` disagreeing with [`VERSION`](VERSION).
 
 ### 3. Changelog is written for humans
 

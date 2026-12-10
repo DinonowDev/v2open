@@ -235,3 +235,61 @@ fn mobile_config_fronts_xray_and_keeps_its_server_out_of_the_tun() {
     assert!(config_of(&reply)["outbounds"].as_array().unwrap().iter().any(|o| o["type"] == "vless"));
     cleanup(&dir);
 }
+
+#[test]
+fn mobile_config_turns_browser_site_rules_into_package_rules() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_VLESS]);
+    let build = |core: &mut Core| config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+    let tun = |config: &Value| config["inbounds"].as_array().unwrap().iter().find(|i| i["type"] == "tun").cloned().unwrap();
+    core.call("set", &json!({"key": "per_app_packages", "value": ["com.android.chrome", "org.telegram.messenger"]})).unwrap();
+    core.call("set", &json!({"key": "per_app_domains", "value": {"com.android.chrome": [
+        {"value": "https://www.youtube.com/watch?v=1", "action": "proxy"},
+        {"value": "bank.example.com", "match": "domain", "action": "direct"},
+        {"value": "ads", "match": "keyword", "action": "block"},
+        {"value": "off.example.com", "action": "proxy", "enabled": false}
+    ]}})).unwrap();
+
+    // Exclude: Chrome must enter the VPN for its VPN sites, then everything else of it goes direct.
+    core.call("set", &json!({"key": "per_app_mode", "value": "exclude"})).unwrap();
+    let config = build(&mut core);
+    assert_eq!(tun(&config)["exclude_package"], json!(["org.telegram.messenger"]));
+    let rules = config["route"]["rules"].as_array().unwrap();
+    assert_eq!(rules[0]["action"], "sniff");
+    assert_eq!(rules[1], json!({"action": "route", "outbound": "proxy", "package_name": ["com.android.chrome"], "domain_suffix": ["www.youtube.com"]}));
+    assert_eq!(rules[2], json!({"action": "route", "outbound": "direct", "package_name": ["com.android.chrome"], "domain": ["bank.example.com"]}));
+    assert_eq!(rules[3], json!({"action": "reject", "package_name": ["com.android.chrome"], "domain_keyword": ["ads"]}));
+    assert_eq!(rules[4], json!({"action": "route", "outbound": "direct", "package_name": ["com.android.chrome"]}));
+    assert!(!config.to_string().contains("off.example.com"));
+
+    // Include: Chrome is already in the VPN; its direct / block sites override it.
+    core.call("set", &json!({"key": "per_app_mode", "value": "include"})).unwrap();
+    let config = build(&mut core);
+    assert_eq!(tun(&config)["include_package"], json!(["com.android.chrome", "org.telegram.messenger"]));
+    let rules = config["route"]["rules"].as_array().unwrap();
+    assert_eq!(rules[2]["domain"], json!(["bank.example.com"]));
+    assert!(!rules.iter().any(|r| r.get("domain_suffix").is_none() && r.get("domain").is_none() && r.get("domain_keyword").is_none() && r["package_name"].is_array()));
+
+    // Direct-only sites on an excluded app change nothing: it stays out of the VPN.
+    core.call("set", &json!({"key": "per_app_mode", "value": "exclude"})).unwrap();
+    core.call("set", &json!({"key": "per_app_domains", "value": {"com.android.chrome": [{"value": "example.com", "action": "direct"}]}})).unwrap();
+    let config = build(&mut core);
+    assert_eq!(tun(&config)["exclude_package"], json!(["com.android.chrome", "org.telegram.messenger"]));
+    assert!(!config.to_string().contains("package_name"));
+
+    // Off: site rules are ignored.
+    core.call("set", &json!({"key": "per_app_mode", "value": "off"})).unwrap();
+    assert!(!build(&mut core).to_string().contains("package_name"));
+
+    // sing-box extended (the phone's libbox revision) accepts the package rules.
+    let singbox = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../binaries/macos/sing-box");
+    if singbox.exists() {
+        core.call("set", &json!({"key": "per_app_domains", "value": {"com.android.chrome": [{"value": "youtube.com", "action": "proxy"}]}})).unwrap();
+        core.call("set", &json!({"key": "per_app_mode", "value": "exclude"})).unwrap();
+        let file = dir.join("site-rules.json");
+        std::fs::write(&file, serde_json::to_string(&build(&mut core)).unwrap()).unwrap();
+        let check = std::process::Command::new(&singbox).args(["check", "-c"]).arg(&file).output().unwrap();
+        assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    }
+    cleanup(&dir);
+}

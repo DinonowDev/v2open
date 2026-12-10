@@ -324,8 +324,26 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun localDNSTransport(): LocalDNSTransport? = null
-    override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
-        throw UnsupportedOperationException("not supported")
+    /**
+     * Which app opened a connection, for sing-box `package_name` rules (browser site rules). Only
+     * the active VPN app may ask, and Android answers from 10 (API 29) on.
+     */
+    override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw UnsupportedOperationException("not supported")
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+        val uid = connectivity.getConnectionOwnerUid(
+            ipProtocol,
+            java.net.InetSocketAddress(java.net.InetAddress.getByName(sourceAddress), sourcePort),
+            java.net.InetSocketAddress(java.net.InetAddress.getByName(destinationAddress), destinationPort),
+        )
+        if (uid == android.os.Process.INVALID_UID) throw IllegalStateException("connection owner not found")
+        val packages = packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+        return ConnectionOwner().apply {
+            userId = uid
+            userName = packages.firstOrNull().orEmpty()
+            setAndroidPackageNames(strings(packages))
+        }
+    }
     override fun underNetworkExtension(): Boolean = false
     override fun includeAllNetworks(): Boolean = false
     override fun readWIFIState(): WIFIState? = null

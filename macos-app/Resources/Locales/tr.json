@@ -763,5 +763,7 @@
   "npvRecipient": "Bu NPV yapılandırması başka bir cihaza kilitli",
   "moreActions": "Diğer işlemler",
   "vpnChannel": "VPN bağlantısı",
-  "vpnInterfaceFailed": "Android VPN arayüzünü oluşturamadı"
+  "vpnInterfaceFailed": "Android VPN arayüzünü oluşturamadı",
+  "appsTunnelNoteMobile": "Dışarıda bırakılan uygulamalar DNS dahil VPN'i tamamen atlar. Tarayıcılarda tek tek siteleri VPN'den ya da doğrudan göndermek için Siteler düğmesi vardır.",
+  "appsDomainsNeedsAndroid10": "Site kuralları Android 10 veya üstünü gerektirir."
 }

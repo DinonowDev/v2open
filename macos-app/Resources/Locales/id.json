@@ -763,5 +763,7 @@
   "npvRecipient": "Konfigurasi NPV ini terkunci ke perangkat lain",
   "moreActions": "Tindakan lainnya",
   "vpnChannel": "Koneksi VPN",
-  "vpnInterfaceFailed": "Android tidak dapat membuat antarmuka VPN"
+  "vpnInterfaceFailed": "Android tidak dapat membuat antarmuka VPN",
+  "appsTunnelNoteMobile": "Aplikasi yang dikecualikan sepenuhnya melewati VPN, termasuk DNS-nya. Browser punya tombol Situs untuk mengirim situs tertentu lewat VPN atau langsung.",
+  "appsDomainsNeedsAndroid10": "Aturan situs memerlukan Android 10 atau lebih baru."
 }

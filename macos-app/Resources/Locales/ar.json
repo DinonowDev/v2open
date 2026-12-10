@@ -763,5 +763,7 @@
   "npvRecipient": "إعداد NPV هذا مقفل على جهاز آخر",
   "moreActions": "إجراءات أخرى",
   "vpnChannel": "اتصال VPN",
-  "vpnInterfaceFailed": "تعذّر على Android إنشاء واجهة VPN"
+  "vpnInterfaceFailed": "تعذّر على Android إنشاء واجهة VPN",
+  "appsTunnelNoteMobile": "التطبيقات المستبعدة تتجاوز VPN بالكامل بما في ذلك DNS. للمتصفحات زر «المواقع» لإرسال مواقع محددة عبر VPN أو مباشرة.",
+  "appsDomainsNeedsAndroid10": "تتطلب قواعد المواقع Android 10 أو أحدث."
 }

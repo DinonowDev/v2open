@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** An installed app the VPN can include or leave out. */
-data class PhoneApp(val label: String, val pkg: String, val icon: ImageBitmap?, val system: Boolean)
+data class PhoneApp(val label: String, val pkg: String, val icon: ImageBitmap?, val system: Boolean, val browser: Boolean = false)
 
 /** Installed apps, sorted by name; loaded once per process (icons are the slow part). */
 object PhoneApps {
@@ -44,6 +44,7 @@ object PhoneApps {
     suspend fun load(context: Context): List<PhoneApp> = cache ?: withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val size = (40 * context.resources.displayMetrics.density).toInt()
+        val browsers = Browsers.packages(context)
         pm.getInstalledApplications(0)
             .filter { it.packageName != context.packageName }
             .map { info ->
@@ -52,6 +53,7 @@ object PhoneApps {
                     pkg = info.packageName,
                     icon = runCatching { pm.getApplicationIcon(info).toBitmap(size, size).asImageBitmap() }.getOrNull(),
                     system = info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == ApplicationInfo.FLAG_SYSTEM,
+                    browser = info.packageName in browsers,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -91,6 +93,7 @@ fun AppsScreen(model: Model) {
         if (stored != picks.toList()) { picks.clear(); picks.addAll(stored) }
     }
     val selected = picks.toList()
+    val expanded = remember { mutableStateListOf<String>() }
 
     Column(Modifier.fillMaxSize()) {
         BackTitle(model, model.t("apps"))
@@ -112,6 +115,8 @@ fun AppsScreen(model: Model) {
                         model.t(when (mode) { "include" -> "appsOnlyHint"; "exclude" -> "appsExceptHint"; else -> "appsAllHint" }),
                         size = 12, color = C.muted,
                     )
+                    // What the mode does on Android (the Mac shows its own `appsTunnelNote` here).
+                    if (mode != "off") Mix(model.t("appsTunnelNoteMobile"), size = 12, color = C.muted.copy(alpha = 0.85f))
                 }
             }
 
@@ -136,10 +141,18 @@ fun AppsScreen(model: Model) {
                             else -> Column {
                                 selected.forEachIndexed { index, pkg ->
                                     if (index > 0) SettingsDivider(54.dp)
-                                    SelectedRow(model, list?.firstOrNull { it.pkg == pkg }, pkg) {
+                                    val app = list?.firstOrNull { it.pkg == pkg }
+                                    val browser = app?.browser ?: (pkg in Browsers.packages(context))
+                                    SelectedRow(
+                                        model, app, pkg,
+                                        sites = if (browser) siteRulesFrom(model.settings, pkg).size else null,
+                                        open = pkg in expanded,
+                                        onSites = { if (pkg in expanded) expanded.remove(pkg) else expanded.add(pkg) },
+                                    ) {
                                         picks.remove(pkg)
                                         model.savePerAppPackages(picks.toList())
                                     }
+                                    if (browser && pkg in expanded) SitesBlock(model, pkg, mode)
                                 }
                                 SettingsDivider()
                                 Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { ChooseButton(model, list, picks) }
@@ -173,7 +186,7 @@ private fun AppIcon(icon: ImageBitmap?, size: Dp) {
 }
 
 @Composable
-private fun SelectedRow(model: Model, app: PhoneApp?, pkg: String, onRemove: () -> Unit) {
+private fun SelectedRow(model: Model, app: PhoneApp?, pkg: String, sites: Int?, open: Boolean, onSites: () -> Unit, onRemove: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -184,6 +197,7 @@ private fun SelectedRow(model: Model, app: PhoneApp?, pkg: String, onRemove: () 
             Mix(app?.label ?: pkg, size = 14, weight = FontWeight.SemiBold, maxLines = 1)
             if (app != null) Mix(pkg, size = 11, color = C.muted, maxLines = 1)
         }
+        if (sites != null) SitesChip(model, sites, open, onSites)
         // 40dp touch area around the Mac's 26pt circle. `copy(alpha =)` replaces the alpha, so the
         // Mac's `C.line.opacity(0.55)` is line.alpha * 0.55 (a solid 55% grey hid the X before).
         Box(

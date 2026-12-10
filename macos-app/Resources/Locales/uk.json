@@ -763,5 +763,7 @@
   "npvRecipient": "Ця конфігурація NPV прив’язана до іншого пристрою",
   "moreActions": "Інші дії",
   "vpnChannel": "VPN-з’єднання",
-  "vpnInterfaceFailed": "Android не зміг створити VPN-інтерфейс"
+  "vpnInterfaceFailed": "Android не зміг створити VPN-інтерфейс",
+  "appsTunnelNoteMobile": "Виключені застосунки повністю йдуть повз VPN, разом із DNS. Браузери мають кнопку «Сайти», щоб пускати окремі сайти через VPN або напряму.",
+  "appsDomainsNeedsAndroid10": "Правилам сайтів потрібен Android 10 або новіший."
 }

@@ -105,6 +105,8 @@ fun SettingsScreen(model: Model) {
                 SettingsDivider(58.dp)
                 SettingsNavRow(Icons.Filled.Dns, model.t("dns")) { model.push("dns") }
                 SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.Cloud, model.t("warpTitle"), value = if (s.optBoolean("warp_chain")) model.t("warpChain") else "") { model.push("warp") }
+                SettingsDivider(58.dp)
                 SettingsNavRow(Icons.Filled.Apps, model.t("apps"), value = appsModeLabel(model)) { model.push("apps") }
             }
             SettingsCard {

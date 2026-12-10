@@ -481,6 +481,22 @@ class Model(private val context: Context) {
         }
     }
 
+    /** `warp_create`: registers with Cloudflare (network), adds the WARP profile; [done] gets success. */
+    fun warpCreate(name: String, license: String, wow: Boolean, done: (Boolean) -> Unit) {
+        scope.launch {
+            val args = JSONObject().put("name", name.trim()).put("license", license.trim()).put("wow", wow)
+            val response = io { V2Core.rpc("warp_create", args) }
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                done(false)
+                return@launch
+            }
+            merge(response)
+            showToast(t("warpCreated"), ToastTone.Success)
+            done(true)
+        }
+    }
+
     /** `warp_license` / `warp_register` from the editor, then reload the draft from the updated profile. */
     fun warpAction(method: String, args: JSONObject) {
         val id = args.optString("id")

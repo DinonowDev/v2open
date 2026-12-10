@@ -90,6 +90,7 @@ private fun AddSheet(model: Model) {
         listOf(
             { AddActionRow(Icons.Outlined.Description, model.t("clashYaml"), model.t("clashYamlHint"), C.ping) { files.launch(arrayOf("*/*")) } },
             { AddActionRow(Icons.Filled.Tune, model.t("manual"), model.t("manualHint"), C.cyan) { model.openEditor() } },
+            { AddActionRow(Icons.Filled.Cloud, model.t("warpTitle"), model.t("warpHint"), Color(0xFFF58C33)) { model.sheet = null; model.push("warp") } },
             { AddActionRow(Icons.Outlined.Folder, model.t("file"), model.t("fileHint"), fileTint) { files.launch(arrayOf("*/*")) } },
         ),
     )

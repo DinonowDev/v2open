@@ -31,7 +31,8 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | Home-screen widget, background subscription and geo refresh (JobScheduler) | done (phase 4b) |
 | Speed tab (gauge, ping/jitter/latency, exit IP) and Speed test settings | done (phase 5a) |
 | Diagnostics (network, interfaces, proxy, DNS, routes, files, live config, copy report) | done (phase 5b) |
-| Warp, Xray advanced, more protocols | later (phase 5) |
+| WARP page (create, WARP-on-WARP, license, WARP chain) | done (phase 5c) |
+| Xray advanced, more protocols, AmneziaWG | later (phase 5) |
 
 ## Layout
 

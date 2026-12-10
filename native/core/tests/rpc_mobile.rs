@@ -149,3 +149,21 @@ fn diagnostics_use_the_device_facts_from_the_phone() {
     assert_eq!(config["exists"], true);
     cleanup(&dir);
 }
+
+#[test]
+fn mobile_config_drops_warp_noise_and_refuses_full_amneziawg() {
+    // Stock libbox has no WireGuard `amnezia` block: noise-only (WARP's jc/jmin/jmax) is dropped,
+    // full AmneziaWG (s*/h*/i*) is refused with a stable error instead of failing inside libbox.
+    let (mut core, dir) = open_core();
+    let base = "wireguard://yAnz5TF%2BlXXJte14tji3zlMNq%2Bhd2rYUIgJBgB3fBmk%3D@example.com:51820?publickey=xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg%3D&address=10.8.1.2%2F32";
+    let noise = format!("{base}&jc=4&jmin=40&jmax=70#Noise");
+    let full = format!("{base}&jc=4&jmin=40&jmax=70&s1=15&h1=1020325451#Full");
+    let ids = import_links(&mut core, &[noise.as_str(), full.as_str()]);
+    let out = core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
+    let config: Value = serde_json::from_str(out["config"].as_str().unwrap()).unwrap();
+    let wg = config["endpoints"].as_array().unwrap().iter().find(|e| e["type"] == "wireguard").expect("wireguard endpoint");
+    assert!(wg.get("amnezia").is_none(), "{wg}");
+    let err = core.call("mobile_config", &json!({"id": ids[1]})).unwrap_err();
+    assert_eq!(err, "AmneziaWG is not supported on mobile yet");
+    cleanup(&dir);
+}

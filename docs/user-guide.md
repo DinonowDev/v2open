@@ -145,7 +145,7 @@ From Settings:
 
 ### WARP
 
-Settings → **WARP** (also in the Add sheet). `warp_create` generates a key with `sing-box generate wg-keypair`, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
+Settings → **WARP** (also in the Add sheet). `warp_create` generates an X25519 key in the core, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -201,6 +201,8 @@ Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode me
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
 
 On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
+
+On Android, **Settings → Network → WARP** (and **WARP** in the Add sheet) works like the Mac. The phone's sing-box has no AmneziaWG, so WARP runs without its handshake noise, and AmneziaWG profiles (with `s1`… / `h1`… values) cannot connect on Android yet.
 
 This is **not** a guarantee of line speed and does not send results to the developer.
 

@@ -833,7 +833,7 @@ impl Core {
                     return Err("invalid WARP license key".into());
                 }
                 let mut data = crate::warp::blank(args["name"].as_str().unwrap_or(""), license, args["wow"].as_bool().unwrap_or(false));
-                crate::warp::complete(&self.singbox, &mut data)?;
+                crate::warp::complete(&mut data)?;
                 data["link"] = json!(build_link(&data));
                 let gid = self.groups[self.local_group_index()]["id"].as_str().unwrap_or("").to_string();
                 self.insert_profile(&gid, data);
@@ -854,7 +854,7 @@ impl Core {
                     data[key] = json!("");
                 }
                 data["warp_outer"] = json!({});
-                crate::warp::complete(&self.singbox, &mut data)?;
+                crate::warp::complete(&mut data)?;
                 self.store_profile_data(&id, data);
                 Ok(self.state())
             }
@@ -867,7 +867,7 @@ impl Core {
                 let profile = self.find_profile(&id).ok_or("profile not found")?;
                 let mut data = node_data(&profile);
                 if data["private_key"].as_str().unwrap_or("").is_empty() {
-                    crate::warp::complete(&self.singbox, &mut data)?;
+                    crate::warp::complete(&mut data)?;
                 }
                 crate::warp::apply_license(data["warp_id"].as_str().unwrap_or(""), data["warp_token"].as_str().unwrap_or(""), &license)?;
                 data["license"] = json!(license);
@@ -1766,7 +1766,7 @@ impl Core {
         if !crate::warp::needs_registration(profile) {
             return Ok(false);
         }
-        crate::warp::complete(&self.singbox, profile).map_err(|e| format!("WARP registration failed: {e}"))?;
+        crate::warp::complete(profile).map_err(|e| format!("WARP registration failed: {e}"))?;
         Ok(true)
     }
 

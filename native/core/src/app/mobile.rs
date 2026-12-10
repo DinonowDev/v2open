@@ -37,11 +37,39 @@ fn per_app_packages(settings: &Value) -> Option<(&'static str, Vec<String>)> {
     }
 }
 
+/// Smart Connect on the phone hands every ready profile to sing-box's urltest; one xray process
+/// each would be too many, so larger sets are dialed by sing-box itself (the Mac races down to 8).
+const MAX_XRAY_FRONTS: usize = 8;
+
+const XRAY_PIDS: &str = "xray.pids";
+
+fn remember_xray(dir: &std::path::Path, children: &[std::process::Child]) {
+    let text: Vec<String> = children.iter().map(|c| c.id().to_string()).collect();
+    let _ = std::fs::write(dir.join(XRAY_PIDS), text.join("\n"));
+}
+
+/// xray processes from a run the app did not stop (killed, crashed): same uid, so they would keep
+/// their ports. Only pids whose command line is still our xray are killed.
+fn kill_stale_xray(dir: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(dir.join(XRAY_PIDS)) else { return };
+    for pid in text.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if String::from_utf8_lossy(&cmdline).contains("xray") {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+    let _ = std::fs::remove_file(dir.join(XRAY_PIDS));
+}
+
 impl Core {
-    /// `mobile_config {id?, smart?, group_id?}` → `{config, profile_name, id, smart}`.
+    /// `mobile_config {id?, smart?, group_id?, xray_bin?}` → `{config, profile_name, id, smart, engine}`.
     /// `config` is sing-box JSON (text) with a `tun-in` inbound and the Clash API for traffic stats;
     /// the app hands it to libbox, then reports `mark_connected` / `disconnect` like the Mac tunnel.
-    pub(super) fn mobile_config(&mut self, id: &str, smart: bool, group_id: &str) -> Result<Value, String> {
+    pub(super) fn mobile_config(&mut self, id: &str, smart: bool, group_id: &str, xray_bin: &str) -> Result<Value, String> {
+        // A reconnect replaces the xray processes of the last one (and any an app crash left behind).
+        crate::sidecar::stop(&mut self.bridges);
+        let dir = self.data_dir();
+        kill_stale_xray(&dir);
         let mut profiles = self.profiles_for(id, smart, group_id);
         if profiles.is_empty() {
             return Err("no profile".into());
@@ -67,7 +95,33 @@ impl Core {
         // the VPN itself: the tun inbound gets the package list and the process-name rules are left out.
         let per_app = per_app_packages(&settings);
         settings["per_app_mode"] = json!("off");
-        let mut config = build_config(&settings, &profiles, &self.routes, &self.rules, "tun")?;
+        // Like the Mac: xray dials every profile it can (and does the routing when it can do it all),
+        // sing-box keeps the tun and reaches it on a local SOCKS port. Its server addresses leave the
+        // VPN (`route_exclude_address`), since a child process's sockets cannot be `protect`ed.
+        self.runtime.engine = "sing-box".into();
+        self.runtime.mobile_xray = xray_bin.trim().to_string();
+        self.bypass.clear();
+        let mut routed = false;
+        if !self.runtime.mobile_xray.is_empty() && profiles.len() <= MAX_XRAY_FRONTS {
+            let (children, owns_routing, stops) = self.front_xray(&mut profiles, &dir)?;
+            routed = owns_routing;
+            remember_xray(&dir, &children);
+            self.bridges.children.extend(children);
+            self.bridges.stops.extend(stops);
+        }
+        let built = if routed {
+            crate::builder::build_pipe(&settings, &profiles, &self.routes, &self.rules, "tun")
+        } else {
+            build_config(&settings, &profiles, &self.routes, &self.rules, "tun")
+        };
+        let mut config = match built {
+            Ok(config) => config,
+            Err(err) => {
+                crate::sidecar::stop(&mut self.bridges);
+                return Err(err);
+            }
+        };
+        crate::builder::exclude_tunnel_addresses(&mut config, &self.bypass);
         if let Some((key, packages)) = per_app {
             if let Some(inbounds) = config["inbounds"].as_array_mut() {
                 for inbound in inbounds.iter_mut().filter(|i| i["type"].as_str() == Some("tun")) {
@@ -101,6 +155,7 @@ impl Core {
             "profile_name": profile_name,
             "id": chosen,
             "smart": profiles.len() > 1,
+            "engine": self.runtime.engine,
         }))
     }
 }

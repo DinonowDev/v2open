@@ -195,3 +195,43 @@ fn mobile_configs_pass_sing_box_extended_check() {
     }
     cleanup(&dir);
 }
+
+#[test]
+fn mobile_config_fronts_xray_and_keeps_its_server_out_of_the_tun() {
+    // Android ships xray as libxray.so and passes its path; the core runs it like the Mac's
+    // `front_xray`: xray dials the server, sing-box keeps the tun and reaches xray on local SOCKS.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let xray = root.join("binaries/macos/xray");
+    if !xray.exists() {
+        return;
+    }
+    let _serial = common::e2e::serial();
+    let (mut core, dir) = open_core();
+    // A TEST-NET address: nothing to resolve, nothing is dialed (no traffic is sent).
+    let link = SAMPLE_VLESS.replace("@example.com:", "@192.0.2.10:");
+    import_links(&mut core, &[link.as_str()]);
+    let reply = core.call("mobile_config", &json!({"xray_bin": xray.to_string_lossy()})).unwrap();
+    assert_eq!(reply["engine"], "xray", "{reply}");
+    let config = config_of(&reply);
+    let outbounds = config["outbounds"].as_array().unwrap();
+    assert!(outbounds.iter().any(|o| o["type"] == "socks" && o["server"] == "127.0.0.1"), "{config}");
+    assert!(!outbounds.iter().any(|o| o["type"] == "vless"), "xray dials vless, not sing-box: {config}");
+    let tun = config["inbounds"].as_array().unwrap().iter().find(|i| i["type"] == "tun").unwrap().clone();
+    let excluded = tun["route_exclude_address"].to_string();
+    assert!(excluded.contains("192.0.2.10"), "xray's server stays outside the VPN: {tun}");
+    let pids = std::fs::read_to_string(dir.join("xray.pids")).unwrap();
+    let pid: i32 = pids.lines().next().unwrap().trim().parse().unwrap();
+    assert!(unsafe { libc::kill(pid, 0) } == 0, "xray is running");
+
+    core.call("disconnect", &json!({})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let alive = std::process::Command::new("ps").args(["-p", &pid.to_string(), "-o", "stat="]).output().unwrap();
+    let stat = String::from_utf8_lossy(&alive.stdout);
+    assert!(stat.trim().is_empty() || stat.contains('Z'), "disconnect stops xray: {stat}");
+
+    // Without a binary (or on iOS) sing-box dials the profile itself.
+    let reply = core.call("mobile_config", &json!({})).unwrap();
+    assert_eq!(reply["engine"], "sing-box", "{reply}");
+    assert!(config_of(&reply)["outbounds"].as_array().unwrap().iter().any(|o| o["type"] == "vless"));
+    cleanup(&dir);
+}

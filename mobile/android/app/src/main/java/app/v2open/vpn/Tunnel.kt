@@ -21,9 +21,24 @@ object Tunnel {
         if (opened) return
         val app = context.applicationContext
         val support = File(app.filesDir, "V2Open").apply { mkdirs() }
+        seedGeo(app, File(support, "geo"))
         val engine = File(app.applicationInfo.nativeLibraryDir, "libsingbox.so").path
         V2Core.init(support.path, engine, File(support, "rulesets").path)
         opened = true
+    }
+
+    /** First start: the bundled geo files (assets/geo), as the Mac seeds them; the Geo page updates them later. */
+    private fun seedGeo(context: Context, dir: File) {
+        dir.mkdirs()
+        for (name in listOf("geoip.dat", "geosite.dat")) {
+            val dest = File(dir, name)
+            if (dest.exists()) continue
+            runCatching {
+                val tmp = File(dir, "$name.part")
+                context.assets.open("geo/$name").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                tmp.renameTo(dest)
+            }
+        }
     }
 
     fun settings(context: Context): JSONObject {
@@ -70,7 +85,11 @@ object Tunnel {
     fun plan(context: Context, smart: Boolean? = null): Result<Plan> {
         ensureCore(context)
         val useSmart = smart ?: settings(context).optBoolean("smart_connect")
-        val reply = V2Core.rpc("mobile_config", JSONObject().put("smart", useSmart))
+        // The core runs xray (shipped as libxray.so) in front of sing-box, like the Mac app.
+        val xray = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
+        val args = JSONObject().put("smart", useSmart)
+        if (xray.canExecute()) args.put("xray_bin", xray.path)
+        val reply = V2Core.rpc("mobile_config", args)
         if (!reply.optBoolean("ok", false)) return Result.failure(IllegalStateException(reply.optString("error", "failed")))
         val data = reply.getJSONObject("data")
         val file = File(File(context.applicationContext.filesDir, "V2Open"), "mobile-config.json")

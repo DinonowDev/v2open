@@ -204,6 +204,8 @@ On Android, **Settings → Data → Diagnostics** shows the same cards as the Ma
 
 On Android, **Settings → Network → WARP** (and **WARP** in the Add sheet) works like the Mac. The phone runs the same sing-box extended as the Mac, so WARP keeps its handshake noise and AmneziaWG profiles connect too.
 
+On Android, VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard profiles go through **Xray** as on the Mac (Diagnostics lists `xray-*.json` and its logs). **Settings → Network → Xray policy and balancer** has the Mac's noise, policy, observatory and balancer settings; reconnect after changing them. Smart Connect with more than 8 configs dials them with sing-box instead.
+
 This is **not** a guarantee of line speed and does not send results to the developer.
 
 ---

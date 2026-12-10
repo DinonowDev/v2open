@@ -56,6 +56,7 @@ fun Root(model: Model) {
                     "logs" -> LogsScreen(model)
                     "diagnostics" -> DiagnosticsScreen(model)
                     "warp" -> WarpScreen(model)
+                    "xray_advanced" -> XrayAdvancedScreen(model)
                     "apps" -> AppsScreen(model)
                     "editor" -> EditorScreen(model)
                     "routing" -> RoutingScreen(model)

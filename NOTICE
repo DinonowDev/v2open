@@ -31,6 +31,7 @@ for NaiveProxy profiles)
 
 Xray
   Upstream: https://github.com/XTLS/Xray-core
+  (also built for Android as libxray.so by mobile/android/build-xray.sh)
   License:  MPL-2.0
   Text:     https://github.com/XTLS/Xray-core/blob/main/LICENSE
 

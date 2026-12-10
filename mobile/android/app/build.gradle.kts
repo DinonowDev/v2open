@@ -34,6 +34,13 @@ val syncSharedSpeedometer by tasks.registering(Copy::class) {
     into(sharedAssets.map { it.dir("speedometer") })
 }
 
+// The Mac's bundled geoip.dat / geosite.dat: xray's routing (geoip:private, geosite:…) needs them, and the
+// app seeds them into V2Open/geo on first start like the Mac's `seed_geo_files`.
+val syncSharedGeo by tasks.registering(Copy::class) {
+    from(repoRoot.resolve("binaries/macos")) { include("geoip.dat", "geosite.dat") }
+    into(sharedAssets.map { it.dir("geo") })
+}
+
 android {
     namespace = "app.v2open"
     compileSdk = 36
@@ -66,7 +73,7 @@ android {
     packaging { jniLibs { useLegacyPackaging = true } }
 }
 
-tasks.named("preBuild") { dependsOn(syncSharedFonts, syncSharedIcon, syncSharedLocales, syncSharedSpeedometer) }
+tasks.named("preBuild") { dependsOn(syncSharedFonts, syncSharedIcon, syncSharedLocales, syncSharedSpeedometer, syncSharedGeo) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")

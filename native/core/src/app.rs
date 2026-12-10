@@ -57,6 +57,8 @@ struct Runtime {
     engine: String,
     /// The app runs the tunnel itself (Android / iOS `mobile_config`): its own traffic is inside the VPN.
     mobile: bool,
+    /// Android: the app's `libxray.so` (from its native library folder), run like the Mac's bundled xray.
+    mobile_xray: String,
 }
 
 impl Default for Runtime {
@@ -84,6 +86,7 @@ impl Default for Runtime {
             tunnel: "admin".into(),
             engine: "sing-box".into(),
             mobile: false,
+            mobile_xray: String::new(),
         }
     }
 }
@@ -1181,6 +1184,7 @@ impl Core {
                 args["id"].as_str().unwrap_or(""),
                 args["smart"].as_bool().unwrap_or(false),
                 args["group_id"].as_str().unwrap_or(""),
+                args["xray_bin"].as_str().unwrap_or(""),
             ),
             "mark_connected" => {
                 self.runtime.connected = true;
@@ -1688,6 +1692,15 @@ impl Core {
             .collect()
     }
 
+    /// The xray executable: the phone app's `libxray.so` when it passed one, else the Mac's bundled one.
+    fn xray_bin(&self) -> Result<PathBuf, String> {
+        if !self.runtime.mobile_xray.is_empty() {
+            let path = PathBuf::from(&self.runtime.mobile_xray);
+            return if path.is_file() { Ok(path) } else { Err("xray core was not found".into()) };
+        }
+        xray_binary(&self.singbox)
+    }
+
     fn data_dir(&self) -> PathBuf {
         self.path.parent().unwrap_or(Path::new(".")).to_path_buf()
     }
@@ -2098,7 +2111,7 @@ impl Core {
             let mut ports = Vec::new();
             for (bind_index, bind) in binds.iter().enumerate() {
                 let port = 18080 + (index * 4 + bind_index) as u16;
-                let bin = xray_binary(&self.singbox)?;
+                let bin = self.xray_bin()?;
                 let cfg = dir.join(format!("xray-{index}-{bind_index}.json"));
                 let rendered = if owns_routing {
                     crate::xray::routed_socks(&settings, &origin, &routes, port, bind.as_deref())
@@ -2755,7 +2768,7 @@ impl Core {
     }
 
     fn about_info(&self) -> Result<Value, String> {
-        let xray = xray_binary(&self.singbox).ok().and_then(|bin| {
+        let xray = self.xray_bin().ok().and_then(|bin| {
             Command::new(bin).arg("version").output().ok().and_then(|out| {
                 String::from_utf8_lossy(&out.stdout).lines().next().map(|s| xray_core_version(s))
             })

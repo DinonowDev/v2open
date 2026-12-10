@@ -758,5 +758,10 @@
   "startOnBoot": "開機時啟動",
   "startOnBootHint": "若已授予 VPN 權限，手機開機時自動連線。",
   "alwaysOnVpn": "永久連線 VPN",
-  "alwaysOnVpnHint": "系統設定"
+  "alwaysOnVpnHint": "系統設定",
+  "npvPasswordHint": "此 NPV 配置需要密码",
+  "npvRecipient": "此 NPV 配置已锁定到另一台设备",
+  "moreActions": "更多操作",
+  "vpnChannel": "VPN 连接",
+  "vpnInterfaceFailed": "Android 无法创建 VPN 接口"
 }

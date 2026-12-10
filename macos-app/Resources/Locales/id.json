@@ -758,5 +758,10 @@
   "startOnBoot": "Mulai saat boot",
   "startOnBootHint": "Sambungkan saat ponsel menyala, jika izin VPN sudah diberikan.",
   "alwaysOnVpn": "VPN selalu aktif",
-  "alwaysOnVpnHint": "Pengaturan sistem"
+  "alwaysOnVpnHint": "Pengaturan sistem",
+  "npvPasswordHint": "Konfigurasi NPV ini memerlukan kata sandi",
+  "npvRecipient": "Konfigurasi NPV ini terkunci ke perangkat lain",
+  "moreActions": "Tindakan lainnya",
+  "vpnChannel": "Koneksi VPN",
+  "vpnInterfaceFailed": "Android tidak dapat membuat antarmuka VPN"
 }

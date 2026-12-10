@@ -758,5 +758,10 @@
   "startOnBoot": "اتصال هنگام روشن شدن",
   "startOnBootHint": "وقتی گوشی روشن می‌شود وصل شو، اگر اجازهٔ VPN داده شده باشد.",
   "alwaysOnVpn": "VPN همیشه روشن",
-  "alwaysOnVpnHint": "تنظیمات سیستم"
+  "alwaysOnVpnHint": "تنظیمات سیستم",
+  "npvPasswordHint": "این کانفیگ NPV رمز دارد",
+  "npvRecipient": "این کانفیگ NPV به دستگاه دیگری قفل است",
+  "moreActions": "گزینه‌های بیشتر",
+  "vpnChannel": "اتصال VPN",
+  "vpnInterfaceFailed": "اندروید نتوانست رابط VPN را بسازد"
 }

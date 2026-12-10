@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -81,7 +82,15 @@ fun AppsScreen(model: Model) {
     var catalog by remember { mutableStateOf<List<PhoneApp>?>(null) }
     LaunchedEffect(Unit) { catalog = PhoneApps.load(context) }
     val mode = model.settings.optString("per_app_mode", "off")
-    val selected = model.perAppPackages()
+    // Kept here and saved on every change (the Mac's @State list): reading the settings back on each
+    // tap would act on the list from before the last save, so a quick second tap undid the first.
+    val picks = remember { mutableStateListOf<String>().apply { addAll(model.perAppPackages()) } }
+    val saved = model.settings.optJSONArray("per_app_packages")?.toString()
+    LaunchedEffect(saved) {
+        val stored = model.perAppPackages()
+        if (stored != picks.toList()) { picks.clear(); picks.addAll(stored) }
+    }
+    val selected = picks.toList()
 
     Column(Modifier.fillMaxSize()) {
         BackTitle(model, model.t("apps"))
@@ -122,17 +131,18 @@ fun AppsScreen(model: Model) {
                             }
                             selected.isEmpty() -> Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Mix(model.t("appsNone"), size = 13, color = C.muted)
-                                ChooseButton(model, list)
+                                ChooseButton(model, list, picks)
                             }
                             else -> Column {
                                 selected.forEachIndexed { index, pkg ->
                                     if (index > 0) SettingsDivider(54.dp)
-                                    SelectedRow(list?.firstOrNull { it.pkg == pkg }, pkg) {
-                                        model.savePerAppPackages(selected - pkg)
+                                    SelectedRow(model, list?.firstOrNull { it.pkg == pkg }, pkg) {
+                                        picks.remove(pkg)
+                                        model.savePerAppPackages(picks.toList())
                                     }
                                 }
                                 SettingsDivider()
-                                Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { ChooseButton(model, list) }
+                                Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { ChooseButton(model, list, picks) }
                             }
                         }
                     }
@@ -143,10 +153,10 @@ fun AppsScreen(model: Model) {
 }
 
 @Composable
-private fun ChooseButton(model: Model, catalog: List<PhoneApp>?) {
+private fun ChooseButton(model: Model, catalog: List<PhoneApp>?, picks: MutableList<String>) {
     Box(Modifier.alpha(if (catalog == null) 0.55f else 1f)) {
-        SheetActionButton(model.t("appsChoose"), primary = true, icon = Icons.Filled.AddToHomeScreen) {
-            if (catalog != null) model.sheet = Sheet.Custom("apps_pick") { AppPickerSheet(model, catalog) }
+        SheetActionButton(model.t("appsChoose"), primary = true, icon = Icons.Filled.LibraryAdd) {
+            if (catalog != null) model.sheet = Sheet.Custom("apps_pick") { AppPickerSheet(model, catalog, picks) }
         }
     }
 }
@@ -163,7 +173,7 @@ private fun AppIcon(icon: ImageBitmap?, size: Dp) {
 }
 
 @Composable
-private fun SelectedRow(app: PhoneApp?, pkg: String, onRemove: () -> Unit) {
+private fun SelectedRow(model: Model, app: PhoneApp?, pkg: String, onRemove: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -174,19 +184,26 @@ private fun SelectedRow(app: PhoneApp?, pkg: String, onRemove: () -> Unit) {
             Mix(app?.label ?: pkg, size = 14, weight = FontWeight.SemiBold, maxLines = 1)
             if (app != null) Mix(pkg, size = 11, color = C.muted, maxLines = 1)
         }
+        // 40dp touch area around the Mac's 26pt circle. `copy(alpha =)` replaces the alpha, so the
+        // Mac's `C.line.opacity(0.55)` is line.alpha * 0.55 (a solid 55% grey hid the X before).
         Box(
-            Modifier.size(26.dp).clip(CircleShape).background(C.line.copy(alpha = 0.55f)).quietClick(onClick = onRemove),
+            Modifier.size(40.dp).clip(CircleShape).quietClick(onClick = onRemove),
             contentAlignment = Alignment.Center,
-        ) { Glyph(Icons.Filled.Close, 11.dp, C.muted) }
+        ) {
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).background(C.line.copy(alpha = C.line.alpha * 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(Icons.Rounded.Close, 16.dp, C.muted, description = model.t("cancel")) }
+        }
     }
 }
 
 /** Port of `AppPickerSheet`: search, picked apps first, tap to toggle. System apps are behind a switch. */
 @Composable
-private fun ColumnScope.AppPickerSheet(model: Model, catalog: List<PhoneApp>) {
+private fun ColumnScope.AppPickerSheet(model: Model, catalog: List<PhoneApp>, picks: MutableList<String>) {
     var query by remember { mutableStateOf("") }
     var showSystem by remember { mutableStateOf(false) }
-    val selected = model.perAppPackages()
+    val selected = picks.toList()
     val picked = selected.toSet()
     val q = query.trim()
     val filtered = remember(q, showSystem, catalog, picked.isEmpty()) {
@@ -214,7 +231,10 @@ private fun ColumnScope.AppPickerSheet(model: Model, catalog: List<PhoneApp>) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(if (on) C.cyan.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
-                        .quietClick { model.savePerAppPackages(if (on) selected - app.pkg else selected + app.pkg) }
+                        .quietClick {
+                            if (on) picks.remove(app.pkg) else picks.add(app.pkg)
+                            model.savePerAppPackages(picks.toList())
+                        }
                         .padding(horizontal = 6.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

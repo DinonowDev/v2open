@@ -758,5 +758,10 @@
   "startOnBoot": "Açılışta başlat",
   "startOnBootHint": "VPN izni verildiyse telefon açılınca bağlan.",
   "alwaysOnVpn": "Her zaman açık VPN",
-  "alwaysOnVpnHint": "Sistem ayarları"
+  "alwaysOnVpnHint": "Sistem ayarları",
+  "npvPasswordHint": "Bu NPV yapılandırması parola gerektiriyor",
+  "npvRecipient": "Bu NPV yapılandırması başka bir cihaza kilitli",
+  "moreActions": "Diğer işlemler",
+  "vpnChannel": "VPN bağlantısı",
+  "vpnInterfaceFailed": "Android VPN arayüzünü oluşturamadı"
 }

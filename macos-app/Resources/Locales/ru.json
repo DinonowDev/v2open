@@ -758,5 +758,10 @@
   "startOnBoot": "Запуск при включении",
   "startOnBootHint": "Подключаться при включении телефона, если разрешение VPN выдано.",
   "alwaysOnVpn": "Постоянный VPN",
-  "alwaysOnVpnHint": "Настройки системы"
+  "alwaysOnVpnHint": "Настройки системы",
+  "npvPasswordHint": "Для этой конфигурации NPV нужен пароль",
+  "npvRecipient": "Эта конфигурация NPV привязана к другому устройству",
+  "moreActions": "Другие действия",
+  "vpnChannel": "VPN-подключение",
+  "vpnInterfaceFailed": "Android не смог создать VPN-интерфейс"
 }

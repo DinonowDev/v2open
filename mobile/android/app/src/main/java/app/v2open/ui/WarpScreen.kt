@@ -1,5 +1,6 @@
 package app.v2open.ui
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,7 +49,7 @@ fun WarpScreen(model: Model) {
                 SettingsDivider()
                 SettingsToggleRow(model.t("warpWow"), model.t("warpWowInfo"), wow) { wow = it }
             }
-            SheetActionButton(if (busy) "…" else model.t("warpCreate"), primary = true, icon = Icons.Filled.Add) {
+            SheetActionButton(if (busy) "…" else model.t("warpCreate"), Modifier.alpha(if (busy) 0.55f else 1f), primary = true, icon = Icons.Filled.Add) {
                 if (busy) return@SheetActionButton
                 busy = true
                 model.warpCreate(name, license, wow) { ok ->

@@ -1,5 +1,6 @@
 package app.v2open.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -47,8 +48,8 @@ fun Modifier.quietClick(enabled: Boolean = true, onClick: () -> Unit): Modifier 
 }
 
 @Composable
-fun Glyph(icon: ImageVector, size: Dp, tint: Color, modifier: Modifier = Modifier) =
-    Icon(icon, contentDescription = null, tint = tint, modifier = modifier.size(size))
+fun Glyph(icon: ImageVector, size: Dp, tint: Color, modifier: Modifier = Modifier, description: String? = null) =
+    Icon(icon, contentDescription = description, tint = tint, modifier = modifier.size(size))
 
 @Composable
 fun SoftSwitch(isOn: Boolean, onChange: (Boolean) -> Unit) {
@@ -332,7 +333,7 @@ fun SettingsNavRow(icon: ImageVector, title: String, value: String = "", tint: C
         }
         Mix(title, size = 15, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) Mix(value, size = 13, color = C.muted, maxLines = 1)
-        if (chevron) Glyph(Icons.Filled.ChevronRight, 16.dp, C.muted.copy(alpha = 0.7f))
+        if (chevron) Glyph(Icons.AutoMirrored.Filled.KeyboardArrowRight, 16.dp, C.muted.copy(alpha = 0.7f))
     }
 }
 

@@ -63,20 +63,29 @@ sealed interface Sheet {
 }
 
 /** What `import` receives: text (links, subscription, YAML, NPV text) or a binary file as base64. */
-data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "")
+data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "", val locked: Boolean = false)
 
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
 class Model(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    var state by mutableStateOf(JSONObject())
-        private set
+    private var stateValue by mutableStateOf(JSONObject())
+    var state: JSONObject
+        get() = stateValue
+        private set(value) {
+            stateValue = value
+            // The service, tile and widget translate with this (no `state` call from there).
+            Tunnel.language = value.optJSONObject("settings")?.optString("language", "en")?.ifEmpty { "en" } ?: "en"
+        }
     var page by mutableStateOf("home")
     val stack = mutableStateListOf<String>()
     var toast by mutableStateOf<Toast?>(null)
         private set
-    var pinging by mutableStateOf(false)
-        private set
+    /** Configs being pinged now (the Mac's `pingingIds`): their rows spin and their ping buttons wait. */
+    val pingingIds = mutableStateListOf<String>()
+    val pinging: Boolean get() = pingingIds.isNotEmpty()
+    /** Set by the activity: polling only runs while the app is on screen. */
+    var foreground by mutableStateOf(true)
     var systemLight by mutableStateOf(false)
     var sheet by mutableStateOf<Sheet?>(null)
     /** True from the tap on Connect until the tunnel is up or has failed. */
@@ -148,10 +157,13 @@ class Model(private val context: Context) {
     fun showToast(text: String, tone: ToastTone = ToastTone.Info, actionLabel: String? = null, action: (() -> Unit)? = null) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        val item = Toast(System.nanoTime(), trimmed, tone, actionLabel, action)
+        val id = System.nanoTime()
+        // Like the Mac's runToastAction: the toast closes before its action runs. No label means "Undo".
+        val run = action?.let { act -> { if (toast?.id == id) toast = null; act() } }
+        val item = Toast(id, trimmed, tone, if (action != null) actionLabel ?: t("undo") else null, run)
         toast = item
         scope.launch {
-            delay(if (action != null) 5000 else 2400)
+            delay(if (action != null) 8000 else 2400)
             if (toast?.id == item.id) toast = null
         }
     }
@@ -187,6 +199,11 @@ class Model(private val context: Context) {
                 runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() to name
             }
             if (bytes == null || bytes.isEmpty()) { showToast(t("wrong"), ToastTone.Warning); return@launch }
+            // A locked library (`.v2box`: V2OPEN1 or a zip) needs its password before `unseal`, as on the Mac.
+            if (bytes.startsWith("V2OPEN1".toByteArray()) || bytes.startsWith(byteArrayOf(0x50, 0x4B))) {
+                sheet = Sheet.Input("password", payload = ImportPayload(data = Base64.encodeToString(bytes, Base64.NO_WRAP), fileName = name, locked = true))
+                return@launch
+            }
             // Same split as the Mac `finishNpv`: readable NPV text goes as text, any other file that is not UTF-8 as data.
             val text = runCatching {
                 Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
@@ -217,6 +234,7 @@ class Model(private val context: Context) {
     }
 
     fun importPayload(payload: ImportPayload, password: String = "") {
+        if (payload.locked) { unsealPayload(payload, password); return }
         val args = JSONObject()
         payload.text?.let { args.put("text", it) }
         payload.data?.let { args.put("data", it) }
@@ -236,13 +254,38 @@ class Model(private val context: Context) {
                 merge(response)
                 sheet = null
                 showToast(t("imported"), ToastTone.Success)
+                showImportNote(response)
             }
         }
     }
 
+    /** `unseal` for a locked `.v2box` picked under Add → File (the Mac's `lockedImportKind == "v2box"`). */
+    private fun unsealPayload(payload: ImportPayload, password: String) {
+        scope.launch {
+            val response = io { V2Core.rpc("unseal", JSONObject().put("text", payload.data.orEmpty()).put("password", password)) }
+            if (!response.optBoolean("ok", true)) {
+                showToast(importFailure(response.optString("error")), ToastTone.Error)
+                sheet = Sheet.Input("password", payload = payload)
+                return@launch
+            }
+            merge(response)
+            sheet = null
+            showToast(t("imported"), ToastTone.Success)
+            showImportNote(response)
+        }
+    }
+
+    /** `CreatorNoteSheet` after any import whose library carries a note (`mergeState` on the Mac). */
+    private fun showImportNote(response: JSONObject) {
+        val data = response.optJSONObject("data") ?: return
+        val note = (data.optString("import_note").ifEmpty { data.optJSONObject("state")?.optString("import_note").orEmpty() }).trim()
+        if (note.isNotEmpty()) sheet = Sheet.Note(note)
+    }
+
     fun importFailure(err: String): String = when (err) {
         "wrong password" -> t("wrongPassword")
-        "password required" -> t("filePassword")
+        "password required" -> t("npvPasswordHint")
+        "recipient key required" -> t("npvRecipient")
         "could not read that config" -> t("wrong")
         "this group has no update url" -> t("groupNoUpdateUrl")
         "no groups with an update url" -> t("noGroupUpdateUrl")
@@ -250,19 +293,32 @@ class Model(private val context: Context) {
         else -> err
     }
 
-    /** Ping every config (no args), one group or one config. TCP connect, run off the core lock. */
+    /**
+     * Ping every config (no args), one group or one config, like the Mac `pingProfiles`: one config at
+     * a time, the selected one first, each row updating as soon as its result is in. Configs already
+     * being pinged are skipped, so other rows' buttons keep working. `throughput_test` adds a download.
+     */
     fun ping(groupId: String? = null, id: String? = null) {
-        if (pinging) return
-        pinging = true
+        val all = groups.filter { groupId == null || it.optString("id") == groupId }
+            .flatMap { it.optJSONArray("profiles").objects() }.map { it.optString("id") }.filter { it.isNotEmpty() }
+        val wanted = if (id != null) listOf(id) else all
+        val selected = settings.optString("selected_id")
+        val ordered = wanted.filter { it !in pingingIds }.sortedBy { if (it == selected) 0 else 1 }
+        if (ordered.isEmpty()) return
+        val throughput = settings.optBoolean("throughput_test")
+        pingingIds.addAll(ordered)
         showToast(t("pinging"))
-        val args = JSONObject()
-        groupId?.let { args.put("group_id", it) }
-        id?.let { args.put("id", it) }
         scope.launch {
-            val response = io { V2Core.rpc("ping", args) }
-            pinging = false
-            if (!response.optBoolean("ok", true)) showToast(response.optString("error", t("failed")), ToastTone.Error)
-            else { merge(response); showToast(t("pingDone"), ToastTone.Success) }
+            var failed: String? = null
+            for (pid in ordered) {
+                val args = JSONObject().put("id", pid)
+                if (throughput) args.put("throughput", true)
+                val response = io { V2Core.rpc("ping", args) }
+                pingingIds.remove(pid)
+                if (!response.optBoolean("ok", true)) failed = response.optString("error").ifEmpty { t("failed") }
+                else merge(response)
+            }
+            if (failed != null) showToast(failed, ToastTone.Error) else showToast(t("pingDone"), ToastTone.Success)
         }
     }
 
@@ -290,11 +346,12 @@ class Model(private val context: Context) {
             if (!response.optBoolean("ok", true)) { showToast(importFailure(response.optString("error")), ToastTone.Error); return@rpc }
             merge(response)
             sheet = null
-            if (url.isNotBlank()) updateGroup(gid)
+            showToast(t("saved"), ToastTone.Success)
         }
     }
 
     fun renameGroup(group: JSONObject, name: String) {
+        if (name.isBlank()) { showToast(t("groupNameRequired"), ToastTone.Warning); return }
         rpc("rename_group", JSONObject().put("id", group.optString("id")).put("name", name.trim())) { response ->
             if (!response.optBoolean("ok", true)) { showToast(response.optString("error", t("failed")), ToastTone.Error); return@rpc }
             merge(response)
@@ -335,6 +392,7 @@ class Model(private val context: Context) {
 
     fun openGroupShare(groupId: String) {
         rpc("group_share", JSONObject().put("id", groupId)) { response ->
+            if (!response.optBoolean("ok", true)) { showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error); return@rpc }
             sheet = Sheet.GroupShare(groupId, response.optJSONObject("data") ?: JSONObject())
         }
     }
@@ -420,17 +478,18 @@ class Model(private val context: Context) {
     var routeDraft by mutableStateOf(JSONObject())
 
     /** Geo asset being downloaded ("all" for Update all); drives the row spinners. */
-    var geoBusy by mutableStateOf("")
+    val geoBusy = mutableStateListOf<String>()
 
     /**
      * Runs [method] off the main thread. An error shows its stable string as a toast;
      * success merges the returned state, shows [ok] if given, then runs [then].
      */
-    fun call(method: String, args: JSONObject = JSONObject(), ok: String? = null, then: (JSONObject) -> Unit = {}) {
+    fun call(method: String, args: JSONObject = JSONObject(), ok: String? = null, onError: ((String) -> Unit)? = null, then: (JSONObject) -> Unit = {}) {
         scope.launch {
             val response = io { V2Core.rpc(method, args) }
             if (!response.optBoolean("ok")) {
-                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                val err = response.optString("error").ifEmpty { t("failed") }
+                if (onError != null) onError(err) else showToast(err, ToastTone.Error)
                 return@launch
             }
             merge(response)
@@ -441,11 +500,13 @@ class Model(private val context: Context) {
 
     /** Geo downloads take seconds; [geoBusy] shows which row spins meanwhile. */
     fun updateGeo(name: String?) {
-        if (geoBusy.isNotEmpty()) return
-        geoBusy = name ?: "all"
+        // Rows download side by side like on the Mac; only the same row (or a running Update all) waits.
+        val key = name ?: "all"
+        if (key in geoBusy || "all" in geoBusy) return
+        geoBusy.add(key)
         scope.launch {
             val response = io { if (name == null) V2Core.rpc("update_all_geo_assets") else V2Core.rpc("update_geo_asset", JSONObject().put("name", name)) }
-            geoBusy = ""
+            geoBusy.remove(key)
             if (!response.optBoolean("ok")) showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
             else { merge(response); showToast(t("imported"), ToastTone.Success) }
         }
@@ -612,7 +673,7 @@ class Model(private val context: Context) {
                 onSuccess = { BoxVpnService.start(context, it) },
                 onFailure = {
                     connecting = false
-                    showToast(it.message ?: t("failed"), ToastTone.Error)
+                    showToast(it.message?.let { m -> Tunnel.localizeError(context, m) } ?: t("failed"), ToastTone.Error)
                 },
             )
         }
@@ -627,14 +688,13 @@ class Model(private val context: Context) {
                 // Opening the app while the tile or always-on VPN already runs the tunnel shows no toast.
                 if (connecting) showToast(t("connected"), ToastTone.Success)
                 connecting = false
-                pollJob?.cancel()
-                pollJob = scope.launch { while (true) { delay(1000); refresh() } }
+                startPolling()
             }
             is VpnStatus.Failed -> scope.launch {
                 pollJob?.cancel()
                 connecting = false
                 refresh()
-                showToast(status.message, ToastTone.Error)
+                showToast(Tunnel.localizeError(context, status.message), ToastTone.Error)
             }
             VpnStatus.Stopped -> scope.launch {
                 pollJob?.cancel()
@@ -644,8 +704,31 @@ class Model(private val context: Context) {
         }
     }
 
+    /**
+     * State refresh while the tunnel runs, as on the Mac: every second on Home and Configs (timer,
+     * speeds), every 4 s elsewhere, and not at all while the app is off screen.
+     */
+    private fun startPolling() {
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            while (true) {
+                delay(if (current == "home" || current == "configs") 1000 else 4000)
+                if (foreground) refresh()
+            }
+        }
+    }
+
+    /** The app came back on screen: pick up what background jobs (subscriptions, geo) changed. */
+    fun onForeground() {
+        foreground = true
+        refresh()
+    }
+
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 }
+
+private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+    size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
 fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

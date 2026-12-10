@@ -184,14 +184,15 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private fun goForeground(title: String) {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "VPN", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, Tunnel.text(this, "vpnChannel"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification: Notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setContentTitle("V2Open")
-            .setContentText(title.ifEmpty { "VPN" })
+            // The Mac menu bar's "Connected to {name}" / "Connecting".
+            .setContentText(if (title.isEmpty()) Tunnel.text(this, "connecting") else Tunnel.text(this, "menuConnectedTo", mapOf("name" to title)))
             .setContentIntent(open)
             .setOngoing(true)
             .build()
@@ -205,7 +206,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     // ---- PlatformInterface -------------------------------------------------------------------
 
     override fun openTun(options: TunOptions): Int {
-        if (prepare(this) != null) throw IllegalStateException("VPN permission was not granted")
+        if (prepare(this) != null) throw IllegalStateException(Tunnel.PERMISSION_DENIED)
         val builder = Builder().setSession("V2Open").setMtu(options.mtu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         val v4 = options.inet4Address
@@ -230,7 +231,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val exclude = options.excludePackage
             while (exclude.hasNext()) runCatching { builder.addDisallowedApplication(exclude.next()) }
         }
-        val pfd = builder.establish() ?: throw IllegalStateException("android: the VPN interface could not be created")
+        val pfd = builder.establish() ?: throw IllegalStateException(Tunnel.INTERFACE_FAILED)
         tun = pfd
         return pfd.fd
     }

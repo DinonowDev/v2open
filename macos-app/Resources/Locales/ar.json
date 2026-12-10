@@ -758,5 +758,10 @@
   "startOnBoot": "الاتصال عند التشغيل",
   "startOnBootHint": "الاتصال عند تشغيل الهاتف إذا مُنح إذن VPN.",
   "alwaysOnVpn": "VPN دائم التشغيل",
-  "alwaysOnVpnHint": "إعدادات النظام"
+  "alwaysOnVpnHint": "إعدادات النظام",
+  "npvPasswordHint": "يحتاج إعداد NPV هذا إلى كلمة مرور",
+  "npvRecipient": "إعداد NPV هذا مقفل على جهاز آخر",
+  "moreActions": "إجراءات أخرى",
+  "vpnChannel": "اتصال VPN",
+  "vpnInterfaceFailed": "تعذّر على Android إنشاء واجهة VPN"
 }

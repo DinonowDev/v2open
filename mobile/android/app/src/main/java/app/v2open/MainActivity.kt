@@ -20,13 +20,19 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** The widget's button when VPN consent is still missing: open the app and connect. */
         const val ACTION_CONNECT = "app.v2open.CONNECT"
+
+        /**
+         * One model per process. Rotation, dark mode or a language change recreate the activity; a new
+         * model each time lost the page and sheet and left the old one's poller running.
+         */
+        private var shared: Model? = null
     }
 
     private lateinit var model: Model
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        model = Model(applicationContext).also { it.boot() }
+        model = shared ?: Model(applicationContext).also { it.boot(); shared = it }
         if (savedInstanceState == null) handleLink(intent) // not again after rotation
         val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             model.onVpnPermission(it.resultCode == RESULT_OK)
@@ -48,6 +54,16 @@ class MainActivity : ComponentActivity() {
             }
             Root(remember { model })
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        model.foreground = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,10 +88,9 @@ class MainActivity : ComponentActivity() {
         }
         val uri = intent?.data ?: return
         if (uri.scheme != "v2open") return
-        val text = uri.getQueryParameter("text").orEmpty()
-        if (text.isNotBlank()) {
-            model.go("configs")
-            model.importText(text)
-        }
+        // Without `text=` the Mac imports the whole URL; so does Android now.
+        val text = uri.getQueryParameter("text").orEmpty().ifBlank { uri.toString() }
+        model.go("configs")
+        model.importText(text)
     }
 }

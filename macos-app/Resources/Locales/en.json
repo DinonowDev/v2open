@@ -758,5 +758,10 @@
   "startOnBoot": "Start on boot",
   "startOnBootHint": "Connect when the phone starts, if VPN permission was given.",
   "alwaysOnVpn": "Always-on VPN",
-  "alwaysOnVpnHint": "System settings"
+  "alwaysOnVpnHint": "System settings",
+  "npvPasswordHint": "This NPV config needs a password",
+  "npvRecipient": "This NPV config is locked to another device",
+  "moreActions": "More actions",
+  "vpnChannel": "VPN connection",
+  "vpnInterfaceFailed": "Android could not create the VPN interface"
 }

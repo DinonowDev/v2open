@@ -2,6 +2,8 @@ package app.v2open.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,8 +33,12 @@ fun HomeScreen(model: Model) {
     val connected = runtime.optBoolean("connected")
     val connecting = model.connecting || runtime.optString("phase") == "connecting"
     val profile = model.selectedProfile
+    // Fills the screen like the Mac window, but scrolls when the screen is short (landscape, large
+    // font): the column is never shorter than what the button, card and stats need.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = PageLayout.horizontal)
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(maxOf(maxHeight, 620.dp))
+            .padding(horizontal = PageLayout.horizontal)
             .padding(bottom = PageLayout.bottom + PageLayout.tabBarClearance),
     ) {
         PageHeader(
@@ -64,6 +70,7 @@ fun HomeScreen(model: Model) {
             download = formatBps(runtime.optLong("download_speed")),
             downloadTotal = formatBytes(runtime.optLong("download_total")),
         )
+    }
     }
 }
 

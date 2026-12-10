@@ -70,7 +70,7 @@ fun GeoScreen(model: Model) {
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                if (model.geoBusy == "all") CircularProgressIndicator(Modifier.size(14.dp), color = C.cyan, strokeWidth = 2.dp)
+                if ("all" in model.geoBusy) CircularProgressIndicator(Modifier.size(14.dp), color = C.cyan, strokeWidth = 2.dp)
                 else Glyph(Icons.Filled.MoreHoriz, 16.dp, C.cyan)
             }
         }
@@ -142,7 +142,7 @@ private fun AssetRow(model: Model, asset: JSONObject) {
             Mix(name, size = 15, weight = FontWeight.SemiBold, maxLines = 1)
             Mix(assetSubtitle(model, asset), size = 12, color = C.muted, maxLines = 1)
         }
-        if (model.geoBusy == name) CircularProgressIndicator(Modifier.size(16.dp), color = C.cyan, strokeWidth = 2.dp)
+        if (name in model.geoBusy || "all" in model.geoBusy) CircularProgressIndicator(Modifier.size(16.dp), color = C.cyan, strokeWidth = 2.dp)
         else ChipButton(model.t("updateAsset")) { model.updateGeo(name) }
         if (!asset.optBoolean("builtin", true)) Box(Modifier.size(28.dp).quietClick {
             model.call("delete_geo_asset", JSONObject().put("name", name))

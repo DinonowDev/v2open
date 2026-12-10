@@ -175,7 +175,9 @@ fun DiagnosticsScreen(model: Model) {
                         Glyph(Icons.Filled.Route, 15.dp, C.cyan)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Mix("${d.list("route_rows").size} ${model.t("routesSuffix")}", size = 15, weight = FontWeight.SemiBold)
+                        // Like the Mac: without parsed rows, count the lines of the raw table.
+                        val routeCount = d.list("route_rows").size.takeIf { it > 0 } ?: d.str("routes").lines().count { it.isNotBlank() }
+                        Mix("$routeCount ${model.t("routesSuffix")}", size = 15, weight = FontWeight.SemiBold)
                         val gateway = d.str("gateway")
                         Mix(
                             if (gateway.isEmpty()) model.t("deviceRoutingTable") else "${model.t("defaultGateway")} · $gateway",
@@ -370,7 +372,8 @@ private fun CopyTile(title: String, value: String, tint: Color, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Mix(title, size = 11, weight = FontWeight.Medium, color = C.muted)
-        Mix(value, size = 13, weight = FontWeight.SemiBold, maxLines = 2)
+        // SSID / BSSID stay left to right in Persian and Arabic, as on the Mac (MAC addresses reorder otherwise).
+        Ltr { Mix(value, size = 13, weight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.fillMaxWidth()) }
     }
 }
 

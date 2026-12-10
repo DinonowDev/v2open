@@ -105,7 +105,10 @@ object Tunnel {
     /** Builds the sing-box config (`mobile_config`) and writes it for the service. Blocking. */
     fun plan(context: Context, smart: Boolean? = null): Result<Plan> {
         ensureCore(context)
-        val useSmart = smart ?: settings(context).optBoolean("smart_connect")
+        val settings = settings(context)
+        val useSmart = smart ?: settings.optBoolean("smart_connect")
+        // "Auto connect to best server", as on the Mac: the lowest ping becomes the selected config.
+        if (!useSmart && settings.optBoolean("auto_connect_best")) V2Core.rpc("pick_best")
         // The core runs xray (shipped as libxray.so) in front of sing-box, like the Mac app.
         val xray = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
         val args = JSONObject().put("smart", useSmart)

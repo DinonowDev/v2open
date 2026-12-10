@@ -293,3 +293,14 @@ fn mobile_config_turns_browser_site_rules_into_package_rules() {
     }
     cleanup(&dir);
 }
+
+#[test]
+fn traffic_reports_zero_speeds_while_disconnected() {
+    let (mut core, dir) = open_core();
+    let data = core.call("traffic", &json!({})).expect("traffic");
+    assert_eq!(data["connected"], false);
+    assert_eq!(data["upload_speed"], 0);
+    assert_eq!(data["download_speed"], 0);
+    assert!(data["upload_total"].is_u64() && data["download_total"].is_u64());
+    cleanup(&dir);
+}

@@ -1201,6 +1201,17 @@ impl Core {
                 self.tick()?;
                 Ok(self.state())
             }
+            // Just the speeds and totals, for the Android VPN notification (every 2 s while connected).
+            "traffic" => {
+                self.pull_traffic();
+                Ok(json!({
+                    "connected": self.runtime.connected,
+                    "upload_speed": self.runtime.upload_speed,
+                    "download_speed": self.runtime.download_speed,
+                    "upload_total": self.runtime.upload_total,
+                    "download_total": self.runtime.download_total,
+                }))
+            }
             "speed" => self.speed_test(),
             "xray_json" => {
                 let id = args["id"].as_str().unwrap_or("");

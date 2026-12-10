@@ -10,6 +10,7 @@ import android.content.Intent
 import android.net.VpnService
 import app.v2open.vpn.BoxVpnService
 import app.v2open.vpn.AutoUpdate
+import app.v2open.vpn.Alerts
 import app.v2open.vpn.Tunnel
 import app.v2open.vpn.V2Widget
 import app.v2open.vpn.VpnState
@@ -76,7 +77,14 @@ class Model(private val context: Context) {
             stateValue = value
             // The service, tile and widget translate with this (no `state` call from there).
             Tunnel.language = value.optJSONObject("settings")?.optString("language", "en")?.ifEmpty { "en" } ?: "en"
+            // Subscription limits, at most once a minute (the Mac checks them on every tick).
+            val now = System.currentTimeMillis()
+            if (value.has("groups") && now - alertsCheckedAt > 60_000) {
+                alertsCheckedAt = now
+                scope.launch(Dispatchers.IO) { runCatching { Alerts.subscriptions(context, value) } }
+            }
         }
+    private var alertsCheckedAt = 0L
     var page by mutableStateOf("home")
     val stack = mutableStateListOf<String>()
     var toast by mutableStateOf<Toast?>(null)

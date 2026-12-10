@@ -82,14 +82,19 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private val main = Handler(Looper.getMainLooper())
     private var monitor: ConnectivityManager.NetworkCallback? = null
     private var connectId = ""
+    private var title = ""
+    /** Set when the user (app, tile, notification) disconnects, so only other drops raise an alert. */
+    @Volatile private var userStop = false
+    @Volatile private var traffic: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> shutdown()
+            ACTION_STOP -> { userStop = true; shutdown() }
             ACTION_START -> {
                 val path = intent.getStringExtra(EXTRA_CONFIG_PATH).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 connectId = intent.getStringExtra(EXTRA_ID).orEmpty()
+                userStop = false
                 goForeground(title)
                 setState(VpnStatus.Starting)
                 Thread({ startBox(path) }, "libbox-start").start()
@@ -97,6 +102,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             // Always-on VPN (system start, action `android.net.VpnService` or none): build the config here.
             else -> {
                 if (Tunnel.running) return START_NOT_STICKY
+                userStop = false
                 goForeground("")
                 setState(VpnStatus.Starting)
                 Thread({
@@ -133,6 +139,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             Tunnel.ensureCore(this)
             V2Core.rpc("mark_connected", JSONObject().put("id", connectId))
             setState(VpnStatus.Started)
+            startTraffic()
         } catch (e: Throwable) {
             fail(e)
         }
@@ -142,7 +149,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         Log.e(TAG, "start failed", e)
         // The Logs page reads core.log; a start error never reaches sing-box's own log.
         runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR start failed: ${e.message ?: e}\n") }
-        setState(VpnStatus.Failed(e.message ?: e.toString()))
+        val message = e.message ?: e.toString()
+        setState(VpnStatus.Failed(message))
+        runCatching { Alerts.error(this, Tunnel.settings(this), Tunnel.localizeError(this, message)) }
         main.post { shutdown(keepStatus = true) }
     }
 
@@ -163,6 +172,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun shutdown(keepStatus: Boolean = false) {
+        traffic?.interrupt()
+        traffic = null
         Thread({
             closeServer()
             runCatching { V2Core.rpc("disconnect") }
@@ -174,7 +185,28 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }, "libbox-stop").start()
     }
 
-    override fun onRevoke() = shutdown()
+    /** Android took the VPN away (another VPN app started, or it was turned off in system settings). */
+    override fun onRevoke() {
+        if (!userStop) Thread({ runCatching { Alerts.disconnect(this, Tunnel.settings(this)) } }, "alert").start()
+        userStop = true
+        shutdown()
+    }
+
+    /** Speeds in the notification every 2 s, from the core's light `traffic` call. */
+    private fun startTraffic() {
+        traffic?.interrupt()
+        traffic = Thread({
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    Thread.sleep(2000)
+                    val data = V2Core.rpc("traffic").optJSONObject("data") ?: continue
+                    if (!data.optBoolean("connected")) continue
+                    val line = "↓ ${app.v2open.ui.formatBps(data.optLong("download_speed"))}   ↑ ${app.v2open.ui.formatBps(data.optLong("upload_speed"))}"
+                    main.post { if (traffic != null) notifyForeground(line) }
+                }
+            } catch (_: InterruptedException) {}
+        }, "vpn-traffic").apply { isDaemon = true; start() }
+    }
 
     override fun onDestroy() {
         closeServer()
@@ -182,20 +214,35 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         super.onDestroy()
     }
 
-    private fun goForeground(title: String) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, Tunnel.text(this, "vpnChannel"), NotificationManager.IMPORTANCE_LOW))
+    private fun buildNotification(speeds: String?): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification: Notification = Notification.Builder(this, CHANNEL)
+        val stop = PendingIntent.getService(
+            this, 2, Intent(this, BoxVpnService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setContentTitle("V2Open")
             // The Mac menu bar's "Connected to {name}" / "Connecting".
             .setContentText(if (title.isEmpty()) Tunnel.text(this, "connecting") else Tunnel.text(this, "menuConnectedTo", mapOf("name" to title)))
+            .apply { if (speeds != null) setSubText(speeds) }
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, Tunnel.text(this, "disconnect"), stop).build())
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
+    }
+
+    private fun notifyForeground(speeds: String) {
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(speeds)) }
+    }
+
+    private fun goForeground(title: String) {
+        this.title = title
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, Tunnel.text(this, "vpnChannel"), NotificationManager.IMPORTANCE_LOW))
+        val notification = buildNotification(null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {

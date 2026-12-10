@@ -81,6 +81,7 @@ WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezi
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |
 | `pick_best` | `{}` | `{id}` of the lowest ping (respects settings) |
+| `traffic` | `{}` | `{connected, upload_speed, download_speed, upload_total, download_total}` of the running tunnel (bytes/s and bytes), without the rest of `state`. Android polls it every 2 s for the VPN notification. |
 | `speed` | `{}` | Blocking speed probe |
 | `speed_start` | `{}` | Start async probe (no Core lock for the whole run) |
 | `speed_progress` | `{}` | Poll async probe |

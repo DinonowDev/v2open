@@ -101,7 +101,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
 | `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. |
-| `notify_disconnect` | `true` | macOS notification when the tunnel drops without a manual disconnect. |
+| `notify_disconnect` | `true` | Notification when the tunnel drops without a manual disconnect (Android: another VPN took over or it was turned off in system settings). |
 | `notify_errors` | `true` | Notification on connect failure or tunnel error phase. |
 | `notify_subscription` | `true` | Warn when a subscription group is expiring (≤3 days), expired, or ≥90% quota used. |
 | `allow_insecure` | `false` | TLS skip verify |
@@ -121,7 +121,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `sub_auto_update` | `false` | Refresh subscription groups (on Android also in the background, checked hourly) |
 | `sub_auto_interval_hours` | `24` | 6 / 12 / 24 / 48 / 72 |
 | `throughput_test` | `false` | Extra ping metric |
-| `auto_connect_best` | `false` | `pick_best` on connect |
+| `auto_connect_best` | `false` | `pick_best` on connect (Android: also from the tile, widget and boot) |
 | `smart_connect` | `false` | Observatory-style switching |
 | `smart_strategy` | `winner` | `winner` / `urltest` |
 | `smart_interval` | `1m` | Probe cadence |
@@ -204,6 +204,8 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
 
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
+
+On Android the VPN notification shows the config, ↓/↑ speeds (every 2 s) and a **Disconnect** button. **Settings → Notifications** has the same three alert switches as the Mac (unexpected disconnect, connection errors, subscription limits); Android 13+ asks for notification permission on first start.
 
 On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
 

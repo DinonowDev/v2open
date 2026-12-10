@@ -330,11 +330,18 @@ fun SettingsNavRow(icon: ImageVector, title: String, value: String = "", tint: C
 
 /** `SettingsSelectRow` + `SoftSelect`: label above a field-styled dropdown. */
 @Composable
-fun SettingsSelectRow(title: String, icon: ImageVector, value: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+fun SettingsSelectRow(
+    title: String,
+    icon: ImageVector?,
+    value: String,
+    options: List<Pair<String, String>>,
+    inset: Boolean = true,
+    onSelect: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     val chosen = options.firstOrNull { it.first == value }?.second ?: value
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.fillMaxWidth().then(if (inset) Modifier.padding(horizontal = 14.dp, vertical = 12.dp) else Modifier), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Mix(title, size = 12, weight = FontWeight.SemiBold, color = if (open) C.cyan else C.muted)
         Box {
             Row(
@@ -348,7 +355,7 @@ fun SettingsSelectRow(title: String, icon: ImageVector, value: String, options: 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Glyph(icon, 16.dp, if (open) C.cyan else C.muted)
+                if (icon != null) Glyph(icon, 16.dp, if (open) C.cyan else C.muted)
                 Mix(chosen, size = 15, weight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
                 Glyph(Icons.Filled.KeyboardArrowDown, 16.dp, C.muted)
             }

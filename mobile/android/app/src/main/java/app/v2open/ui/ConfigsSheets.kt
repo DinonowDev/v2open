@@ -83,6 +83,7 @@ private fun AddSheet(model: Model) {
     ActionGroup(
         listOf(
             { AddActionRow(Icons.Outlined.Description, model.t("clashYaml"), model.t("clashYamlHint"), C.ping) { files.launch(arrayOf("*/*")) } },
+            { AddActionRow(Icons.Filled.Tune, model.t("manual"), model.t("manualHint"), C.cyan) { model.openEditor() } },
             { AddActionRow(Icons.Outlined.Folder, model.t("file"), model.t("fileHint"), fileTint) { files.launch(arrayOf("*/*")) } },
         ),
     )
@@ -129,6 +130,7 @@ private fun ProfileMenuSheet(model: Model, s: Sheet.ProfileMenu) {
             { AddActionRow(Icons.Outlined.DataObject, model.t("copyJsonXray"), tint = C.speedUp, chevron = false) { act { model.copyProfileJson(id, "xray") } } },
             { AddActionRow(Icons.Outlined.DataObject, model.t("copyJsonSing"), tint = C.speedUp, chevron = false) { act { model.copyProfileJson(id, "singbox") } } },
             { AddActionRow(Icons.Filled.QrCode2, model.t("showQr"), tint = C.green, chevron = false) { model.sheet = Sheet.Qr(p.optString("remark"), link) } },
+            { AddActionRow(Icons.Outlined.Edit, model.t("edit"), tint = C.cyan, chevron = false) { model.openEditor(p) } },
             { AddActionRow(Icons.Outlined.IosShare, model.t("share"), tint = fileTint, chevron = false) { act { model.share(link) } } },
         ),
     )

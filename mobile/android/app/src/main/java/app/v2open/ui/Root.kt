@@ -40,6 +40,7 @@ fun Root(model: Model) {
             Box(Modifier.fillMaxSize().systemBarsPadding()) {
                 when (model.stack.lastOrNull() ?: model.page) {
                     "about" -> AboutScreen(model)
+                    "editor" -> EditorScreen(model)
                     "configs" -> ConfigsScreen(model)
                     "speedtest" -> SpeedTestScreen(model)
                     "settings" -> SettingsScreen(model)

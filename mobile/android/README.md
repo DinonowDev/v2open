@@ -22,9 +22,10 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | Home, Configs (import from clipboard, select, ping), Settings (language, theme, button size) | done |
 | VPN tunnel (`VpnService` + sing-box libbox via gomobile), timer, live traffic, notification | done (phase 1) |
 | Configs page: Add sheet (clipboard, QR camera/photo, files), share intent, search, sort, group actions (ping, update, rename, pin, update URL, copy/share, delete + undo), config menu (ping, copy link/JSON, QR, share, delete) | done (phase 2) |
-| Manual config editor, OpenVPN import, Warp | later |
+| Manual config editor (Add → Manual config, config menu → Edit): every protocol, chain hops, AmneziaWG, WARP license/re-register | done (phase 3b) |
+| OpenVPN import, Warp page | later |
 | Settings page: language, log level, theme, glassy cards, button size, reset appearance, insecure/IPv6, device ID, send HWID, Mux, throughput test, Smart Connect strategy, reset/erase, About | done (phase 3a) |
-| Config editor, routing, DNS, geo assets, backup/restore, logs | phase 3 (next) |
+| Routing, DNS, geo assets, backup/restore, logs | phase 3 (next) |
 | Speed test | later |
 
 ## Layout

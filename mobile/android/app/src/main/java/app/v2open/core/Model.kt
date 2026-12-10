@@ -14,6 +14,7 @@ import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
@@ -310,6 +311,55 @@ class Model(private val context: Context) {
     }
 
     val glassy: Boolean get() = settings.optBoolean("glassy", false)
+
+    /** Profile fields being edited on the "editor" page (`Model.draft` on the Mac). */
+    val draft = mutableStateMapOf<String, Any?>()
+
+    /** Opens the editor: a blank VLESS/Reality config (Add → Manual config) or a copy of [profile]. */
+    fun openEditor(profile: JSONObject? = null) {
+        draft.clear()
+        if (profile == null) {
+            draft.putAll(mapOf("protocol" to "vless", "remark" to "", "address" to "", "port" to 443, "uuid" to "", "network" to "tcp", "tls" to "reality", "encryption" to "none"))
+        } else {
+            val data = profile.optJSONObject("data") ?: profile
+            for (key in data.keys()) draft[key] = data.opt(key)
+            draft["id"] = profile.optString("id")
+        }
+        sheet = null
+        push("editor")
+    }
+
+    /** `save_profile`: new configs go to the Local group, existing ones are replaced in place. */
+    fun saveDraft() {
+        val profile = JSONObject()
+        for ((key, value) in draft) {
+            profile.put(key, if (key == "port") value.toString().trim().toIntOrNull() ?: 0 else value ?: JSONObject.NULL)
+        }
+        scope.launch {
+            val response = io { V2Core.rpc("save_profile", JSONObject().put("profile", profile)) }
+            if (!response.optBoolean("ok")) { showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error); return@launch }
+            merge(response)
+            pop()
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
+
+    /** `warp_license` / `warp_register` from the editor, then reload the draft from the updated profile. */
+    fun warpAction(method: String, args: JSONObject) {
+        val id = args.optString("id")
+        scope.launch {
+            val response = io { V2Core.rpc(method, args) }
+            if (!response.optBoolean("ok")) { showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error); return@launch }
+            merge(response)
+            groups.flatMap { it.optJSONArray("profiles").objects() }.firstOrNull { it.optString("id") == id }?.let { p ->
+                val data = p.optJSONObject("data") ?: p
+                draft.clear()
+                for (key in data.keys()) draft[key] = data.opt(key)
+                draft["id"] = id
+            }
+            showToast(t("saved"), ToastTone.Success)
+        }
+    }
 
     /** Settings → "Reset appearance" (the Mac row, minus the desktop-only keys). */
     fun resetAppearance() {

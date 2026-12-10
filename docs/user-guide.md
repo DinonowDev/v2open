@@ -202,7 +202,7 @@ On Android the Speed tab looks and works the same; while connected it measures t
 
 On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
 
-On Android, **Settings → Network → WARP** (and **WARP** in the Add sheet) works like the Mac. The phone's sing-box has no AmneziaWG, so WARP runs without its handshake noise, and AmneziaWG profiles (with `s1`… / `h1`… values) cannot connect on Android yet.
+On Android, **Settings → Network → WARP** (and **WARP** in the Add sheet) works like the Mac. The phone runs the same sing-box extended as the Mac, so WARP keeps its handshake noise and AmneziaWG profiles connect too.
 
 This is **not** a guarantee of line speed and does not send results to the developer.
 

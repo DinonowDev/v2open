@@ -241,6 +241,22 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         if (!protect(fd)) throw IllegalStateException("protect failed")
     }
 
+    /** sing-box extended: owners come from [findConnectionOwner]; apps cannot read /proc/net since Android 10. */
+    override fun useProcFS(): Boolean = false
+
+    /**
+     * sing-box extended: an outbound with `bind_interface`. Keep the socket out of the VPN and bind it
+     * to the network that owns [interfaceName] (apps cannot use SO_BINDTODEVICE on Android).
+     */
+    override fun bindInterfaceControl(fd: Int, interfaceName: String) {
+        if (!protect(fd)) throw IllegalStateException("protect failed")
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val network = cm.allNetworks.firstOrNull { cm.getLinkProperties(it)?.interfaceName == interfaceName }
+            ?: throw IllegalStateException("no network for interface $interfaceName")
+        // The dup shares the socket, so binding it binds the original fd.
+        android.os.ParcelFileDescriptor.fromFd(fd).use { network.bindSocket(it.fileDescriptor) }
+    }
+
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         val cm = getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {

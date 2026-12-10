@@ -151,19 +151,47 @@ fn diagnostics_use_the_device_facts_from_the_phone() {
 }
 
 #[test]
-fn mobile_config_drops_warp_noise_and_refuses_full_amneziawg() {
-    // Stock libbox has no WireGuard `amnezia` block: noise-only (WARP's jc/jmin/jmax) is dropped,
-    // full AmneziaWG (s*/h*/i*) is refused with a stable error instead of failing inside libbox.
+fn mobile_config_keeps_amneziawg() {
+    // The phone's libbox is sing-box extended (as on the Mac), so the WireGuard `amnezia` block —
+    // WARP's junk-packet noise and full AmneziaWG alike — goes into the config unchanged.
     let (mut core, dir) = open_core();
     let base = "wireguard://yAnz5TF%2BlXXJte14tji3zlMNq%2Bhd2rYUIgJBgB3fBmk%3D@example.com:51820?publickey=xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg%3D&address=10.8.1.2%2F32";
-    let noise = format!("{base}&jc=4&jmin=40&jmax=70#Noise");
     let full = format!("{base}&jc=4&jmin=40&jmax=70&s1=15&h1=1020325451#Full");
-    let ids = import_links(&mut core, &[noise.as_str(), full.as_str()]);
+    let ids = import_links(&mut core, &[full.as_str()]);
     let out = core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
     let config: Value = serde_json::from_str(out["config"].as_str().unwrap()).unwrap();
     let wg = config["endpoints"].as_array().unwrap().iter().find(|e| e["type"] == "wireguard").expect("wireguard endpoint");
-    assert!(wg.get("amnezia").is_none(), "{wg}");
-    let err = core.call("mobile_config", &json!({"id": ids[1]})).unwrap_err();
-    assert_eq!(err, "AmneziaWG is not supported on mobile yet");
+    assert_eq!(wg["amnezia"]["jc"], 4, "{wg}");
+    assert_eq!(wg["amnezia"]["s1"], 15, "{wg}");
+    cleanup(&dir);
+}
+
+#[test]
+fn mobile_configs_pass_sing_box_extended_check() {
+    // The phone's libbox and the Mac's `binaries/macos/sing-box` are the same sing-box extended
+    // revision, so the Mac binary can validate what `mobile_config` hands to the phone.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let singbox = root.join("binaries/macos/sing-box");
+    if !singbox.exists() {
+        return;
+    }
+    let (mut core, dir) = open_core();
+    let links = [
+        SAMPLE_VLESS,
+        SAMPLE_TROJAN,
+        "tuic://b1a2c3d4-1111-2222-3333-444455556666:pass@example.com:443?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=example.com#TUIC",
+        "anytls://secret@example.com:443?sni=example.com&fp=chrome#AnyTLS",
+        "hysteria2://pass@example.com:443?sni=example.com#Hy2",
+        "wireguard://yAnz5TF%2BlXXJte14tji3zlMNq%2Bhd2rYUIgJBgB3fBmk%3D@example.com:51820?publickey=xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg%3D&address=10.8.1.2%2F32&jc=4&jmin=40&jmax=70&s1=15&s2=68&h1=1020325451&h2=3288052141&h3=1766607858&h4=2120568120#AWG",
+    ];
+    let ids = import_links(&mut core, &links);
+    assert_eq!(ids.len(), links.len());
+    for (id, link) in ids.iter().zip(links) {
+        let out = core.call("mobile_config", &json!({"id": id})).unwrap_or_else(|e| panic!("{link}: {e}"));
+        let file = dir.join(format!("mobile-check-{id}.json"));
+        std::fs::write(&file, out["config"].as_str().unwrap()).unwrap();
+        let check = std::process::Command::new(&singbox).args(["check", "-c"]).arg(&file).output().unwrap();
+        assert!(check.status.success(), "{link}\n{}", String::from_utf8_lossy(&check.stderr));
+    }
     cleanup(&dir);
 }

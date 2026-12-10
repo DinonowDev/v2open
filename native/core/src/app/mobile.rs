@@ -37,23 +37,6 @@ fn per_app_packages(settings: &Value) -> Option<(&'static str, Vec<String>)> {
     }
 }
 
-/// Android's libbox is stock sing-box, which has no WireGuard `amnezia` block (the Mac's extended
-/// build does). Junk-packet noise alone (`jc` / `jmin` / `jmax`, what WARP uses) is client-side, so
-/// it is dropped; real AmneziaWG (`s1`…, `h1`…, `i1`…) changes the protocol and cannot run here.
-pub(crate) const ERR_AMNEZIA: &str = "AmneziaWG is not supported on mobile yet";
-
-fn strip_amnezia_noise(config: &mut Value) -> Result<(), String> {
-    for endpoint in config["endpoints"].as_array_mut().into_iter().flatten() {
-        let Some(obj) = endpoint.as_object_mut() else { continue };
-        let Some(amnezia) = obj.get("amnezia").and_then(Value::as_object) else { continue };
-        if amnezia.keys().any(|key| !matches!(key.as_str(), "jc" | "jmin" | "jmax")) {
-            return Err(ERR_AMNEZIA.into());
-        }
-        obj.remove("amnezia");
-    }
-    Ok(())
-}
-
 impl Core {
     /// `mobile_config {id?, smart?, group_id?}` → `{config, profile_name, id, smart}`.
     /// `config` is sing-box JSON (text) with a `tun-in` inbound and the Clash API for traffic stats;
@@ -85,7 +68,6 @@ impl Core {
         let per_app = per_app_packages(&settings);
         settings["per_app_mode"] = json!("off");
         let mut config = build_config(&settings, &profiles, &self.routes, &self.rules, "tun")?;
-        strip_amnezia_noise(&mut config)?;
         if let Some((key, packages)) = per_app {
             if let Some(inbounds) = config["inbounds"].as_array_mut() {
                 for inbound in inbounds.iter_mut().filter(|i| i["type"].as_str() == Some("tun")) {

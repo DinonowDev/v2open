@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Build sing-box's libbox as app/libs/libbox.aar (Java package io.nekohasekai.libbox) with gomobile.
-# Pinned to the same official sing-box release the Mac app bundles (binaries/macos/VERSIONS).
+# Pinned to the same sing-box the Mac app launches (binaries/macos/VERSIONS): the "extended" fork
+# (github.com/shtorm-7/sing-box-extended), which carries the WireGuard `amnezia` block (AmneziaWG,
+# WARP handshake noise), xhttp and the other extras the core's builder emits. SINGBOX_REPO /
+# SINGBOX_VERSION override it (stock: https://github.com/SagerNet/sing-box.git, 1.14.4).
 # Usage: ./build-libbox.sh   (needs Go, the Android SDK + NDK and a JDK; takes several minutes)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION="${SINGBOX_VERSION:-1.14.4}"
+REPO="${SINGBOX_REPO:-https://github.com/shtorm-7/sing-box-extended.git}"
+VERSION="${SINGBOX_VERSION:-1.14.3-extended-2.7.3}"
 GOMOBILE_VERSION="v0.1.13"   # sagernet fork, as in sing-box's Makefile (lib_install)
 SRC="$HERE/.libbox/sing-box-$VERSION"
 OUT="$HERE/app/libs/libbox.aar"
@@ -22,7 +26,7 @@ export PATH="$GOBIN:$JAVA_HOME/bin:$PATH"
 
 if [[ ! -d "$SRC" ]]; then
   mkdir -p "$HERE/.libbox"
-  git clone --depth 1 --branch "v$VERSION" https://github.com/SagerNet/sing-box.git "$SRC"
+  git clone --depth 1 --branch "v$VERSION" "$REPO" "$SRC"
 fi
 cd "$SRC"
 if ! "$GOBIN/gomobile" version >/dev/null 2>&1 || [[ ! -x "$GOBIN/gobind" ]]; then

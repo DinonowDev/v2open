@@ -10,7 +10,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 
 ```bash
 ./build-core.sh            # builds libv2core.so into app/src/main/jniLibs (arm64-v8a, x86_64)
-./build-libbox.sh          # builds app/libs/libbox.aar from sing-box source (once per sing-box version)
+./build-libbox.sh          # builds app/libs/libbox.aar from sing-box extended (the Mac's engine), once per version
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -32,7 +32,9 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | Speed tab (gauge, ping/jitter/latency, exit IP) and Speed test settings | done (phase 5a) |
 | Diagnostics (network, interfaces, proxy, DNS, routes, files, live config, copy report) | done (phase 5b) |
 | WARP page (create, WARP-on-WARP, license, WARP chain) | done (phase 5c) |
-| Xray advanced, more protocols, AmneziaWG | later (phase 5) |
+| libbox from sing-box extended (same as the Mac): AmneziaWG, WARP noise | done (phase 5d) |
+| Xray engine and Xray advanced | later (phase 5e) |
+| More protocols (sidecars: OpenVPN, DNSTT, naive, SSR, …) | later |
 
 ## Layout
 

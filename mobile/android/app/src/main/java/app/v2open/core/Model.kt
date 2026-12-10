@@ -126,9 +126,67 @@ class Model(private val context: Context) {
             io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
             AutoUpdate.sync(context, settings)
             refreshSubscriptionsOnLaunch()
+            updateDismissed = updatePrefs.getString("dismissed", "").orEmpty()
+            if (settings.optBoolean("app_update_check", true)) { delay(5_000); checkForUpdates(interactive = false) }
         }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
         startAutoPing()
+    }
+
+    // ---- App update (Mac `AppUpdater`): GitHub's latest release, checked at launch and from About ----
+    var updateRelease by mutableStateOf<AppUpdate.Release?>(null)
+    var updateChecking by mutableStateOf(false)
+    /** `upToDate`, or a failure message, under the About buttons. */
+    var updateStatus by mutableStateOf("")
+    private val updatePrefs get() = context.getSharedPreferences("update", Context.MODE_PRIVATE)
+    var updateDismissed by mutableStateOf("")
+        private set
+
+    /** Debug builds skip the automatic check, like the Mac's V2Open-Dev. */
+    private val devBuild: Boolean get() = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    fun currentVersion(): AppUpdate.Version {
+        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+        val build = if (android.os.Build.VERSION.SDK_INT >= 28) pkg.longVersionCode.toInt() else @Suppress("DEPRECATION") pkg.versionCode
+        return AppUpdate.parse(pkg.versionName ?: "0.0.0", build)
+    }
+
+    fun checkForUpdates(interactive: Boolean) {
+        if (updateChecking) return
+        if (!interactive && devBuild) return
+        updateChecking = true
+        updateStatus = ""
+        scope.launch {
+            val found = io { runCatching { AppUpdate.fetchLatest() } }
+            updateChecking = false
+            found.onSuccess { release ->
+                if (release.version.isNewer(currentVersion())) {
+                    updateRelease = release
+                    updateStatus = ""
+                } else {
+                    updateRelease = null
+                    updateStatus = t("upToDate")
+                    if (interactive) showToast(t("upToDate"), ToastTone.Success)
+                }
+            }.onFailure {
+                updateStatus = "${t("updateFailed")}: ${it.message ?: it}"
+                if (interactive) showToast(t("updateFailed"), ToastTone.Error)
+            }
+        }
+    }
+
+    /** "Not now": hides the banner for this version only. */
+    fun dismissUpdate() {
+        val release = updateRelease ?: return
+        updateDismissed = release.version.display
+        updatePrefs.edit().putString("dismissed", updateDismissed).apply()
+    }
+
+    /** Opens the `.apk` (the system installer takes over after the download) or the release page. */
+    fun openUpdate() {
+        val release = updateRelease ?: return
+        val url = release.apk ?: release.page.ifEmpty { "https://github.com/${AppUpdate.REPO}/releases/latest" }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     /** As the Mac `refreshSubscriptionGroupsOnLaunch`: every group with an update URL, quietly. */

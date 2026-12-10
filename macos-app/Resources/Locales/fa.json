@@ -766,5 +766,6 @@
   "vpnInterfaceFailed": "اندروید نتوانست رابط VPN را بسازد",
   "appsTunnelNoteMobile": "برنامه‌هایی که کنار گذاشته شوند کاملاً بدون VPN کار می‌کنند، DNS آن‌ها هم. مرورگرها دکمهٔ «سایت‌ها» دارند تا سایت‌های جدا را از VPN یا مستقیم بفرستند.",
   "appsDomainsNeedsAndroid10": "قوانین سایت به اندروید ۱۰ یا جدیدتر نیاز دارد.",
-  "shareQrImage": "اشتراک تصویر QR"
+  "shareQrImage": "اشتراک تصویر QR",
+  "downloadApk": "دانلود APK"
 }

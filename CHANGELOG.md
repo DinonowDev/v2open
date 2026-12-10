@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: **About page like the Mac**. It shows the Xray version next to sing-box (and in **Copy versions**), has **Check for updates** with release notes, the URL schemes card (tap a chip to copy it) and **Terms of Use** / **Privacy Policy** pages worded for Android.
+- Android: **app update check**. `app_update_check` (Settings → Appearance, on by default) looks at the latest GitHub release 5 s after launch, and **Check for updates** runs it by hand. A newer version shows the Mac's banner on Home and About. **Download APK** opens an `.apk` asset whose name contains `android` (the newest `buildN` wins), otherwise **View release** opens the release page. **Not now** hides that version. Debug builds skip the automatic check. New locale key `downloadApk`.
 - Android: **Clash API page** (Tools, and Settings → Data → Diagnostics), like the Mac: port, totals, a live download/upload chart, proxy groups you can switch and ping, and the open connections with search, TCP/UDP/direct/proxy filters, sort by recent/download/upload, per-connection speed and close / close all. Refreshes every 3 s while open.
 - Android: subscriptions with an update URL refresh **when the app starts**, and every config is **pinged once a minute while the app is on screen**, as the Mac does (no toasts; nothing runs in the background).
 - Core: `clash_status`, `clash_select`, `clash_close` and `clash_delay` run outside the core lock (a `clash_delay` waits up to 4 s), so the app stays responsive while the Clash page polls. Same arguments, results and errors.

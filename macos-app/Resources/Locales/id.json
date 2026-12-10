@@ -766,5 +766,6 @@
   "vpnInterfaceFailed": "Android tidak dapat membuat antarmuka VPN",
   "appsTunnelNoteMobile": "Aplikasi yang dikecualikan sepenuhnya melewati VPN, termasuk DNS-nya. Browser punya tombol Situs untuk mengirim situs tertentu lewat VPN atau langsung.",
   "appsDomainsNeedsAndroid10": "Aturan situs memerlukan Android 10 atau lebih baru.",
-  "shareQrImage": "Bagikan gambar QR"
+  "shareQrImage": "Bagikan gambar QR",
+  "downloadApk": "Unduh APK"
 }

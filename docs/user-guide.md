@@ -100,7 +100,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `fab_home_only` | `false` | FAB only on Home |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
-| `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. |
+| `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. On Android it checks once at launch and shows a banner; the app does not install anything itself. |
 | `notify_disconnect` | `true` | Notification when the tunnel drops without a manual disconnect (Android: another VPN took over or it was turned off in system settings). |
 | `notify_errors` | `true` | Notification on connect failure or tunnel error phase. |
 | `notify_subscription` | `true` | Warn when a subscription group is expiring (≤3 days), expired, or ≥90% quota used. |
@@ -206,6 +206,8 @@ Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode me
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
 
 On Android, share links (`vless://`, `hiddify://`, `sub://`, … the same schemes as the Mac) and config files open straight into V2Open from the browser, a file manager or a chat app, or can be sent to it from the share sheet. A config's menu (long press or **⋯**) has the Mac's share items: copy link, Xray / sing-box JSON, QR, **Share QR image**, **Copy Clash YAML**, **Export .ovpn file** (OpenVPN) and **Export original file**; the group share sheet lists the original files too.
+
+On Android, **Settings → About** matches the Mac: sing-box and Xray versions, **Check for updates**, the URL schemes, and the Terms of Use and Privacy Policy. When a newer release is out, Home and About show a banner. **Download APK** opens the release's Android `.apk` (Android's installer takes over) or, without one, the release page. Settings → Appearance has the **Check for updates** switch.
 
 On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config once a minute while it is on screen.
 

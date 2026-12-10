@@ -58,6 +58,10 @@ fun SettingsScreen(model: Model) {
                 ) { model.set("connect_button_size", it) }
                 SettingsDivider()
                 SettingsNavRow(Icons.Filled.Restore, model.t("resetAppearance"), chevron = false) { model.resetAppearance() }
+                SettingsDivider()
+                SettingsToggleRow(model.t("autoCheckUpdates"), model.t("autoCheckUpdatesHint"), s.optBoolean("app_update_check", true)) { model.set("app_update_check", it) }
+                SettingsDivider()
+                SettingsNavRow(Icons.Filled.SystemUpdate, model.t("checkForUpdates"), chevron = false) { model.checkForUpdates(interactive = true) }
             }
             SettingsCard {
                 SettingsToggleRow(model.t("insecure"), isOn = s.optBoolean("allow_insecure", false)) { model.set("allow_insecure", it) }

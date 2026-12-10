@@ -47,6 +47,7 @@ fun HomeScreen(model: Model) {
         )
         val error = runtime.optString("error")
         if (error.isNotEmpty()) Mix(error, size = 13, color = C.danger, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
+        UpdateBanner(model, Modifier.padding(top = 10.dp))
 
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

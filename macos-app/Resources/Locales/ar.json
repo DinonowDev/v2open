@@ -766,5 +766,6 @@
   "vpnInterfaceFailed": "تعذّر على Android إنشاء واجهة VPN",
   "appsTunnelNoteMobile": "التطبيقات المستبعدة تتجاوز VPN بالكامل بما في ذلك DNS. للمتصفحات زر «المواقع» لإرسال مواقع محددة عبر VPN أو مباشرة.",
   "appsDomainsNeedsAndroid10": "تتطلب قواعد المواقع Android 10 أو أحدث.",
-  "shareQrImage": "مشاركة صورة QR"
+  "shareQrImage": "مشاركة صورة QR",
+  "downloadApk": "تنزيل APK"
 }

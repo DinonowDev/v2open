@@ -45,6 +45,10 @@ Import menu:
 
 Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename_group`), pin (`pin_group`), lock (`lock_group` / `unlock_group`), export (`export_group`, `share_locked`).
 
+**Share** (on each group row) opens a menu: **Copy subscription link** (groups with a URL), **Copy all links** (the configs from the last update), **Export group** (links as a `.txt`), and **Export original file** for every file imported into that group, saved byte-for-byte so another app can import it (`group_share`, `save_group_file`). Locked groups must be unlocked first.
+
+Group headers show a badge for each kind of config inside (**V2Ray**, **OpenVPN**, **WireGuard**, **NPV**, **SSH**, **DNSTT**); anything read from an `.npvt`/`.npvs` file counts as NPV. A profile imported from a file also has **Export original file: <name>** in its ⋯ menu, which saves the file it came from unchanged (`save_profile_file`).
+
 Ping: per profile or **Ping all**. Optional throughput test (`throughput_test`) hits the configured hosts. Auto-ping every 60 seconds from `Model`.
 
 Sort: `sort_by` = `default` / `name` / ping / newest / download / upload.
@@ -71,7 +75,7 @@ Protocol notes:
 - **ECH** — toggle under Security (TLS, Hysteria, TUIC, AnyTLS, Naive). Leave the config empty to fetch it over DNS, or paste a base64 / PEM `ECHConfigList`. Links carry it as `ech=` (`1`, the config, or `name+https://dns/dns-query`). Xray gets `echConfigList`.
 - **AmneziaWG** — `awg_jc` … `awg_i5` on a WireGuard profile. Any non-empty value runs the profile on sing-box (`amnezia` block); plain WireGuard keeps going through Xray, which also honours `reserved`.
 - **WARP** — see below.
-- **OpenVPN** — import a `.ovpn` (TUN configs only; TAP is refused). Files it references (`ca`, `cert`, `key`, `tls-auth`, `tls-crypt`, `auth-user-pass`) are read from the same folder and inlined; inline `<auth-user-pass>` moves into the profile's User / Password, which is all the editor shows. Connecting asks for the Mac password once to start the bundled client as root; disconnecting or quitting stops it without another prompt. V2Open ignores the server's routes and DNS push for the system and sends traffic through the tunnel per your routing rules. Smart Connect skips OpenVPN profiles when anything else is in the group, and the throughput test only pings them. Share link: `openvpn://<base64url config>?user=…&pass=…#name`.
+- **OpenVPN** — import a `.ovpn` (TUN configs only; TAP is refused). Files it references (`ca`, `cert`, `key`, `tls-auth`, `tls-crypt`, `auth-user-pass`) are read from the same folder and inlined; inline `<auth-user-pass>` moves into the profile's User / Password, which is all the editor shows. Connecting asks for the Mac password once to start the bundled client as root; disconnecting or quitting stops it without another prompt. V2Open ignores the server's routes and DNS push for the system and sends traffic through the tunnel per your routing rules. Smart Connect skips OpenVPN profiles when anything else is in the group, and the throughput test only pings them. Ping for UDP OpenVPN sends the client's first handshake packet (no login) to each `remote` outside any other VPN, and falls back to ICMP; `tls-crypt-v2` configs use ICMP only. Share link: `openvpn://<base64url config>?user=…&pass=…#name`. OpenVPN profiles are kept in their own **OpenVPN** group (tag **OVPN**), not Local. **Export .ovpn file** (profile menu or Share) saves a standalone config with the login inline, for use in other OpenVPN clients.
 - **Psiphon** is not available: no Psiphon core is bundled and sing-box has no Psiphon outbound.
 
 If you add a protocol, update this section, URL schemes below, `Info.plist`, `parse_link`, the editor picker, tests, locales, and `CHANGELOG.md`.
@@ -158,7 +162,7 @@ Xray policy / balancers (`xray_advanced`, `save_xray_balancer`), xhttp optimizat
 - **Backup** — local snapshots (`backup` / `restore` / `export_backup` / `import_backup`), locked `.v2box` (`seal` / `unseal` / `share_locked`), optional iCloud (`icloud`).
 - **Reset** — `reset` (settings → defaults, keep profiles).
 - **Erase** — `erase` (wipe library).
-- **Logs / Diagnostics / About** — core logs, interface dump, version plate, engine versions and updates, legal.
+- **Logs / Diagnostics / About** — core logs, interface dump; About has a header with version/build (click to copy), signing status and **Check for updates**, then engine versions and updates, developer links, URL schemes and legal.
 - **Remote groups** — when the panel sends `profile-web-page-url` / `support-url`, **User page** and **Support** open those URLs from the group card.
 
 Routing preset files live in `assets/routing/*.json` and are compiled into `routing.rs` via `include_str!`.

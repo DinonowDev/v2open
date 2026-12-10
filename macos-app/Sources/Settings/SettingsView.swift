@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -160,15 +161,15 @@ struct SettingsView: View {
                         SettingsToggleRow(title: "Mux", isOn: model.settings["mux_enabled"] as? Bool ?? false) { model.set("mux_enabled", $0) }
                         if model.settings["mux_enabled"] as? Bool == true {
                             SettingsDivider()
-                            V2Field(label: model.t("muxConcurrency"), placeholder: "8", text: $muxConcurrency, latin: true, icon: "number")
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                            SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
-                                if let v = Int(muxConcurrency) { model.set("mux_concurrency", v) }
-                                model.showToast(model.t("saved"), tone: .success)
+                            VStack(alignment: .leading, spacing: 12) {
+                                V2Field(label: model.t("muxConcurrency"), placeholder: "8", text: $muxConcurrency, latin: true, icon: "number")
+                                SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
+                                    if let v = Int(muxConcurrency) { model.set("mux_concurrency", v) }
+                                    model.showToast(model.t("saved"), tone: .success)
+                                }
+                                .padding(.top, 4)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 10)
+                            .padding(14)
                         }
                     }
                     .onAppear {
@@ -263,11 +264,13 @@ struct SettingsView: View {
                     SettingsNavRow(icon: "clock.arrow.circlepath", title: model.t("backup"), action: { model.push("backup_settings") })
                     SettingsDivider(inset: 58)
                     SettingsNavRow(icon: "arrow.counterclockwise", title: model.t("reset"), tint: Color(red: 1, green: 0.72, blue: 0.38), chevron: false) {
+                        guard confirmDestructive(model.t("reset"), model.t("confirmReset")) else { return }
                         _ = model.call("reset")
                         model.refresh()
                     }
                     SettingsDivider(inset: 58)
                     SettingsNavRow(icon: "trash", title: model.t("erase"), tint: Color(red: 1, green: 0.36, blue: 0.45), chevron: false) {
+                        guard confirmDestructive(model.t("erase"), model.t("confirmErase")) else { return }
                         _ = model.call("erase")
                         model.refresh()
                     }
@@ -290,6 +293,16 @@ struct SettingsView: View {
         .contentMargins(.trailing, 0, for: .scrollIndicators)
         .background(HairlineScrollInstaller())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func confirmDestructive(_ title: String, _ body: String) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = body
+        alert.addButton(withTitle: title).hasDestructiveAction = true
+        alert.addButton(withTitle: model.t("cancel")).keyEquivalent = "\u{1b}"
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     var appsModeLabel: String {

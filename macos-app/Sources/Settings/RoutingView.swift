@@ -53,10 +53,13 @@ struct RoutingView: View {
                                 }
                             }
                         }
+                        if routeIds.count > 1 {
                         HStack {
-                            Mix(text: model.t("moveRoutes"), size: 13, color: C.muted)
+                            Mix(text: model.t("moveRoutes"), size: 12, color: C.muted)
+                                .lineLimit(2)
                             Spacer()
-                            SettingsChipButton(title: model.t("edit"), filled: editing) { editing.toggle() }
+                            SettingsChipButton(title: model.t(editing ? "reorderDone" : "reorderRoutes"), filled: editing) { editing.toggle() }
+                        }
                         }
 
                         SettingsCard {
@@ -169,23 +172,28 @@ struct RoutingView: View {
                     value: activeRouteSetName,
                     options: routeSetOptions
                 ) { selectRouteSet($0) }
-                HStack(spacing: 8) {
-                    SheetActionButton(title: model.t("newRouteSet"), icon: "plus") { showNewSet = true }
-                    SheetActionButton(title: model.t("duplicateRouteSet"), icon: "doc.on.doc") {
-                        duplicateRouteSet()
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        SheetActionButton(title: model.t("newRouteSet"), icon: "plus") { showNewSet = true }
+                        SheetActionButton(title: model.t("duplicateRouteSet"), icon: "doc.on.doc") {
+                            duplicateRouteSet()
+                        }
                     }
-                    SheetActionButton(title: model.t("renameRouteSet"), quiet: true, icon: "pencil") {
-                        renameSetName = activeRouteSetName
-                        showRenameSet = true
-                    }
-                    if model.routeSets.count > 1 {
-                        SheetActionButton(title: model.t("deleteRouteSet"), quiet: true, icon: "trash") {
-                            deleteRouteSet()
+                    HStack(spacing: 8) {
+                        SheetActionButton(title: model.t("renameRouteSet"), quiet: true, icon: "pencil") {
+                            renameSetName = activeRouteSetName
+                            showRenameSet = true
+                        }
+                        if model.routeSets.count > 1 {
+                            SheetActionButton(title: model.t("deleteRouteSet"), quiet: true, icon: "trash") {
+                                deleteRouteSet()
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 14)
             }
-            .padding(12)
+            .padding(.bottom, 14)
         }
         .sheet(isPresented: $showRenameSet) {
             SheetBackdrop(onDismiss: { showRenameSet = false }) {
@@ -343,13 +351,12 @@ struct RoutingView: View {
                 set: { _ = model.call("toggle_route", ["id": id, "enabled": $0]); model.refresh() }
             ))
             if editing {
-                VStack(spacing: 2) {
-                    Button { move(id, -1) } label: {
-                        Image(systemName: "chevron.up").font(.system(size: 11, weight: .bold)).foregroundStyle(C.muted)
-                    }.buttonStyle(QuietPressStyle())
-                    Button { move(id, 1) } label: {
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(C.muted)
-                    }.buttonStyle(QuietPressStyle())
+                let ids = routeIds
+                let canUp = ids.first != id
+                let canDown = ids.last != id
+                HStack(spacing: 4) {
+                    moveButton("arrow.up", enabled: canUp) { move(id, -1) }
+                    moveButton("arrow.down", enabled: canDown) { move(id, 1) }
                 }
             } else {
                 Button { openRule(id) } label: {
@@ -489,6 +496,20 @@ struct RoutingView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         model.showToast(model.t("routesCopied"), tone: .success)
+    }
+
+    func moveButton(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(enabled ? C.cyan : C.muted.opacity(0.35))
+                .frame(width: 30, height: 30)
+                .background(C.cyan.opacity(enabled ? 0.14 : 0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(QuietPressStyle())
+        .disabled(!enabled)
     }
 
     func move(_ id: String, _ delta: Int) {

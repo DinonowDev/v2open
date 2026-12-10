@@ -39,6 +39,7 @@ struct DiagnosticsView: View {
     @EnvironmentObject var model: Model
     @Environment(\.themeLight) private var themeLight
     @State private var data: [String: Any] = [:]
+    @State private var loading = false
     @State private var sheet: DiagnosticsSheet?
 
     var body: some View {
@@ -548,9 +549,16 @@ struct DiagnosticsView: View {
         }
     }
 
+    /// `diagnostics` shells out to ifconfig/scutil/netstat/route (~200 ms); run it off the
+    /// main thread and never overlap two loads from the 2 s timer.
     func load() {
-        let response = model.call("diagnostics")
-        data = response["data"] as? [String: Any] ?? [:]
+        guard !loading else { return }
+        loading = true
+        Task {
+            let response = await model.callAsync("diagnostics")
+            data = response["data"] as? [String: Any] ?? [:]
+            loading = false
+        }
     }
 }
 

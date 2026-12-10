@@ -21,21 +21,22 @@ struct BackupSettingsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     SettingsCard {
-                        V2Field(label: model.t("filePassword"), placeholder: "••••••••", text: $packagePassword, latin: true, secure: true, icon: "key.fill")
-                            .padding(14)
-                        Mix(text: model.t("passwordOptional"), size: 11, color: C.muted)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 4)
-                        Mix(text: model.t("v2boxPasswordHint"), size: 11, color: C.muted)
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("shareNote"), placeholder: "", text: $shareNote, icon: "text.quote")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("allowedIds"), placeholder: "id1,id2", text: $allowedIds, latin: true, icon: "person.crop.circle")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("expiresAt"), placeholder: "unix", text: $expiresAt, latin: true, icon: "calendar")
-                            .padding(.horizontal, 14)
+                        VStack(alignment: .leading, spacing: 14) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                V2Field(label: model.t("filePassword"), placeholder: "••••••••", text: $packagePassword, latin: true, secure: true, icon: "key.fill")
+                                Mix(text: model.t("passwordOptional") + " " + model.t("v2boxPasswordHint"), size: 11, color: C.muted)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            V2Field(label: model.t("shareNote"), placeholder: "", text: $shareNote, icon: "text.quote")
+                            V2Field(label: model.t("allowedIds"), placeholder: "id1,id2", text: $allowedIds, latin: true, icon: "person.crop.circle")
+                            V2Field(label: model.t("expiresAt"), placeholder: "unix", text: $expiresAt, latin: true, icon: "calendar")
+                        }
+                        .padding(14)
+                        SettingsDivider()
                         SettingsToggleRow(title: model.t("allowForeignDevice"), isOn: allowForeign) { allowForeign = $0 }
-                            .padding(.bottom, 6)
+                            .padding(.bottom, 4)
                     }
                     SettingsCard {
                         SettingsNavRow(icon: "square.and.arrow.up", title: model.t("backupNow"), chevron: false) {
@@ -75,27 +76,31 @@ struct BackupSettingsView: View {
                         row(model.t("iCloudStatus"), iCloudLabel)
                         SettingsDivider()
                         row(model.t("syncServers"), cloudSynced ? model.t("cloudSynced") : model.t("cloudLocal"))
-                        V2Field(label: model.t("cloudNamed"), placeholder: "mac-home", text: $cloudName, icon: "icloud")
-                            .padding(14)
-                        SheetActionButton(title: model.t("syncServers"), icon: "arrow.triangle.2.circlepath") {
-                            CloudSync.shared.syncServers { ok in
-                                model.showToast(ok ? model.t("saved") : model.t("failed"), tone: ok ? .success : .error)
-                                reloadCloud()
+                        SettingsDivider()
+                        VStack(alignment: .leading, spacing: 12) {
+                            V2Field(label: model.t("cloudNamed"), placeholder: "mac-home", text: $cloudName, icon: "icloud")
+                            VStack(spacing: 10) {
+                                SheetActionButton(title: model.t("syncServers"), icon: "arrow.triangle.2.circlepath") {
+                                    CloudSync.shared.syncServers { ok in
+                                        model.showToast(ok ? model.t("saved") : model.t("failed"), tone: ok ? .success : .error)
+                                        reloadCloud()
+                                    }
+                                }
+                                SheetActionButton(title: model.t("backupNow"), primary: true, icon: "icloud.and.arrow.up") {
+                                    let name = cloudName.isEmpty ? Date().description : cloudName
+                                    CloudSync.shared.saveNamed(name: name) { ok in
+                                        model.showToast(ok ? model.t("saved") : model.t("failed"), tone: ok ? .success : .error)
+                                        reloadCloud()
+                                    }
+                                }
                             }
+                            .padding(.top, 4)
+                            Mix(text: model.t("autoIcloud"), size: 11, color: C.muted)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.horizontal, 14)
-                        SheetActionButton(title: model.t("backupNow"), primary: true, icon: "icloud.and.arrow.up") {
-                            let name = cloudName.isEmpty ? Date().description : cloudName
-                            CloudSync.shared.saveNamed(name: name) { ok in
-                                model.showToast(ok ? model.t("saved") : model.t("failed"), tone: ok ? .success : .error)
-                                reloadCloud()
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 8)
-                        Mix(text: model.t("autoIcloud"), size: 11, color: C.muted)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 12)
+                        .padding(14)
                     }
                     if !cloudItems.isEmpty {
                         SettingsCard {

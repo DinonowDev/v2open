@@ -11,7 +11,7 @@ struct AboutView: View {
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? (about["app_version"] as? String)
-            ?? "1.3.5"
+            ?? "—"
     }
     private var build: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
@@ -33,48 +33,17 @@ struct AboutView: View {
         sub(model.t("about")) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    SettingsCard {
-                        VStack(spacing: 12) {
-                            ZStack {
-                                Circle().fill(C.cyan.opacity(0.14)).frame(width: 64, height: 64)
-                                Image(systemName: "shield.lefthalf.filled")
-                                    .font(.system(size: 26, weight: .semibold))
-                                    .foregroundStyle(C.cyan)
-                            }
-                            Mix(text: model.t("app"), size: 22, weight: .bold)
-                            Mix(text: "v\(appVersion) (\(build))", size: 13, color: C.muted)
-                            Mix(
-                                text: model.fa
-                                    ? "کلاینت دسکتاپ آزاد برای مک. کانفیگ‌ها روی همین دستگاه می‌مانند."
-                                    : "A local macOS client. Configs stay on this Mac.",
-                                size: 13,
-                                color: C.muted
-                            )
-                            .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(20)
-                    }
-
-                    SettingsSectionLabel(text: model.t("updates"))
+                    heroCard
                     UpdateBanner()
-                    updateCard
-                    SettingsSectionLabel(text: model.t("signingStatus"))
-                    signingCard
+
                     SettingsSectionLabel(text: model.t("versions"))
                     versionsCard
+
                     SettingsSectionLabel(text: model.t("engineUpdates"))
                     enginesCard
-                    SheetActionButton(title: model.t("copyVersions"), icon: "doc.on.clipboard") {
-                        let text = [
-                            "V2Open v\(appVersion) (\(build))",
-                            "sing-box \(singBoxRaw)",
-                            "Xray \(xrayRaw)",
-                            "https://github.com/DinonowDev/v2open"
-                        ].joined(separator: "\n")
-                        ShareKit.copy(text)
-                        model.showToast(model.t("copied"), tone: .success)
-                    }
+
+                    SettingsSectionLabel(text: model.t("signingStatus"))
+                    signingCard
 
                     SettingsSectionLabel(text: model.t("developer"))
                     SettingsCard {
@@ -106,24 +75,158 @@ struct AboutView: View {
                 model.refreshAbout()
                 refreshEngines()
             }
+            .task { signingInfo = await SigningInfo.cached() }
+        }
+    }
+
+    /// Identity, version, signing and the update check in one place.
+    private var heroCard: some View {
+        SettingsCard {
+            VStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 76, height: 76)
+                    .shadow(color: C.cyan.opacity(0.25), radius: 12, y: 4)
+                VStack(spacing: 6) {
+                    Mix(text: model.t("app"), size: 22, weight: .bold)
+                    Mix(text: model.t("aboutTagline"), size: 12, color: C.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 6) {
+                    Button { copyValue(versionLine) } label: {
+                        HStack(spacing: 5) {
+                            Text("v\(appVersion)")
+                                .font(.custom("Inter", size: 12).weight(.bold))
+                                .monospacedDigit()
+                            Text("(\(build))")
+                                .font(.custom("Inter", size: 11).weight(.medium))
+                                .foregroundStyle(C.muted)
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(C.muted.opacity(0.7))
+                        }
+                        .foregroundStyle(C.text)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(C.overlay.opacity(0.06))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().strokeBorder(C.line, lineWidth: 1))
+                    }
+                    .buttonStyle(QuietPressStyle())
+                    .help(model.t("appVersion"))
+                    .environment(\.layoutDirection, .leftToRight)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: signingTrusted ? "checkmark.seal.fill" : "exclamationmark.shield.fill")
+                            .font(.system(size: 10, weight: .bold))
+                        Text(signingBadge)
+                            .font(.custom("Inter", size: 11).weight(.semibold))
+                    }
+                    .foregroundStyle(signingTint)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(signingTint.opacity(0.12))
+                    .clipShape(Capsule())
+                }
+
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        SheetActionButton(title: model.t("checkForUpdates"), icon: "arrow.clockwise") {
+                            updater.check(interactive: true)
+                        }
+                        SheetActionButton(title: model.t("copyVersions"), icon: "doc.on.clipboard") {
+                            ShareKit.copy(fullVersionReport)
+                            model.showToast(model.t("copied"), tone: .success)
+                        }
+                    }
+                    updateStatus
+                }
+                if updater.release?.notes.isEmpty == false, let notes = updater.release?.notes {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Mix(text: model.t("releaseNotes"), size: 12, weight: .semibold, color: C.muted)
+                        Mix(text: notes, size: 12, color: C.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(18)
+        }
+    }
+
+    @ViewBuilder private var updateStatus: some View {
+        switch updater.phase {
+        case .upToDate:
+            Mix(text: model.t("upToDate"), size: 12, color: C.green)
+        case .checking:
+            Mix(text: model.t("checkingUpdates"), size: 12, color: C.muted)
+        case .failed(let message) where updater.release == nil:
+            Mix(text: message, size: 12, color: Color(red: 1, green: 0.36, blue: 0.45))
+                .fixedSize(horizontal: false, vertical: true)
+        default:
+            EmptyView()
+        }
+    }
+
+    private var versionLine: String { "V2Open v\(appVersion) (\(build))" }
+
+    private var fullVersionReport: String {
+        [
+            versionLine,
+            "sing-box \(AboutCoreVersion.parse(singBoxRaw, kind: .singBox).headline)",
+            "Xray \(AboutCoreVersion.parse(xrayRaw, kind: .xray).headline)",
+            "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "https://github.com/DinonowDev/v2open"
+        ].joined(separator: "\n")
+    }
+
+    /// Short Apple term for the header badge; the full sentence stays in the signing card.
+    private var signingBadge: String {
+        switch signingInfo.kind {
+        case "notarized": return "Notarized"
+        case "developer-id": return "Developer ID"
+        case "development": return "Development"
+        case "checking": return "…"
+        default: return "Ad-hoc"
+        }
+    }
+
+    private var signingTrusted: Bool {
+        signingInfo.kind == "notarized" || signingInfo.kind == "developer-id"
+    }
+
+    private var signingTint: Color {
+        switch signingInfo.kind {
+        case "notarized", "developer-id": return C.green
+        case "checking": return C.muted
+        default: return C.pingWarn
         }
     }
 
     private func refreshEngines() {
-        enginesInfo = (model.call("engines_status")["data"] as? [String: Any]) ?? [:]
+        Task {
+            let response = await model.callAsync("engines_status")
+            enginesInfo = (response["data"] as? [String: Any]) ?? [:]
+        }
     }
 
     private func updateEngine(_ target: String) {
         guard !engineBusy else { return }
         engineBusy = true
-        let resp = model.call("engines_update", ["target": target])
-        engineBusy = false
-        if resp["ok"] as? Bool == true {
-            refreshEngines()
-            model.refreshAbout()
-            model.showToast(model.t("engineUpdateDone"), tone: .success)
-        } else {
-            model.showToast(resp["error"] as? String ?? model.t("failed"), tone: .error)
+        Task {
+            let resp = await model.callAsync("engines_update", ["target": target])
+            engineBusy = false
+            if resp["ok"] as? Bool == true {
+                refreshEngines()
+                model.refreshAbout()
+                model.showToast(model.t("engineUpdateDone"), tone: .success)
+            } else {
+                model.showToast(resp["error"] as? String ?? model.t("failed"), tone: .error)
+            }
         }
     }
 
@@ -189,7 +292,7 @@ struct AboutView: View {
         }
     }
 
-    private var signingInfo: SigningInfo { SigningInfo.current() }
+    @State private var signingInfo = SigningInfo.pending
 
     private var signingCard: some View {
         SettingsCard {
@@ -209,48 +312,14 @@ struct AboutView: View {
         case "notarized": return model.t("signingNotarized")
         case "developer-id": return model.t("signingDeveloperID")
         case "development": return model.t("signingDevelopment")
+        case "checking": return "…"
         default: return model.t("signingAdhoc")
-        }
-    }
-
-    private var updateCard: some View {
-        SettingsCard {
-            VStack(alignment: .leading, spacing: 10) {
-                if updater.release?.notes.isEmpty == false, let notes = updater.release?.notes {
-                    Mix(text: model.t("releaseNotes"), size: 12, weight: .semibold, color: C.muted)
-                    Mix(text: notes, size: 12, color: C.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(8)
-                }
-                SheetActionButton(title: model.t("checkForUpdates"), icon: "arrow.clockwise") {
-                    updater.check(interactive: true)
-                }
-                if case .upToDate = updater.phase {
-                    Mix(text: model.t("upToDate"), size: 12, color: C.green)
-                }
-                if case .checking = updater.phase {
-                    Mix(text: model.t("checkingUpdates"), size: 12, color: C.muted)
-                }
-                if case .failed(let message) = updater.phase, updater.release == nil {
-                    Mix(text: message, size: 12, color: Color(red: 1, green: 0.36, blue: 0.45))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(12)
         }
     }
 
     private var versionsCard: some View {
         SettingsCard {
             VStack(spacing: 8) {
-                AboutVersionPlate(
-                    version: appVersion,
-                    build: build,
-                    caption: model.t("appVersion")
-                ) {
-                    copyValue("V2Open v\(appVersion) (\(build))")
-                }
-
                 AboutCoreTile(
                     title: "sing-box",
                     icon: "cube.fill",
@@ -272,7 +341,7 @@ struct AboutView: View {
                 HStack(spacing: 8) {
                     AboutStatusTile(
                         icon: "gearshape.2.fill",
-                        title: "Engine",
+                        title: model.t("engine"),
                         value: engineName.isEmpty ? "—" : engineName,
                         tint: C.cyan
                     )
@@ -360,70 +429,6 @@ struct AboutView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-private struct AboutVersionPlate: View {
-    @Environment(\.themeLight) private var themeLight
-    var version: String
-    var build: String
-    var caption: String
-    var onCopy: () -> Void
-
-    var body: some View {
-        let _ = themeLight
-        Button(action: onCopy) {
-            HStack(alignment: .center, spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [C.cyan.opacity(0.22), C.accentDeep.opacity(0.12)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    Image(systemName: "macwindow")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(C.cyan)
-                }
-                .frame(width: 42, height: 42)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("v\(version)")
-                            .font(.custom("Inter", size: 22).weight(.bold))
-                            .foregroundStyle(C.text)
-                            .monospacedDigit()
-                        Text(build)
-                            .font(.custom("Inter", size: 10).weight(.bold))
-                            .foregroundStyle(C.cyan)
-                            .padding(.horizontal, 8)
-                            .frame(height: 18)
-                            .background(C.cyan.opacity(0.14))
-                            .clipShape(Capsule())
-                    }
-                    Mix(text: caption, size: 11, weight: .medium, color: C.muted)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(C.muted.opacity(0.7))
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(C.cyan.opacity(themeLight ? 0.07 : 0.08))
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(C.cyan.opacity(0.22), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(QuietPressStyle())
-        .accessibilityLabel("\(caption) v\(version) (\(build))")
     }
 }
 

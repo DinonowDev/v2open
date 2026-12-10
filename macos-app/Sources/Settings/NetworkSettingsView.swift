@@ -46,7 +46,8 @@ struct NetworkSettingsView: View {
                             model.showToast(model.t("saved"), tone: .success)
                         }
                         .padding(.horizontal, 14)
-                        .padding(.bottom, 12)
+                        .padding(.top, 4)
+                        .padding(.bottom, 14)
                     }
                     SettingsCard {
                         VStack(alignment: .leading, spacing: 12) {
@@ -62,8 +63,10 @@ struct NetworkSettingsView: View {
                     SettingsSectionLabel(text: model.t("mtuOptimizer"))
                     SettingsCard {
                         Mix(text: model.t("mtuBounds"), size: 12, color: C.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 14)
-                            .padding(.top, 10)
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
                         SettingsToggleRow(title: model.t("mtuOptimize"), isOn: model.settings["mtu_optimize"] as? Bool ?? false) {
                             model.set("mtu_optimize", $0)
                         }
@@ -83,29 +86,25 @@ struct NetworkSettingsView: View {
                         )
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        V2Field(label: model.t("minUploadMtu"), placeholder: "38", text: $minUp, latin: true, icon: "arrow.up")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("maxUploadMtu"), placeholder: "150", text: $maxUp, latin: true, icon: "arrow.up")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("minDownloadMtu"), placeholder: "100", text: $minDown, latin: true, icon: "arrow.down")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("maxDownloadMtu"), placeholder: "500", text: $maxDown, latin: true, icon: "arrow.down")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("mtuParallelism"), placeholder: "16", text: $mtuParallel, latin: true, icon: "square.grid.2x2")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("mtuRetries"), placeholder: "2", text: $mtuRetries, latin: true, icon: "arrow.clockwise")
-                            .padding(.horizontal, 14)
-                        V2Field(label: model.t("mtuTimeout"), placeholder: "2", text: $mtuTimeout, latin: true, icon: "clock")
-                            .padding(.horizontal, 14)
-                        SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") { saveMtuBounds() }
-                            .padding(.horizontal, 14)
-                            .padding(.top, 8)
-                        Mix(text: model.t("tunMtuProbe"), size: 12, color: C.muted)
-                            .padding(.horizontal, 14)
-                            .padding(.top, 8)
-                        SheetActionButton(title: model.t("runMtuOptimize"), primary: true, icon: "waveform.path.ecg") { runMtu() }
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 14)
+                        SettingsDivider()
+                        VStack(alignment: .leading, spacing: 12) {
+                            V2Field(label: model.t("minUploadMtu"), placeholder: "38", text: $minUp, latin: true, icon: "arrow.up")
+                            V2Field(label: model.t("maxUploadMtu"), placeholder: "150", text: $maxUp, latin: true, icon: "arrow.up")
+                            V2Field(label: model.t("minDownloadMtu"), placeholder: "100", text: $minDown, latin: true, icon: "arrow.down")
+                            V2Field(label: model.t("maxDownloadMtu"), placeholder: "500", text: $maxDown, latin: true, icon: "arrow.down")
+                            V2Field(label: model.t("mtuParallelism"), placeholder: "16", text: $mtuParallel, latin: true, icon: "square.grid.2x2")
+                            V2Field(label: model.t("mtuRetries"), placeholder: "2", text: $mtuRetries, latin: true, icon: "arrow.clockwise")
+                            V2Field(label: model.t("mtuTimeout"), placeholder: "2", text: $mtuTimeout, latin: true, icon: "clock")
+                            SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") { saveMtuBounds() }
+                                .padding(.top, 4)
+                        }
+                        .padding(14)
+                        SettingsDivider()
+                        VStack(alignment: .leading, spacing: 10) {
+                            Mix(text: model.t("tunMtuProbe"), size: 12, weight: .semibold, color: C.muted)
+                            SheetActionButton(title: model.t("runMtuOptimize"), primary: true, icon: "waveform.path.ecg") { runMtu() }
+                        }
+                        .padding(14)
                     }
 
                     SettingsSectionLabel(text: model.t("tunnelOptions"))
@@ -156,16 +155,16 @@ struct NetworkSettingsView: View {
                         }
                     }
                     SettingsCard {
-                        V2Field(label: model.t("memoryLimit"), placeholder: "30", text: $memoryLimit, latin: true, icon: "memorychip")
-                        SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
-                            if let v = Int(memoryLimit.trimmingCharacters(in: .whitespaces)) {
-                                model.set("memory_limit_mb", v)
-                                model.showToast(model.t("saved"), tone: .success)
+                        VStack(alignment: .leading, spacing: 12) {
+                            V2Field(label: model.t("memoryLimit"), placeholder: "30", text: $memoryLimit, latin: true, icon: "memorychip")
+                            SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
+                                if let v = Int(memoryLimit.trimmingCharacters(in: .whitespaces)) {
+                                    model.set("memory_limit_mb", v)
+                                    model.showToast(model.t("saved"), tone: .success)
+                                }
                             }
                         }
-                        .padding(.top, 8)
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 14)
+                        .padding(14)
                     }
                 }
                 .padding(.horizontal, PageLayout.horizontal)

@@ -256,8 +256,10 @@ struct DemandRuleSheet: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
-                    SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") { onSave(rule) }
-                    SheetActionButton(title: model.t("cancel"), quiet: true, action: onClose)
+                    VStack(spacing: 10) {
+                        SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") { onSave(rule) }
+                        SheetActionButton(title: model.t("cancel"), quiet: true, action: onClose)
+                    }
                 }
             }
         }

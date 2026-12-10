@@ -36,16 +36,17 @@ struct GeoAssetsView: View {
                             model.set("auto_update", $0)
                         }
                         SettingsDivider()
-                        V2Field(label: model.t("geoAutoInterval"), placeholder: "24", text: $geoInterval, latin: true, icon: "clock")
-                            .padding(.horizontal, 14)
-                        SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
-                            if let h = Int(geoInterval.trimmingCharacters(in: .whitespaces)), h > 0 {
-                                model.set("geo_auto_interval_hours", h)
-                                model.showToast(model.t("saved"), tone: .success)
+                        VStack(alignment: .leading, spacing: 12) {
+                            V2Field(label: model.t("geoAutoInterval"), placeholder: "24", text: $geoInterval, latin: true, icon: "clock")
+                            SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
+                                if let h = Int(geoInterval.trimmingCharacters(in: .whitespaces)), h > 0 {
+                                    model.set("geo_auto_interval_hours", h)
+                                    model.showToast(model.t("saved"), tone: .success)
+                                }
                             }
+                            .padding(.top, 4)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
+                        .padding(14)
                     }
                     SettingsSectionLabel(text: model.t("geoFilesSource"))
                     SettingsCard {

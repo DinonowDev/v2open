@@ -123,7 +123,7 @@ struct AdvancedSettingsView: View {
             AdvancedStatusTile(
                 icon: "icloud",
                 title: model.t("icloud"),
-                value: iCloudShort,
+                value: iCloudShort.components(separatedBy: " (").first ?? iCloudShort,
                 tint: cloudKind == .available ? C.speedUp : C.muted
             )
         }
@@ -131,9 +131,6 @@ struct AdvancedSettingsView: View {
 
     private var proxyShareCard: some View {
         SettingsCard {
-            Mix(text: model.t("proxyShareDesc"), size: 12, color: C.muted)
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
             SettingsToggleRow(title: model.t("lanSharing"), hint: model.t("proxyShareDesc"), isOn: lanOn) {
                 model.set("lan_sharing", $0)
             }
@@ -149,26 +146,32 @@ struct AdvancedSettingsView: View {
                 value: lanIface,
                 options: [("", model.t("sortDefault"))] + lanIfaces.map { ($0, $0) }
             ) { lanIface = $0 }
-            V2Field(label: model.t("socksPort"), placeholder: "10808", text: $socksPort, latin: true, icon: "number")
-                .padding(.horizontal, 14)
-            V2Field(label: model.t("httpPort"), placeholder: "10807", text: $httpPort, latin: true, icon: "number")
-                .padding(.horizontal, 14)
-            SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
-                model.set("lan_iface", lanIface.trimmingCharacters(in: .whitespaces))
-                if let v = Int(socksPort) { model.set("socks_port", v) }
-                if let v = Int(httpPort) { model.set("http_port", v) }
-                model.showToast(model.t("saved"), tone: .success)
+            VStack(alignment: .leading, spacing: 12) {
+                V2Field(label: model.t("socksPort"), placeholder: "10808", text: $socksPort, latin: true, icon: "number")
+                V2Field(label: model.t("httpPort"), placeholder: "10807", text: $httpPort, latin: true, icon: "number")
+                SheetActionButton(title: model.t("save"), primary: true, icon: "checkmark") {
+                    model.set("lan_iface", lanIface.trimmingCharacters(in: .whitespaces))
+                    if let v = Int(socksPort) { model.set("socks_port", v) }
+                    if let v = Int(httpPort) { model.set("http_port", v) }
+                    model.showToast(model.t("saved"), tone: .success)
+                }
+                .padding(.top, 4)
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 14)
         }
     }
 
     private var onDemandCard: some View {
         SettingsCard {
             Mix(text: model.t("onDemandDesc"), size: 12, color: C.muted)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
+                .padding(.bottom, 2)
             SettingsToggleRow(title: model.t("demand"), hint: model.t("onDemandEmpty"), isOn: demandOn) {
                 model.set("on_demand", $0)
             }
@@ -185,8 +188,12 @@ struct AdvancedSettingsView: View {
     private var iCloudCard: some View {
         SettingsCard {
             Mix(text: model.t("icloudDesc"), size: 12, color: C.muted)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
+                .padding(.bottom, 2)
             HStack {
                 Mix(text: model.t("iCloudStatus"), size: 13, color: C.muted)
                 Spacer()
@@ -321,15 +328,16 @@ struct AdvancedSettingsView: View {
                 model.set("mux_enabled", $0)
             }
             if model.settings["mux_enabled"] as? Bool == true {
-                V2Field(label: model.t("muxConcurrency"), placeholder: "8", text: $muxConcurrency, latin: true, icon: "number")
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
-                SheetActionButton(title: model.t("save"), icon: "checkmark") {
-                    if let v = Int(muxConcurrency) { model.set("mux_concurrency", v) }
-                    model.showToast(model.t("saved"), tone: .success)
+                SettingsDivider()
+                VStack(alignment: .leading, spacing: 12) {
+                    V2Field(label: model.t("muxConcurrency"), placeholder: "8", text: $muxConcurrency, latin: true, icon: "number")
+                    SheetActionButton(title: model.t("save"), icon: "checkmark") {
+                        if let v = Int(muxConcurrency) { model.set("mux_concurrency", v) }
+                        model.showToast(model.t("saved"), tone: .success)
+                    }
+                    .padding(.top, 4)
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
+                .padding(14)
             }
             SettingsDivider()
             SettingsSelectRow(
@@ -417,20 +425,23 @@ private struct AdvancedStatusTile: View {
 
     var body: some View {
         let _ = themeLight
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(tint)
-                Mix(text: title, size: 11, weight: .medium, color: C.muted)
-                    .lineLimit(1)
-            }
-            Mix(text: value, size: 12, weight: .semibold)
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(tint.opacity(0.16)))
+            Mix(text: title, size: 11, weight: .medium, color: C.muted)
                 .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Mix(text: value, size: 13, weight: .bold)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
         .background {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(tint.opacity(themeLight ? 0.07 : 0.10))

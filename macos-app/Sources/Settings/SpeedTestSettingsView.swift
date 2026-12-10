@@ -373,22 +373,25 @@ private struct SpeedSettingTile: View {
 
     var body: some View {
         let _ = themeLight
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(tint)
-                Mix(text: title, size: 11, weight: .medium, color: C.muted)
-                    .lineLimit(1)
-            }
-            Text(value)
-                .font(.custom("Inter", size: 13).weight(.semibold))
-                .foregroundStyle(C.text)
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(tint.opacity(0.16)))
+            Mix(text: title, size: 11, weight: .medium, color: C.muted)
                 .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(.custom("Inter", size: 15).weight(.bold))
+                .foregroundStyle(C.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
         .background {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(tint.opacity(themeLight ? 0.07 : 0.10))

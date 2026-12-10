@@ -128,6 +128,8 @@ fun SettingsScreen(model: Model) {
                 SettingsDivider(inset = 58.dp)
                 SettingsNavRow(Icons.Outlined.Description, model.t("logs")) { model.push("logs") }
                 SettingsDivider(inset = 58.dp)
+                SettingsNavRow(Icons.Filled.MedicalServices, model.t("diagnostics")) { model.push("diagnostics") }
+                SettingsDivider(inset = 58.dp)
                 SettingsNavRow(Icons.Outlined.Info, model.t("about")) { model.push("about") }
             }
         }

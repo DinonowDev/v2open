@@ -117,3 +117,35 @@ fn speed_test_measures_inside_the_mobile_tunnel() {
     assert!(plan.connected && plan.in_tunnel);
     cleanup(&dir);
 }
+
+#[test]
+fn diagnostics_use_the_device_facts_from_the_phone() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_VLESS]);
+    core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
+    core.call("mark_connected", &json!({"id": ids[0]})).unwrap();
+    let device = json!({
+        "network": "wifi", "interface": "wlan0", "gateway": "10.0.2.2",
+        "ifaces": [{"name": "wlan0", "ipv4": "10.0.2.16"}, {"name": "tun0", "ipv4": "172.19.0.1"}],
+        "dns_servers": ["10.0.2.3"],
+        "routes": ["default via 10.0.2.2 dev wlan0"],
+        "proxy": {"host": "", "port": 0, "pac": ""}
+    });
+    let d = core.call("diagnostics", &json!({"device": device})).unwrap();
+    assert_eq!(d["network"], "wifi");
+    assert_eq!(d["interface"], "wlan0");
+    assert_eq!(d["gateway"], "10.0.2.2");
+    assert_eq!(d["tun"]["name"], "tun0");
+    assert_eq!(d["ifaces"], json!(["wlan0"]));
+    assert_eq!(d["dns_servers"], json!(["10.0.2.3"]));
+    assert_eq!(d["route_rows"], json!(["default via 10.0.2.2 dev wlan0"]));
+    assert_eq!(d["proxy_info"]["active"], false);
+    assert_eq!(d["connected"], true);
+    assert_eq!(d["profile"], "Demo");
+    // mobile_config leaves the running config in config.json, like the Mac tunnel.
+    assert!(d["config"].as_str().unwrap().contains("\"tun\""), "live config");
+    let files = d["files"].as_array().unwrap();
+    let config = files.iter().find(|f| f["name"] == "config.json").unwrap();
+    assert_eq!(config["exists"], true);
+    cleanup(&dir);
+}

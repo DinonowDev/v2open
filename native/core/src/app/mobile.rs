@@ -80,6 +80,9 @@ impl Core {
         let log_path = self.path.parent().unwrap_or(std::path::Path::new(".")).join("core.log");
         let _ = std::fs::write(&log_path, "");
         config["log"]["output"] = json!(log_path.to_string_lossy());
+        let text = serde_json::to_string(&config).map_err(|e| e.to_string())?;
+        // Like the Mac's `config.json`: Diagnostics shows and lists the config the tunnel runs.
+        let _ = std::fs::write(self.path.parent().unwrap_or(std::path::Path::new(".")).join("config.json"), serde_json::to_string_pretty(&config).unwrap_or_else(|_| text.clone()));
         let profile_name = if profiles.len() > 1 {
             "Smart".to_string()
         } else {
@@ -94,7 +97,7 @@ impl Core {
         self.runtime.profile_name = profile_name.clone();
         self.save();
         Ok(json!({
-            "config": serde_json::to_string(&config).map_err(|e| e.to_string())?,
+            "config": text,
             "profile_name": profile_name,
             "id": chosen,
             "smart": profiles.len() > 1,

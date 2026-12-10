@@ -167,7 +167,7 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `logs` | `{kind?}` access / dns / error. When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
 | `clear_logs` | `{}` |
 | `sidecar_logs` | `{}` |
-| `diagnostics` | `{}` ifaces, tun, files, logging flag |
+| `diagnostics` | `{device?}` ifaces, tun, files, logging flag. Without `device` the core runs the Mac's ifconfig / scutil / netstat / route. The phone app passes `device` = `{network, interface, gateway, ssid, ifaces: [{name, kind?, ipv4, ipv6, up}], dns_servers: [..], routes: [".."], proxy: {host, port, pac}}` from Android's network APIs; the reply has the same keys either way |
 | `processes` | `{}` `{names}` for per-app picker |
 | `clash_status` | `{}` |
 | `clash_select` | `{tag, outbound}` |

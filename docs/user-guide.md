@@ -200,6 +200,8 @@ Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode me
 
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
 
+On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
+
 This is **not** a guarantee of line speed and does not send results to the developer.
 
 ---

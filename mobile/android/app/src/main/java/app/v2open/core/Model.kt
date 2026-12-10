@@ -44,6 +44,8 @@ sealed interface Sheet {
     data class ProfileMenu(val profile: JSONObject) : Sheet
     data class GroupShare(val groupId: String, val share: JSONObject) : Sheet
     data class Qr(val title: String, val link: String) : Sheet
+    /** `ProfileShareSheet`'s lock section: the profile as a `.v2box` with password, note, allowed IDs and expiry. */
+    data class LockShare(val profile: JSONObject) : Sheet
     /** One text field: "rename" / "group_url" (target = group) or "password" (payload = locked import). */
     data class Input(val kind: String, val initial: String = "", val target: JSONObject? = null, val payload: ImportPayload? = null) : Sheet
     /** `CreatorNoteSheet`: the message a shared library carries for whoever imports it. */

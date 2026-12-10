@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -31,6 +33,7 @@ import app.v2open.core.ToastTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private val fileTint = Color(0xFFF5B861)
 
@@ -49,6 +52,7 @@ fun ConfigsSheets(model: Model) {
             is Sheet.ProfileMenu -> ProfileMenuSheet(model, s)
             is Sheet.GroupShare -> GroupShareSheet(model, s)
             is Sheet.Qr -> QrSheet(model, s)
+            is Sheet.LockShare -> LockShareSheet(model, s)
             is Sheet.Input -> InputSheet(model, s)
             is Sheet.Confirm -> ConfirmSheet(model, s)
             is Sheet.Custom -> s.content(this)
@@ -139,10 +143,52 @@ private fun ProfileMenuSheet(model: Model, s: Sheet.ProfileMenu) {
             { AddActionRow(Icons.Filled.QrCode2, model.t("showQr"), tint = C.green, chevron = false) { model.sheet = Sheet.Qr(p.optString("remark"), link) } },
             { AddActionRow(Icons.Outlined.Edit, model.t("edit"), tint = C.cyan, chevron = false) { model.openEditor(p) } },
             { AddActionRow(Icons.Outlined.IosShare, model.t("share"), tint = fileTint, chevron = false) { act { model.share(link) } } },
+            { AddActionRow(Icons.Outlined.Lock, model.t("lockShare"), tint = C.accent, chevron = false) { model.sheet = Sheet.LockShare(p) } },
         ),
     )
     Spacer(Modifier.height(10.dp))
     SheetActionButton(model.t("delete"), danger = true, icon = Icons.Outlined.Delete) { act { model.deleteProfile(id) } }
+}
+
+/** Lock part of the Mac `ProfileShareSheet`: `share_locked` to a `.v2box` file or to the clipboard. */
+@Composable
+private fun LockShareSheet(model: Model, s: Sheet.LockShare) {
+    val p = s.profile
+    val id = p.optString("id")
+    var password by remember(id) { mutableStateOf("") }
+    var note by remember(id) { mutableStateOf("") }
+    var allowed by remember(id) { mutableStateOf("") }
+    var expires by remember(id) { mutableStateOf("") }
+    fun args(): JSONObject {
+        val a = JSONObject().put("id", id).put("password", password).put("note", note).put("allowed_ids", allowed)
+        expires.trim().toLongOrNull()?.let { a.put("expires_at", it) }
+        return a
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) { model.sheet = null; model.exportTo(uri, "share_locked", args(), "${p.optString("remark").ifEmpty { "config" }}.v2box") }
+    }
+    SheetHeader(model.t("lockShare"), p.optString("remark"), close = { model.sheet = null })
+    Column(
+        Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Mix(model.t("passwordOptional"), size = 11, color = C.muted)
+        V2Field(model.t("filePassword"), password, { password = it }, icon = Icons.Filled.Key, secure = true, placeholder = "••••••••")
+        V2Field(model.t("shareNote"), note, { note = it }, icon = Icons.Filled.FormatQuote, latin = false, placeholder = "")
+        V2Field(model.t("allowedIds"), allowed, { allowed = it }, icon = Icons.Outlined.AccountCircle, placeholder = "id1,id2")
+        V2Field(model.t("expiresAt"), expires, { expires = it }, icon = Icons.Outlined.CalendarMonth, placeholder = "unix")
+        Spacer(Modifier.height(4.dp))
+        SheetActionButton(model.t("lockShare"), primary = true, icon = Icons.Outlined.Lock) {
+            save.launch("${p.optString("remark").ifEmpty { "config" }}.v2box")
+        }
+        SheetActionButton(model.t("lockCopy"), icon = Icons.Outlined.ContentCopy) {
+            model.call("share_locked", args()) { response ->
+                model.sheet = null
+                model.copy(response.optJSONObject("data")?.optString("text").orEmpty().ifEmpty { p.optString("link") }, model.t("saved"))
+            }
+        }
+        SheetActionButton(model.t("cancel")) { model.sheet = null }
+    }
 }
 
 @Composable

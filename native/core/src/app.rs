@@ -4,6 +4,7 @@ mod geo;
 mod groups;
 mod share;
 mod logs;
+mod mobile;
 mod offlock;
 mod ping;
 mod speed;
@@ -1171,6 +1172,11 @@ impl Core {
                 clash_http(port, &format!("/proxies/{}/delay?url={}&timeout=4000", percent_encode(name), url))
             }
             "about" => self.about_info(),
+            "mobile_config" => self.mobile_config(
+                args["id"].as_str().unwrap_or(""),
+                args["smart"].as_bool().unwrap_or(false),
+                args["group_id"].as_str().unwrap_or(""),
+            ),
             "mark_connected" => {
                 self.runtime.connected = true;
                 self.runtime.phase = "connected".into();

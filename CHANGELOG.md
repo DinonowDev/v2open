@@ -10,6 +10,7 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 ## [Unreleased]
 
 - Core: `v2core` now builds for Android (and is allowed on iOS) so the mobile apps can share it. On Android the macOS-only interface binding (`IP_BOUND_IF`) is skipped, and `native/core/src/android.rs` exports JNI entry points (`Java_app_v2open_core_V2Core_init` / `_call`) over the same RPC. macOS behaviour is unchanged.
+- Core: new RPC `mobile_config` returns a ready sing-box `tun` config for the mobile apps (run in-process with libbox) without starting any process; configs that need a helper process (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) return `this config type is not supported on mobile yet`.
 
 ## [1.4.0] - 2026-12-10
 

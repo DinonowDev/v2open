@@ -74,6 +74,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | --- | --- | --- |
 | `prepare` | `{id, smart?, group_id?, keep_alive?}` | Writes `config.json`; returns `path`, `socks_port`, `mtu`, `dns`, `engine`, `launch_core`, tunnel flags |
 | `connect` | `{id, smart?, group_id?}` | Spawns engine in-process (dev / fallback) |
+| `mobile_config` | `{id?, smart?, group_id?}` | Mobile apps: sing-box `tun` config as text for libbox (`config`), plus `profile_name`, `id`, `smart`. No processes are started; local SOCKS/HTTP inbounds are left out. Errors: `no profile`, `this config type is not supported on mobile yet` (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) |
 | `mark_connected` | `{id}` | Runtime connected after Packet Tunnel starts |
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |
@@ -83,6 +84,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `speed_progress` | `{}` | Poll async probe |
 
 Swift path: `prepare` → `TunnelManager.connect/reload` → `mark_connected`. If the extension is missing or start fails: `connect`.
+
+Android path: `mobile_config` → libbox in `VpnService` → `mark_connected` (traffic comes from the Clash API, as on the Mac) → `disconnect` when the tunnel stops or fails.
 
 `prepare` / connect may fail with a clear error when **WARP-after-config** is enabled but `warp_chain_id` is empty, invalid, or the same profile as the one being connected. WARP profiles without keys are registered lazily on prepare (including WARP hops inside a **chain** profile).
 

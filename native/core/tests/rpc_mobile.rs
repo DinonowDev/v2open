@@ -1,0 +1,54 @@
+mod common;
+
+use common::core_harness::{cleanup, import_links, open_core, SAMPLE_TROJAN, SAMPLE_VLESS};
+use serde_json::{json, Value};
+
+fn config_of(reply: &Value) -> Value {
+    serde_json::from_str(reply["config"].as_str().expect("config text")).expect("config json")
+}
+
+#[test]
+fn mobile_config_builds_a_tun_config_without_local_listeners() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_VLESS]);
+    let reply = core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
+    assert_eq!(reply["id"].as_str(), Some(ids[0].as_str()));
+    assert_eq!(reply["profile_name"].as_str(), Some("Demo"));
+    assert_eq!(reply["smart"].as_bool(), Some(false));
+    let config = config_of(&reply);
+    let inbounds = config["inbounds"].as_array().unwrap();
+    assert_eq!(inbounds.len(), 1, "only the tun inbound: {inbounds:?}");
+    assert_eq!(inbounds[0]["type"].as_str(), Some("tun"));
+    assert!(config["experimental"]["clash_api"]["external_controller"].as_str().unwrap().starts_with("127.0.0.1:"));
+    assert!(config["outbounds"].as_array().unwrap().iter().any(|o| o["type"].as_str() == Some("vless")));
+    let state = core.call("state", &json!({})).unwrap();
+    assert_eq!(state["settings"]["selected_id"].as_str(), Some(ids[0].as_str()));
+    // The user's own SOCKS/HTTP setting is not touched: only the mobile config drops them.
+    assert_ne!(state["settings"]["socks_enabled"].as_bool(), Some(false));
+    cleanup(&dir);
+}
+
+#[test]
+fn mobile_config_smart_uses_every_ready_profile() {
+    let (mut core, dir) = open_core();
+    import_links(&mut core, &[SAMPLE_VLESS, SAMPLE_TROJAN]);
+    let reply = core.call("mobile_config", &json!({"smart": true})).unwrap();
+    assert_eq!(reply["smart"].as_bool(), Some(true));
+    assert_eq!(reply["profile_name"].as_str(), Some("Smart"));
+    let config = config_of(&reply);
+    let kinds: Vec<&str> = config["outbounds"].as_array().unwrap().iter().filter_map(|o| o["type"].as_str()).collect();
+    assert!(kinds.contains(&"vless") && kinds.contains(&"trojan"), "{kinds:?}");
+    cleanup(&dir);
+}
+
+#[test]
+fn mobile_config_errors() {
+    let (mut core, dir) = open_core();
+    let err = core.call("mobile_config", &json!({})).unwrap_err();
+    assert_eq!(err, "no profile");
+    let ids = import_links(&mut core, &["naive+https://user:pass@example.com:443#Naive"]);
+    assert_eq!(ids.len(), 1);
+    let err = core.call("mobile_config", &json!({"id": ids[0]})).unwrap_err();
+    assert_eq!(err, "this config type is not supported on mobile yet");
+    cleanup(&dir);
+}

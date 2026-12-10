@@ -14,6 +14,8 @@ pub struct SpeedPlan {
     pub endpoint: String,
     pub timeout_secs: u64,
     pub prefer_ipv6: bool,
+    /// The app's own traffic already goes through the VPN (mobile): measure without a local proxy.
+    pub in_tunnel: bool,
 }
 
 pub(super) enum SpeedProxyKind {
@@ -450,7 +452,11 @@ pub(super) fn run_speed_probe_inner(plan: &SpeedPlan, report: bool) -> Result<Va
         "icmp" => return run_latency_probe(plan, report, "icmp"),
         _ => {}
     }
-    let vpn_path = if plan.connected {
+    let vpn_path = if plan.in_tunnel {
+        // Mobile: no local SOCKS/HTTP inbound, but a direct request already leaves through the VPN.
+        let through = SpeedPlan { connected: false, ..plan.clone() };
+        Some(measure_speed(&through, report)?)
+    } else if plan.connected {
         match measure_speed(plan, report) {
             Ok(result) => Some(result),
             Err(_) => None,
@@ -470,6 +476,7 @@ pub(super) fn run_speed_probe_inner(plan: &SpeedPlan, report: bool) -> Result<Va
         endpoint: plan.endpoint.clone(),
         timeout_secs: plan.timeout_secs,
         prefer_ipv6: plan.prefer_ipv6,
+        in_tunnel: false,
     };
 
     let (ping, icmp, jitter, bytes, download_bps, upload_bps, (exit_ip, exit_country, country_code), vpn_active) =
@@ -523,6 +530,7 @@ mod speed_probe_tests {
             endpoint: "https://www.gstatic.com/generate_204".into(),
             timeout_secs: 8,
             prefer_ipv6: false,
+            in_tunnel: false,
         };
         assert!(!plan.connected);
     }
@@ -558,6 +566,7 @@ impl Core {
             endpoint: self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204").to_string(),
             timeout_secs: self.settings["speed_timeout"].as_u64().unwrap_or(8).clamp(2, 60),
             prefer_ipv6: self.settings["prefer_ipv6"].as_bool().unwrap_or(false),
+            in_tunnel: self.runtime.connected && self.runtime.mobile,
         }
     }
 

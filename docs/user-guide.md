@@ -145,7 +145,7 @@ From Settings:
 
 ### WARP
 
-Settings → **WARP** (also in the Add sheet). `warp_create` generates a key with `sing-box generate wg-keypair`, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
+Settings → **WARP** (also in the Add sheet). `warp_create` generates an X25519 key in the core, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

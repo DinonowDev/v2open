@@ -44,6 +44,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `save_profile` | `{profile}` | Create/update one profile object |
 | `warp_create` | `{name?, license?, wow?}` | Registers a Cloudflare WARP account (two for `wow`), saves a `warp` profile; snapshot plus `created_id` |
 | `warp_register` | `{id}` | Replaces the keys of a WARP profile with a newly registered account |
+
+WARP keys are X25519 pairs made in Rust. `mobile_config` drops a noise-only WireGuard `amnezia` block (the phone's sing-box is stock) and errors with `AmneziaWG is not supported on mobile yet` for full AmneziaWG profiles.
 | `warp_license` | `{id, license}` | Applies a WARP+ license to the account behind a WARP profile |
 | `select` | `{id}` | `selected_id` |
 | `delete` | `{id}` | Delete profile or group (id) |
@@ -82,6 +84,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `speed` | `{}` | Blocking speed probe |
 | `speed_start` | `{}` | Start async probe (no Core lock for the whole run) |
 | `speed_progress` | `{}` | Poll async probe |
+
+On mobile (after `mobile_config` and `mark_connected`) the app's own traffic is already in the VPN and there is no local SOCKS/HTTP inbound: HTTP mode measures without a proxy and reports `vpn_active: true`.
 
 Swift path: `prepare` → `TunnelManager.connect/reload` → `mark_connected`. If the extension is missing or start fails: `connect`.
 
@@ -165,7 +169,7 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `logs` | `{kind?}` access / dns / error. When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
 | `clear_logs` | `{}` |
 | `sidecar_logs` | `{}` |
-| `diagnostics` | `{}` ifaces, tun, files, logging flag |
+| `diagnostics` | `{device?}` ifaces, tun, files, logging flag. Without `device` the core runs the Mac's ifconfig / scutil / netstat / route. The phone app passes `device` = `{network, interface, gateway, ssid, ifaces: [{name, kind?, ipv4, ipv6, up}], dns_servers: [..], routes: [".."], proxy: {host, port, pac}}` from Android's network APIs; the reply has the same keys either way |
 | `processes` | `{}` `{names}` for per-app picker |
 | `clash_status` | `{}` |
 | `clash_select` | `{tag, outbound}` |

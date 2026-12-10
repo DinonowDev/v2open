@@ -58,6 +58,7 @@ pub fn alive(pid: u32) -> bool {
 pub fn is_tunnel_iface(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.starts_with("utun")
+        || n.starts_with("tun") // Android VPN interface (tun0)
         || n.starts_with("ipsec")
         || n.starts_with("ppp")
         || n.starts_with("awdl")

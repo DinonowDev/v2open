@@ -55,6 +55,8 @@ struct Runtime {
     net_at: u64,
     tunnel: String,
     engine: String,
+    /// The app runs the tunnel itself (Android / iOS `mobile_config`): its own traffic is inside the VPN.
+    mobile: bool,
 }
 
 impl Default for Runtime {
@@ -81,6 +83,7 @@ impl Default for Runtime {
             net_at: 0,
             tunnel: "admin".into(),
             engine: "sing-box".into(),
+            mobile: false,
         }
     }
 }
@@ -830,7 +833,7 @@ impl Core {
                     return Err("invalid WARP license key".into());
                 }
                 let mut data = crate::warp::blank(args["name"].as_str().unwrap_or(""), license, args["wow"].as_bool().unwrap_or(false));
-                crate::warp::complete(&self.singbox, &mut data)?;
+                crate::warp::complete(&mut data)?;
                 data["link"] = json!(build_link(&data));
                 let gid = self.groups[self.local_group_index()]["id"].as_str().unwrap_or("").to_string();
                 self.insert_profile(&gid, data);
@@ -851,7 +854,7 @@ impl Core {
                     data[key] = json!("");
                 }
                 data["warp_outer"] = json!({});
-                crate::warp::complete(&self.singbox, &mut data)?;
+                crate::warp::complete(&mut data)?;
                 self.store_profile_data(&id, data);
                 Ok(self.state())
             }
@@ -864,7 +867,7 @@ impl Core {
                 let profile = self.find_profile(&id).ok_or("profile not found")?;
                 let mut data = node_data(&profile);
                 if data["private_key"].as_str().unwrap_or("").is_empty() {
-                    crate::warp::complete(&self.singbox, &mut data)?;
+                    crate::warp::complete(&mut data)?;
                 }
                 crate::warp::apply_license(data["warp_id"].as_str().unwrap_or(""), data["warp_token"].as_str().unwrap_or(""), &license)?;
                 data["license"] = json!(license);
@@ -1148,7 +1151,7 @@ impl Core {
                 args["group_id"].as_str().unwrap_or(""),
                 args["keep_alive"].as_bool().unwrap_or(false),
             ),
-            "diagnostics" => self.diagnostics(),
+            "diagnostics" => self.diagnostics(&args),
             "clash_status" => self.clash_status(),
             "clash_select" => {
                 let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
@@ -1763,7 +1766,7 @@ impl Core {
         if !crate::warp::needs_registration(profile) {
             return Ok(false);
         }
-        crate::warp::complete(&self.singbox, profile).map_err(|e| format!("WARP registration failed: {e}"))?;
+        crate::warp::complete(profile).map_err(|e| format!("WARP registration failed: {e}"))?;
         Ok(true)
     }
 
@@ -2576,7 +2579,9 @@ impl Core {
         Ok(json!({"mtu": mtu, "payload": best}))
     }
 
-    fn diagnostics(&self) -> Result<Value, String> {
+    /// `diagnostics {device?}`: the Mac reads the network with ifconfig / scutil / netstat / route;
+    /// the phone app has none of them and passes what Android reports as `device` instead.
+    fn diagnostics(&self, args: &Value) -> Result<Value, String> {
         let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let config = dir.join("config.json");
         let live = fs::read_to_string(&config).unwrap_or_default();
@@ -2585,22 +2590,40 @@ impl Core {
         } else {
             live
         };
-        let net = crate::platform::status();
-        let ifconfig = cmd_text("ifconfig", &["-u"]);
-        let iface_rows = crate::diagnostics::parse_ifconfig(&ifconfig, &net.wifi_iface);
-        let mut ifaces = crate::diagnostics::iface_names_from_rows(&iface_rows);
-        if ifaces.is_empty() {
+        let (net, ifconfig, iface_rows, mut ifaces, proxy_raw, proxy, dns_text, dns_servers, routes_text, route_rows, gateway, route_iface) =
+            if args["device"].is_object() {
+                let facts = crate::diagnostics::device_facts(&args["device"]);
+                let net = crate::platform::NetStatus {
+                    kind: facts.network.clone(),
+                    iface: facts.interface.clone(),
+                    ssid: facts.ssid.clone(),
+                    wifi_iface: if facts.network == "wifi" { facts.interface.clone() } else { String::new() },
+                    ..Default::default()
+                };
+                let ifaces = crate::diagnostics::iface_names_from_rows(&facts.iface_rows);
+                let dns_text = facts.dns_servers.iter().map(|ip| format!("nameserver {ip}")).collect::<Vec<_>>().join("\n");
+                (net, String::new(), facts.iface_rows, ifaces, facts.proxy_raw, facts.proxy_info, dns_text, facts.dns_servers,
+                 facts.routes_text, facts.route_rows, facts.gateway, facts.interface)
+            } else {
+                let net = crate::platform::status();
+                let ifconfig = cmd_text("ifconfig", &["-u"]);
+                let iface_rows = crate::diagnostics::parse_ifconfig(&ifconfig, &net.wifi_iface);
+                let ifaces = crate::diagnostics::iface_names_from_rows(&iface_rows);
+                let proxy_raw = cmd_text("scutil", &["--proxy"]);
+                let proxy = crate::diagnostics::parse_scutil_proxy(&proxy_raw);
+                let dns_text = cmd_text("scutil", &["--dns"]);
+                let dns_servers = crate::diagnostics::parse_dns_nameservers(&dns_text);
+                let routes_text = cmd_text("netstat", &["-nr", "-f", "inet"]);
+                let route_rows = crate::diagnostics::parse_route_rows(&routes_text);
+                let route_get = cmd_text("route", &["-n", "get", "default"]);
+                let (gateway, route_iface) = crate::diagnostics::parse_default_route(&route_get);
+                (net, ifconfig, iface_rows, ifaces, proxy_raw, proxy, dns_text, dns_servers, routes_text, route_rows, gateway, route_iface)
+            };
+        let device = args["device"].is_object();
+        if ifaces.is_empty() && !device {
             ifaces = crate::platform::iface_names();
         }
         let tun = crate::diagnostics::tun_from_rows(&iface_rows);
-        let proxy_raw = cmd_text("scutil", &["--proxy"]);
-        let proxy = crate::diagnostics::parse_scutil_proxy(&proxy_raw);
-        let dns_text = cmd_text("scutil", &["--dns"]);
-        let dns_servers = crate::diagnostics::parse_dns_nameservers(&dns_text);
-        let routes_text = cmd_text("netstat", &["-nr", "-f", "inet"]);
-        let route_rows = crate::diagnostics::parse_route_rows(&routes_text);
-        let route_get = cmd_text("route", &["-n", "get", "default"]);
-        let (gateway, route_iface) = crate::diagnostics::parse_default_route(&route_get);
         let selected = self.find_profile(self.settings["selected_id"].as_str().unwrap_or(""));
         let proto = selected
             .as_ref()
@@ -2683,9 +2706,9 @@ impl Core {
         .map(|(name, path)| crate::diagnostics::file_entry(name, &path))
         .collect::<Vec<_>>();
         Ok(json!({
-            "ssid": if self.runtime.ssid.is_empty() { net.ssid } else { self.runtime.ssid.clone() },
-            "network": if self.runtime.net_kind.is_empty() { net.kind } else { self.runtime.net_kind.clone() },
-            "interface": if self.runtime.net_iface.is_empty() { net.iface.clone() } else { self.runtime.net_iface.clone() },
+            "ssid": if self.runtime.ssid.is_empty() || device { net.ssid } else { self.runtime.ssid.clone() },
+            "network": if self.runtime.net_kind.is_empty() || device { net.kind } else { self.runtime.net_kind.clone() },
+            "interface": if self.runtime.net_iface.is_empty() || device { net.iface.clone() } else { self.runtime.net_iface.clone() },
             "wifi_iface": net.wifi_iface,
             "gateway": gateway,
             "route_iface": route_iface,

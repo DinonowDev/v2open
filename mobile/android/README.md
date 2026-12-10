@@ -36,6 +36,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | libbox from sing-box extended (same as the Mac): AmneziaWG, WARP noise | done (phase 5d) |
 | Xray engine (`libxray.so` in front of sing-box, as on the Mac) and Xray advanced | done (phase 5e) |
 | Tools page (`ToolsScreen`, Settings → Tools): snapshot, shortcuts, lock backup / open locked file (`seal`/`unseal`), lock / unlock group, copy Xray JSON; config menu → Lock and Share (`share_locked` to a `.v2box` or the clipboard) | done (phase 5f) |
+| Network page (`NetworkScreen`, Settings → Network → Network): tunnel MTU, enforce routes, include local, XHTTP optimization, logging, MTU optimizer (on connect, last result, run). No SOCKS/HTTP/LAN/Clash port (no local listeners on the phone) | done (phase 5g) |
 | More protocols (sidecars: OpenVPN, DNSTT, naive, SSR, …) | later |
 
 ## Layout
@@ -43,4 +44,4 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 - `core/V2Core.kt` — JNI bridge (`native/core/src/android.rs`), same `{ok, data | error}` envelope as `V2RPC.swift`.
 - `core/Model.kt` — state, navigation and locale lookup (port of `Model.swift` / `LocaleStore.swift`); core calls run on `Dispatchers.IO`.
 - `vpn/BoxVpnService.kt` — `VpnService` + libbox `PlatformInterface` (opens the tun, protects sockets, reports the default network). Config comes from the core's `mobile_config` RPC.
-- `ui/` — one file per macOS counterpart: `Theme.kt`, `Type.kt` (`Mix`), `Components.kt`, `HomeScreen.kt`, `ConfigsScreen.kt` + `ConfigsSheets.kt` (the Mac sheets), `Sheets.kt` (`SheetCard`, `SheetHeader`, add tiles/rows), `Qr.kt` (CameraX + ZXing scan/draw), `SettingsScreen.kt`, `AboutScreen.kt`, `ToolsScreen.kt`. Pushed pages (`model.push`) render from `Root.kt`.
+- `ui/` — one file per macOS counterpart: `Theme.kt`, `Type.kt` (`Mix`), `Components.kt`, `HomeScreen.kt`, `ConfigsScreen.kt` + `ConfigsSheets.kt` (the Mac sheets), `Sheets.kt` (`SheetCard`, `SheetHeader`, add tiles/rows), `Qr.kt` (CameraX + ZXing scan/draw), `SettingsScreen.kt`, `AboutScreen.kt`, `ToolsScreen.kt`, `NetworkScreen.kt`. Pushed pages (`model.push`) render from `Root.kt`.

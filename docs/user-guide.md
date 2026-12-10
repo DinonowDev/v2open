@@ -136,6 +136,7 @@ From Settings:
 - **About → Engine updates** — download stock **sing-box** to `~/Library/Application Support/V2Open/engines/sing-box-upstream` and Xray to `engines/xray`. Setting `singbox_engine`: `bundled` (default extended in the app) or `upstream` (downloaded stock). Reconnect after switching or updating.
 - **DNS** — `remote_dns`, `domestic_dns`, `query_strategy`, `dns_cache`, `dns_split` (`none` / `ir` / `cn` / …), FakeDNS, hosts file, DNS item catalog (`save_dns_item`, `set_active_dns`).
 - **Inbounds / network** — SOCKS/HTTP ports, LAN sharing, Clash API port (`clash_port`, default 9097), MTU, include local/all/APNs/cellular, kill switch, fragment, sniffing.
+- **MTU optimizer** — **Run MTU test** finds the largest packet your path carries and sets the tunnel MTU (576–1500); **Optimize MTU on connect** runs it after each connect. If the test endpoint does not answer, the MTU is left as it was. The **Min upload / Max download MTU** fields above it belong to MasterDNS and do not limit this test. On Android the same page is Settings → Network → Network, without the SOCKS/HTTP/LAN ports (the phone tunnel has no local listeners).
 - **Speed test settings** — `speed_mode` `http` / `tcp` / `icmp`, `speed_endpoint`, `speed_timeout`, `speed_concurrency`.
 - **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN.
 - **Clash API** — `clash_status`, `clash_select`, `clash_delay`, `clash_close`.

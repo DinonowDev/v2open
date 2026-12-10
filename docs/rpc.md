@@ -130,7 +130,7 @@ Android path: `mobile_config` → libbox in `VpnService` → `mark_connected` (t
 | `save_dns_item` | `{item}` |
 | `delete_dns_item` | `{id}` |
 | `set_active_dns` | `{id, role}` role = remote / domestic |
-| `optimize_mtu` | `{…}` uses `mtu_*` settings |
+| `optimize_mtu` | `{}` → `{result: {mtu, payload}, state}`. Binary search for the largest POST body (456–1380 bytes) `speed_endpoint` answers; stores `mtu` = payload + 120 (576–1500) and `mtu_last_result`. `min_upload_mtu` / `max_download_mtu` are MasterDNS flags and do not limit it. Error `the MTU test endpoint did not answer` (MTU unchanged) when not even the smallest body got through. Runs without the core lock. Through the local HTTP inbound while connected on the Mac; direct on mobile (the app already uses the VPN). With `mtu_optimize_on_connect`, `mark_connected` runs the same search afterwards (tunnel mode, or always on mobile) and keeps the MTU if it gets no answer. |
 | `save_xray_advanced` | `{…}` Xray policy, observatory, probe fields, and optional `xray_noise_enabled` / `xray_noises` |
 | `save_xray_balancer` | `{balancer}` |
 | `delete_xray_balancer` | `{id}` |

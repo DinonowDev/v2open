@@ -788,11 +788,6 @@ impl Core {
                 self.save();
                 Ok(self.state())
             }
-            "optimize_mtu" => {
-                let result = self.optimize_mtu()?;
-                self.save();
-                Ok(json!({"result": result, "state": self.state()}))
-            }
             "save_xray_advanced" => {
                 for key in [
                     "xray_policy_level",
@@ -1197,12 +1192,6 @@ impl Core {
                     self.runtime.profile_name = profile["remark"].as_str().unwrap_or("").to_string();
                 }
                 self.watch_traffic();
-                if self.settings["mtu_optimize_on_connect"].as_bool().unwrap_or(false)
-                    && self.settings["mode"].as_str().unwrap_or("tun") == "tun"
-                {
-                    let _ = self.optimize_mtu();
-                    self.save();
-                }
                 Ok(self.state())
             }
             "processes" => Ok(json!({"names": process_names()})),
@@ -2560,36 +2549,32 @@ impl Core {
             .unwrap_or_else(|| self.settings["auto_update"].as_bool().unwrap_or(false))
     }
 
-    fn optimize_mtu(&mut self) -> Result<Value, String> {
-        let floor = self.settings["min_upload_mtu"].as_u64().unwrap_or(576).max(576) as usize;
-        let ceiling = self
-            .settings["max_download_mtu"]
-            .as_u64()
-            .unwrap_or(1500)
-            .clamp(900, 9000) as usize;
-        let url = self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204");
-        let timeout = Duration::from_secs(self.settings["speed_timeout"].as_u64().unwrap_or(8));
-        let http_port = self.settings["http_port"].as_u64().unwrap_or(10807);
-        let use_proxy = self.runtime.connected;
-        let mut lo = floor;
-        let mut hi = ceiling;
-        let mut best = floor;
-        while lo <= hi {
-            let mid = lo + (hi - lo) / 2;
-            if mtu_probe_post(url, mid, timeout, use_proxy, http_port) {
-                best = mid;
-                lo = mid + 1;
-            } else {
-                if mid == 0 {
-                    break;
-                }
-                hi = mid - 1;
-            }
+    /// What the MTU search needs, copied out under the lock (see `offlock.rs`).
+    pub(crate) fn mtu_probe(&self) -> MtuProbe {
+        // On the phone the app's own sockets already go through the VPN, and the mobile tunnel
+        // has no local HTTP inbound to aim at.
+        let use_proxy = self.runtime.connected && !self.runtime.mobile;
+        MtuProbe {
+            url: self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204").to_string(),
+            timeout: Duration::from_secs(self.settings["speed_timeout"].as_u64().unwrap_or(8)),
+            http_port: use_proxy.then(|| self.settings["http_port"].as_u64().unwrap_or(10807)),
         }
-        let mtu = (best + 120).min(1500).max(576) as u64;
+    }
+
+    /// Stores the payload `run_mtu_probe` found as the tunnel MTU.
+    pub(crate) fn store_mtu(&mut self, best: usize) -> Value {
+        let mtu = (best + MTU_OVERHEAD).clamp(576, 1500) as u64;
         self.settings["mtu"] = json!(mtu);
         self.settings["mtu_last_result"] = json!(mtu);
-        Ok(json!({"mtu": mtu, "payload": best}))
+        self.save();
+        json!({"mtu": mtu, "payload": best})
+    }
+
+    /// `mark_connected` runs the MTU search afterwards when `mtu_optimize_on_connect` is on and
+    /// the app runs a tunnel (always on the phone).
+    pub(crate) fn mtu_on_connect(&self) -> bool {
+        self.settings["mtu_optimize_on_connect"].as_bool().unwrap_or(false)
+            && (self.runtime.mobile || self.settings["mode"].as_str().unwrap_or("tun") == "tun")
     }
 
     /// `diagnostics {device?}`: the Mac reads the network with ifconfig / scutil / netstat / route;
@@ -3090,6 +3075,41 @@ fn install_rules(dir: &Path) {
 
 pub fn support_dir() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join("Library/Application Support/V2Open")
+}
+
+/// Inputs of the MTU binary search; `http_port` is set when the probe goes through the local proxy.
+pub(crate) struct MtuProbe {
+    url: String,
+    timeout: Duration,
+    http_port: Option<u64>,
+}
+
+/// Bytes the tunnel MTU adds on top of the largest POST body that got through.
+const MTU_OVERHEAD: usize = 120;
+/// Body sizes the search tries: the stored MTU (body + 120) ends up between 576 and 1500. Its own
+/// range: `min_upload_mtu` / `max_download_mtu` are MasterDNS flags (see `sidecar.rs`).
+const MTU_PAYLOAD_MIN: usize = 576 - MTU_OVERHEAD;
+const MTU_PAYLOAD_MAX: usize = 1500 - MTU_OVERHEAD;
+
+pub(crate) const ERR_MTU_NO_ANSWER: &str = "the MTU test endpoint did not answer";
+
+/// Binary search for the largest POST body that still gets an answer; `None` when not even the
+/// smallest one did (offline, endpoint down), so the MTU is left alone. Slow (one request per
+/// step, each up to `timeout`), so it runs without the core lock.
+pub(crate) fn run_mtu_probe(probe: &MtuProbe) -> Option<usize> {
+    let mut lo = MTU_PAYLOAD_MIN;
+    let mut hi = MTU_PAYLOAD_MAX;
+    let mut best = None;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        if mtu_probe_post(&probe.url, mid, probe.timeout, probe.http_port.is_some(), probe.http_port.unwrap_or(0)) {
+            best = Some(mid);
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    best
 }
 
 fn mtu_probe_post(url: &str, payload_bytes: usize, timeout: Duration, via_proxy: bool, http_port: u64) -> bool {

@@ -33,7 +33,7 @@ import org.json.JSONObject
 /**
  * Port of `ToolsView` ("more"): connection snapshot, shortcuts to the tool pages and the catalog
  * tools (lock backup / open locked file, lock / unlock a group, copy Xray JSON).
- * Mac-only shortcuts (Advanced, Clash API, On-Demand, Inbounds, iCloud) are left out; Android has no
+ * Mac-only shortcuts (Advanced, Clash API, On-Demand, iCloud) are left out; Inbounds opens the Network page; Android has no
  * LAN sharing, so its tile shows the app tunnel instead.
  */
 @Composable
@@ -86,6 +86,7 @@ fun ToolsScreen(model: Model) {
                         Shortcut(Icons.Filled.MedicalServices, model.t("diagnostics"), C.green) { model.push("diagnostics") },
                         Shortcut(Icons.Filled.Apps, model.t("apps"), C.pingWarn) { model.push("apps") },
                         Shortcut(Icons.Filled.History, model.t("backup"), C.cyan) { model.push("backup") },
+                        Shortcut(Icons.Filled.SettingsEthernet, model.t("networkSection"), C.green) { model.push("network_settings") },
                     ),
                 )
             }

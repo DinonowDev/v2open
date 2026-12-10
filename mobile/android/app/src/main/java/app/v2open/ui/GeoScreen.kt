@@ -23,7 +23,6 @@ import app.v2open.core.Model
 import app.v2open.core.Sheet
 import app.v2open.core.ToastTone
 import org.json.JSONObject
-import java.util.Date
 import java.util.Locale
 
 private fun isRuleSet(asset: JSONObject) = asset.optString("kind") == "srs" || asset.optString("name").endsWith(".srs")
@@ -161,9 +160,7 @@ private fun assetSubtitle(model: Model, asset: JSONObject): String {
     }
     val updated = asset.optLong("updated_at")
     if (updated <= 0) return sizeText
-    // Like the Mac's fa_IR formatter: Persian (solar Hijri) calendar in Persian, Gregorian otherwise.
-    val locale = if (model.language == "fa") android.icu.util.ULocale("fa_IR@calendar=persian") else android.icu.util.ULocale.US
-    return "$sizeText · " + android.icu.text.DateFormat.getDateTimeInstance(android.icu.text.DateFormat.MEDIUM, android.icu.text.DateFormat.SHORT, locale).format(Date(updated * 1000))
+    return "$sizeText · " + formatDateTime(model.language, updated)
 }
 
 @Composable

@@ -52,6 +52,11 @@ fun ConfigsSheets(model: Model) {
             is Sheet.Input -> InputSheet(model, s)
             is Sheet.Confirm -> ConfirmSheet(model, s)
             is Sheet.Custom -> s.content(this)
+            is Sheet.Note -> {
+                SheetHeader(model.t("creatorMessage"), close = close)
+                Mix(s.text, size = 14, modifier = Modifier.padding(bottom = 14.dp))
+                SheetActionButton(model.t("save"), primary = true, icon = Icons.Filled.Check, onClick = close)
+            }
             null -> {}
         }
     }
@@ -216,6 +221,6 @@ private fun InputSheet(model: Model, s: Sheet.Input) {
 @Composable
 private fun ConfirmSheet(model: Model, s: Sheet.Confirm) {
     SheetHeader(s.title, s.message)
-    SheetActionButton(s.confirm ?: model.t("delete"), danger = true, icon = Icons.Outlined.Delete) { model.sheet = null; s.action() }
+    SheetActionButton(s.confirm ?: model.t("delete"), danger = true, icon = s.icon ?: Icons.Outlined.Delete) { model.sheet = null; s.action() }
     SheetActionButton(model.t("cancel"), Modifier.padding(top = 8.dp)) { model.sheet = null }
 }

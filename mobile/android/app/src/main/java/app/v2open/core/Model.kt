@@ -12,6 +12,8 @@ import app.v2open.vpn.BoxVpnService
 import app.v2open.vpn.VpnState
 import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -41,8 +43,16 @@ sealed interface Sheet {
     data class Qr(val title: String, val link: String) : Sheet
     /** One text field: "rename" / "group_url" (target = group) or "password" (payload = locked import). */
     data class Input(val kind: String, val initial: String = "", val target: JSONObject? = null, val payload: ImportPayload? = null) : Sheet
-    /** [confirm] labels the red button; null means "Delete". */
-    data class Confirm(val title: String, val message: String, val confirm: String? = null, val action: () -> Unit) : Sheet
+    /** `CreatorNoteSheet`: the message a shared library carries for whoever imports it. */
+    data class Note(val text: String) : Sheet
+    /** [confirm] labels the red button; null means "Delete". [icon] defaults to the trash can. */
+    data class Confirm(
+        val title: String,
+        val message: String,
+        val confirm: String? = null,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+        val action: () -> Unit,
+    ) : Sheet
     /** A sheet a settings page draws itself (route set name, presets, DNS server editor, …). */
     data class Custom(val key: String, val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) : Sheet
 }
@@ -334,6 +344,64 @@ class Model(private val context: Context) {
     val routes: List<JSONObject> get() = state.optJSONArray("routes").objects()
     val routeSets: List<JSONObject> get() = state.optJSONArray("route_sets").objects()
     val geoAssets: List<JSONObject> get() = state.optJSONArray("geo_assets").objects()
+    val backups: List<JSONObject> get() = state.optJSONArray("backups").objects()
+
+    /** One RPC off the main thread, for pages that read data the state does not carry (Logs). */
+    suspend fun rpcNow(method: String, args: JSONObject = JSONObject()): JSONObject = io { V2Core.rpc(method, args) }
+
+    /**
+     * The Mac's NSSavePanel flow on Android: the core writes [method]'s file into the cache
+     * (`path` arg), then it is copied to the document the user picked.
+     */
+    fun exportTo(uri: Uri, method: String, args: JSONObject, fileName: String) {
+        scope.launch {
+            val temp = File(context.cacheDir, fileName)
+            val response = io { V2Core.rpc(method, JSONObject(args.toString()).put("path", temp.path)) }
+            if (!response.optBoolean("ok")) {
+                // The picker already created an empty document; do not leave it behind.
+                io { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            val copied = io {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out -> temp.inputStream().use { it.copyTo(out) } }
+                    temp.delete()
+                }.isSuccess
+            }
+            showToast(if (copied) t("saved") else t("failed"), if (copied) ToastTone.Success else ToastTone.Error)
+        }
+    }
+
+    /** Writes [text] to the picked document (log export). */
+    fun writeTo(uri: Uri, text: String) {
+        scope.launch {
+            val ok = io { runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } }.isSuccess }
+            showToast(if (ok) t("saved") else t("failed"), if (ok) ToastTone.Success else ToastTone.Error)
+        }
+    }
+
+    /** The Mac's NSOpenPanel flow: the picked file is copied to the cache and [method] reads it from `path`. */
+    fun importFrom(uri: Uri, method: String, args: JSONObject = JSONObject()) {
+        scope.launch {
+            val temp = io {
+                val target = File(context.cacheDir, "import-" + System.nanoTime())
+                runCatching { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } }
+                    .getOrNull()?.let { target }
+            }
+            if (temp == null) { showToast(t("wrong"), ToastTone.Warning); return@launch }
+            val response = io { V2Core.rpc(method, JSONObject(args.toString()).put("path", temp.path)) }
+            temp.delete()
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            merge(response)
+            showToast(t("imported"), ToastTone.Success)
+            val note = response.optJSONObject("data")?.optString("import_note").orEmpty().trim()
+            if (note.isNotEmpty()) sheet = Sheet.Note(note)
+        }
+    }
 
     /** Rule open on the "route_editor" page; null fields mean a new rule. */
     var routeDraft by mutableStateOf(JSONObject())
@@ -435,7 +503,8 @@ class Model(private val context: Context) {
     /** `reset` (settings to defaults, configs kept) or `erase` (configs removed), after a confirm sheet. */
     fun confirmWipe(method: String) {
         val title = t(method)
-        sheet = Sheet.Confirm(title, t(if (method == "reset") "confirmReset" else "confirmErase"), confirm = title) {
+        val icon = if (method == "reset") Icons.Filled.Restore else null
+        sheet = Sheet.Confirm(title, t(if (method == "reset") "confirmReset" else "confirmErase"), confirm = title, icon = icon) {
             rpc(method) { response ->
                 merge(response)
                 showToast(t("saved"), ToastTone.Success)

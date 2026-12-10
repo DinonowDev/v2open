@@ -114,6 +114,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             VpnState.set(VpnStatus.Started)
         } catch (e: Throwable) {
             Log.e(TAG, "start failed", e)
+            // The Logs page reads core.log; a start error never reaches sing-box's own log.
+            runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR start failed: ${e.message ?: e}\n") }
             VpnState.set(VpnStatus.Failed(e.message ?: e.toString()))
             main.post { shutdown(keepStatus = true) }
         }

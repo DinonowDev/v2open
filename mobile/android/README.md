@@ -26,7 +26,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | OpenVPN import, Warp page | later |
 | Settings page: language, log level, theme, glassy cards, button size, reset appearance, insecure/IPv6, device ID, send HWID, Mux, throughput test, Smart Connect strategy, reset/erase, About | done (phase 3a) |
 | Routing (route sets, presets, Clash rules, rule editor), DNS (servers, hosts), geo files and rule sets | done (phase 3c) |
-| Backup/restore, logs | phase 3d (next) |
+| Backup/restore (`.v2box` export/import, restore, rename, delete), logs (tabs, filter, live, copy/export/clear) | done (phase 3d) |
 | Speed test | later |
 
 ## Layout

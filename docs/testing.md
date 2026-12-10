@@ -165,7 +165,7 @@ mobile/android/build-libbox.sh                       # app/libs/libbox.aar from 
 (cd mobile/android && ./gradlew assembleDebug)       # APK in app/build/outputs/apk/debug
 ```
 
-`tests/rpc_mobile.rs` covers the `mobile_config` RPC (tun-only config, Smart, error strings). The Android app itself has no automated tests yet; check it by hand on the emulator against the Mac screenshots from `./scripts/test-ui.sh` (Home, Configs, Settings in EN, FA/RTL and light).
+`tests/rpc_mobile.rs` covers the `mobile_config` RPC (tun-only config, Smart, error strings, sing-box log to `core.log`). `src/zipper.rs` unit tests cover the in-process `.v2box` zip (round trip with and without password, wrong password, CRC/DOS date, and interop with the system `zip`/`unzip` when installed). The Android app itself has no automated tests yet; check it by hand on the emulator against the Mac screenshots from `./scripts/test-ui.sh` (Home, Configs, Settings in EN, FA/RTL and light).
 
 Manual Android checks on the emulator (loopback, no real configs): run a local sing-box Shadowsocks server on the Mac (`127.0.0.1`, any port), import `ss://…@10.0.2.2:<port>` with `adb shell am start -a android.intent.action.VIEW -d 'v2open://import?text=<url-encoded link>'`, then
 - Connect / Disconnect from Home: the VPN key icon appears, the SS server logs connections, `adb shell ip addr show tun0` is gone after Disconnect.
@@ -173,6 +173,7 @@ Manual Android checks on the emulator (loopback, no real configs): run a local s
 - Settings: change each select/toggle and check `adb shell run-as app.v2open cat files/V2Open/library.json` (`settings`); Mux concurrency saves only with Save; Reset settings keeps every config; About shows the app, libbox and Android versions.
 - Editor: config menu → Edit, change name and port, Save; `library.json` has the new remark, an int port and a rebuilt link. Add → Manual config saves a new VLESS config; switching to Chain and adding a hop stores it under `data.chain`.
 - Routing / DNS / Geo (Settings → Network): load the Iran preset, toggle a rule and edit its matchers, then check `routes` in `library.json`; DNS page hosts and the DNS servers page active pickers and server editor save to `settings`; on Geo files, Update one rule set (needs internet) and its date changes; leaving a sub-page returns Settings to the same scroll position.
+- Backup / Logs (Settings → Data): Create backup, Rename, Restore (confirm sheet), Delete; Export library with password `test1234` to Downloads and check it on the Mac with `unzip -P test1234 -l`; Import library with a wrong and then the right password. Connect with log level Info, open Logs: the error tab shows `core.log` with **On disk**, level filter Error keeps only ERROR lines, Clear empties it.
 
 `./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
 

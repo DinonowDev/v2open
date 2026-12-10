@@ -40,3 +40,9 @@ fun formatElapsed(seconds: Long): String {
 /** Wrapped in a left-to-right isolate so "12/10/26, 6:46 PM" keeps its order inside RTL text. */
 fun shortDateTime(unixSeconds: Long): String =
     "\u2066" + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(unixSeconds * 1000)) + "\u2069"
+
+/** Like the Mac's fa_IR formatter: Persian (solar Hijri) calendar in Persian, Gregorian otherwise. */
+fun formatDateTime(language: String, epochSeconds: Long): String {
+    val locale = if (language == "fa") android.icu.util.ULocale("fa_IR@calendar=persian") else android.icu.util.ULocale.US
+    return android.icu.text.DateFormat.getDateTimeInstance(android.icu.text.DateFormat.MEDIUM, android.icu.text.DateFormat.SHORT, locale).format(Date(epochSeconds * 1000))
+}

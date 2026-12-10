@@ -738,5 +738,6 @@
   "wrongPassword": "Sai mật khẩu",
   "aboutTaglineMobile": "Ứng dụng cục bộ. Cấu hình của bạn ở lại trên thiết bị này.",
   "import": "Nhập",
-  "name": "Tên"
+  "name": "Tên",
+  "confirmDeleteBackup": "Xóa bản sao lưu này? Không thể hoàn tác."
 }

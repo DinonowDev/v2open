@@ -61,8 +61,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `save_profile_file` | `{id, path}` | Writes the file the profile was imported from (its `source_file`) unchanged. Errors: `path is required`, `profile not found`, `group is locked`, `file not found` |
 | `save_group_file` | `{id, index, path}` | Writes the original imported file unchanged. Errors: `path is required`, `file not found`, `group not found`, `group is locked` |
 | `export_ovpn` | `{id, path?}` | `{text, file_name, path}`: a standalone `.ovpn` for an OpenVPN profile (stored config, `# V2Open-Name:` hint, saved login as inline `<auth-user-pass>`); writes it when `path` is set. Errors: `profile not found`, `not an OpenVPN profile`, `group is locked`, `this OpenVPN profile has no config; import the .ovpn file again` |
-| `export_package` | `{…}` | Catalog package |
-| `import_package` | `{text or path, password?}` | Inverse of export |
+| `export_package` | `{…}` | Catalog package. The `.v2box` zip is written in-process (no system `zip`); with a password of 4+ characters entries use ZipCrypto |
+| `import_package` | `{text or path, password?}` | Inverse of export; unzipped in-process. Error: `wrong password or the archive is not a zip` |
 | `share_locked` | `{id?, password}` | Sealed `.v2box` (vault magic `V2OPEN1`) |
 | `seal` / `unseal` | `{password, …}` | Vault helpers |
 
@@ -162,7 +162,7 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `rename_backup` | `{id, name}` |
 | `export_backup` | `{id}` |
 | `import_backup` | `{text, password?}` |
-| `logs` | `{kind?}` access / dns / error |
+| `logs` | `{kind?}` access / dns / error. When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
 | `clear_logs` | `{}` |
 | `sidecar_logs` | `{}` |
 | `diagnostics` | `{}` ifaces, tun, files, logging flag |

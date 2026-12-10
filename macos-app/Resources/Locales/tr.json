@@ -738,5 +738,6 @@
   "wrongPassword": "Yanlış parola",
   "aboutTaglineMobile": "Yerel bir istemci. Yapılandırmalarınız bu cihazda kalır.",
   "import": "İçe aktar",
-  "name": "Ad"
+  "name": "Ad",
+  "confirmDeleteBackup": "Bu yedek silinsin mi? Bu işlem geri alınamaz."
 }

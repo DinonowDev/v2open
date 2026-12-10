@@ -52,6 +52,8 @@ fun Root(model: Model) {
                 pages.SaveableStateProvider(path) {
                 when (model.stack.lastOrNull() ?: model.page) {
                     "about" -> AboutScreen(model)
+                    "backup" -> BackupScreen(model)
+                    "logs" -> LogsScreen(model)
                     "editor" -> EditorScreen(model)
                     "routing" -> RoutingScreen(model)
                     "route_editor" -> RouteEditorScreen(model)

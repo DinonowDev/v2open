@@ -738,5 +738,6 @@
   "wrongPassword": "Kata sandi salah",
   "aboutTaglineMobile": "Klien lokal. Konfigurasi Anda tetap di perangkat ini.",
   "import": "Impor",
-  "name": "Nama"
+  "name": "Nama",
+  "confirmDeleteBackup": "Hapus cadangan ini? Tindakan ini tidak bisa dibatalkan."
 }

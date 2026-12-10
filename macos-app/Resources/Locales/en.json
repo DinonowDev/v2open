@@ -738,5 +738,6 @@
   "wrongPassword": "Wrong password",
   "aboutTaglineMobile": "A local client. Your configs stay on this device.",
   "import": "Import",
-  "name": "Name"
+  "name": "Name",
+  "confirmDeleteBackup": "Delete this backup? This cannot be undone."
 }

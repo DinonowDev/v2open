@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -99,9 +100,13 @@ fun SettingsScreen(model: Model) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsSectionLabel(model.t("dataSection"))
             SettingsCard {
+                SettingsNavRow(Icons.Filled.History, model.t("backup")) { model.push("backup") }
+                SettingsDivider(inset = 58.dp)
                 SettingsNavRow(Icons.Filled.Restore, model.t("reset"), tint = Color(0xFFFFB861), chevron = false) { model.confirmWipe("reset") }
                 SettingsDivider(inset = 58.dp)
                 SettingsNavRow(Icons.Outlined.DeleteOutline, model.t("erase"), tint = Color(0xFFFF5C73), chevron = false) { model.confirmWipe("erase") }
+                SettingsDivider(inset = 58.dp)
+                SettingsNavRow(Icons.Outlined.Description, model.t("logs")) { model.push("logs") }
                 SettingsDivider(inset = 58.dp)
                 SettingsNavRow(Icons.Outlined.Info, model.t("about")) { model.push("about") }
             }

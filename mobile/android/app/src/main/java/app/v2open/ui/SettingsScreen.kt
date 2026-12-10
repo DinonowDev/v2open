@@ -80,6 +80,13 @@ fun SettingsScreen(model: Model) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsSectionLabel(model.t("configs"))
             SettingsCard {
+                SettingsToggleRow(model.t("subAutoUpdate"), model.t("subLastUpdate"), s.optBoolean("sub_auto_update", false)) { model.set("sub_auto_update", it) }
+                SettingsDivider()
+                SettingsSelectRow(
+                    model.t("subAutoInterval"), Icons.Filled.Schedule, s.optInt("sub_auto_interval_hours", 24).toString(),
+                    listOf("6", "12", "24", "48", "72").map { it to it },
+                ) { model.set("sub_auto_interval_hours", it.toInt()) }
+                SettingsDivider()
                 SettingsToggleRow(model.t("throughputTest"), model.t("benchHint"), s.optBoolean("throughput_test", false)) { model.set("throughput_test", it) }
                 SettingsDivider()
                 SettingsToggleRow(model.t("smartConnect"), model.t("smartConnectHint"), s.optBoolean("smart_connect", false)) { model.set("smart_connect", it) }

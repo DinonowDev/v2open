@@ -28,7 +28,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 | Routing (route sets, presets, Clash rules, rule editor), DNS (servers, hosts), geo files and rule sets | done (phase 3c) |
 | Backup/restore (`.v2box` export/import, restore, rename, delete), logs (tabs, filter, live, copy/export/clear) | done (phase 3d) |
 | App tunnel (per-app VPN), Quick Settings tile, start on boot, always-on VPN | done (phase 4a) |
-| Home-screen widget, background subscription refresh | phase 4b (next) |
+| Home-screen widget, background subscription and geo refresh (JobScheduler) | done (phase 4b) |
 | Speed test | later |
 
 ## Layout

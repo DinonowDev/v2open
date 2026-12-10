@@ -37,6 +37,35 @@ object Tunnel {
         return V2Core.rpc("state").optJSONObject("data")?.optJSONObject("runtime")?.optString("profile_name").orEmpty()
     }
 
+    /** Remark of the selected config, for the widget when nothing runs. */
+    fun selectedName(context: Context): String {
+        ensureCore(context)
+        val state = V2Core.rpc("state").optJSONObject("data") ?: return ""
+        val id = state.optJSONObject("settings")?.optString("selected_id").orEmpty()
+        if (id.isEmpty()) return ""
+        val groups = state.optJSONArray("groups") ?: return ""
+        for (g in 0 until groups.length()) {
+            val profiles = groups.optJSONObject(g)?.optJSONArray("profiles") ?: continue
+            for (p in 0 until profiles.length()) {
+                val profile = profiles.optJSONObject(p) ?: continue
+                if (profile.optString("id") == id) return profile.optString("remark")
+            }
+        }
+        return ""
+    }
+
+    /**
+     * Tile and widget tap: disconnects when running, else connects in the background.
+     * Blocking; returns an error to show, or null.
+     */
+    fun toggle(context: Context): String? {
+        if (running) {
+            BoxVpnService.stop(context)
+            return null
+        }
+        return start(context)
+    }
+
     /** Builds the sing-box config (`mobile_config`) and writes it for the service. Blocking. */
     fun plan(context: Context, smart: Boolean? = null): Result<Plan> {
         ensureCore(context)

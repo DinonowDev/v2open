@@ -61,7 +61,7 @@ class VpnTileService : TileService() {
             return
         }
         Thread({
-            val error = Tunnel.start(this)
+            val error = Tunnel.toggle(this)
             if (error != null) main.post { Toast.makeText(this, error, Toast.LENGTH_LONG).show() }
         }, "tile-connect").start()
     }

@@ -91,14 +91,14 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 connectId = intent.getStringExtra(EXTRA_ID).orEmpty()
                 goForeground(title)
-                VpnState.set(VpnStatus.Starting)
+                setState(VpnStatus.Starting)
                 Thread({ startBox(path) }, "libbox-start").start()
             }
             // Always-on VPN (system start, action `android.net.VpnService` or none): build the config here.
             else -> {
                 if (Tunnel.running) return START_NOT_STICKY
                 goForeground("")
-                VpnState.set(VpnStatus.Starting)
+                setState(VpnStatus.Starting)
                 Thread({
                     Tunnel.plan(this).fold(
                         onSuccess = { plan -> connectId = plan.id; main.post { goForeground(plan.title) }; startBox(plan.path) },
@@ -132,7 +132,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             // The core tracks the session itself, so the UI does not have to be open (tile, boot, always-on).
             Tunnel.ensureCore(this)
             V2Core.rpc("mark_connected", JSONObject().put("id", connectId))
-            VpnState.set(VpnStatus.Started)
+            setState(VpnStatus.Started)
         } catch (e: Throwable) {
             fail(e)
         }
@@ -142,8 +142,14 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         Log.e(TAG, "start failed", e)
         // The Logs page reads core.log; a start error never reaches sing-box's own log.
         runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR start failed: ${e.message ?: e}\n") }
-        VpnState.set(VpnStatus.Failed(e.message ?: e.toString()))
+        setState(VpnStatus.Failed(e.message ?: e.toString()))
         main.post { shutdown(keepStatus = true) }
+    }
+
+    /** Publishes the tunnel state to the app, the tile (both listen to [VpnState]) and the widget. */
+    private fun setState(status: VpnStatus) {
+        VpnState.set(status)
+        V2Widget.update(this)
     }
 
     private fun closeServer() {
@@ -161,7 +167,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             closeServer()
             runCatching { V2Core.rpc("disconnect") }
             main.post {
-                if (!keepStatus) VpnState.set(VpnStatus.Stopped)
+                if (!keepStatus) setState(VpnStatus.Stopped)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -172,7 +178,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onDestroy() {
         closeServer()
-        if (VpnState.status.value !is VpnStatus.Failed) VpnState.set(VpnStatus.Stopped)
+        if (VpnState.status.value !is VpnStatus.Failed) setState(VpnStatus.Stopped)
         super.onDestroy()
     }
 

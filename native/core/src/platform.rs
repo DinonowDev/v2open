@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 #[allow(dead_code)]
 pub struct NetStatus {
     pub kind: String,
@@ -15,6 +15,10 @@ pub struct NetStatus {
 }
 
 pub fn status() -> NetStatus {
+    // Android has no `networksetup` / `route`; the app's VPN service watches the network itself.
+    if cfg!(target_os = "android") {
+        return NetStatus::default();
+    }
     mac_status()
 }
 

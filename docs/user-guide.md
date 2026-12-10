@@ -118,7 +118,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `sub_auto_update` | `false` | Refresh subscription groups |
+| `sub_auto_update` | `false` | Refresh subscription groups (on Android also in the background, checked hourly) |
 | `sub_auto_interval_hours` | `24` | 6 / 12 / 24 / 48 / 72 |
 | `throughput_test` | `false` | Extra ping metric |
 | `auto_connect_best` | `false` | `pick_best` on connect |

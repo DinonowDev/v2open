@@ -9,7 +9,9 @@ import android.util.Base64
 import android.content.Intent
 import android.net.VpnService
 import app.v2open.vpn.BoxVpnService
+import app.v2open.vpn.AutoUpdate
 import app.v2open.vpn.Tunnel
+import app.v2open.vpn.V2Widget
 import app.v2open.vpn.VpnState
 import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
@@ -98,7 +100,10 @@ class Model(private val context: Context) {
 
     fun boot() {
         Tunnel.ensureCore(context)
-        refresh()
+        scope.launch {
+            io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
+            AutoUpdate.sync(context, settings)
+        }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
     }
 
@@ -118,10 +123,17 @@ class Model(private val context: Context) {
 
     fun set(key: String, value: Any) {
         scope.launch {
-            io { V2Core.rpc("set", JSONObject().put("key", key).put("value", value)) }
+            val reply = io { V2Core.rpc("set", JSONObject().put("key", key).put("value", value)) }
             refresh()
+            V2Widget.update(context)
+            if (key in autoUpdateKeys) {
+                val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
+                AutoUpdate.sync(context, saved)
+            }
         }
     }
+
+    private val autoUpdateKeys = setOf("sub_auto_update", "geo_auto_update", "auto_update")
 
     fun t(key: String): String = Locales.string(context, key, language)
     fun t(key: String, vars: Map<String, String>): String =
@@ -153,6 +165,7 @@ class Model(private val context: Context) {
     fun select(id: String) {
         scope.launch {
             merge(io { V2Core.rpc("select", JSONObject().put("id", id)) })
+            V2Widget.update(context)
         }
     }
 
@@ -537,6 +550,14 @@ class Model(private val context: Context) {
 
     fun toggleConnection() {
         if (connected || VpnState.status.value == VpnStatus.Started) disconnect() else connect()
+    }
+
+    /** Connect once the first state has loaded (the widget can open the app straight into Connect). */
+    fun connectWhenReady() {
+        scope.launch {
+            while (!state.has("settings")) delay(50)
+            connect()
+        }
     }
 
     fun connect() {

@@ -17,6 +17,11 @@ import app.v2open.core.Model
 import app.v2open.ui.Root
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** The widget's button when VPN consent is still missing: open the app and connect. */
+        const val ACTION_CONNECT = "app.v2open.CONNECT"
+    }
+
     private lateinit var model: Model
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +57,11 @@ class MainActivity : ComponentActivity() {
 
     /** `v2open://import?text=…` (like the Mac app) and text shared from another app import the payload. */
     private fun handleLink(intent: Intent?) {
+        if (intent?.action == ACTION_CONNECT) {
+            model.go("home")
+            model.connectWhenReady()
+            return
+        }
         if (intent?.action == Intent.ACTION_SEND) {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             if (shared.isNotBlank()) {

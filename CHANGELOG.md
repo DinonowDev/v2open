@@ -9,8 +9,33 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
+- Configs: each group header shows badges for the kinds of config in it (V2Ray, OpenVPN, WireGuard, NPV, SSH, DNSTT). A profile imported from a file has **Export original file: <name>** in its menu, which saves that file unchanged (RPC `save_profile_file`).
+- OpenVPN: imported `.ovpn` profiles go to their own **OpenVPN** group instead of Local (existing ones are moved there on launch), and the row tag reads **OVPN**. A profile's menu and Share sheet have **Export .ovpn file**, which saves a standalone config other OpenVPN clients can import, with the saved login inline (RPC `export_ovpn`).
+- Configs: the group **Share** button (was Export) opens a menu: copy the subscription link, copy all current config links (the last update for subscriptions), save them as a file, or export the original imported file (Clash YAML, `.ovpn`, `.npvt`, JSON, …) unchanged. Imported files are remembered per group (up to 20); locked groups cannot be shared until unlocked.
+- Sheets (rename group, add config, …) no longer slide under the bottom tab bar: the tab bar hides while a sheet is open.
+- QR scan with the camera no longer crashes the app: scanning now uses Vision on camera frames, asks for camera permission first, and the app has the camera entitlement.
+- Settings: **Reset settings** and **Erase configs** now ask for confirmation before running.
+- Routing: the route-order button is now **Reorder** / **Done** with clearer hint text and bigger ↑/↓ buttons; it is hidden when there is fewer than two rules.
+- About: redesigned. One header card shows the app icon, version and build (click to copy), signing badge, **Check for updates** and **Copy versions** (now also includes the macOS version); engine versions and engine updates follow; the duplicate version plate is gone. Engine updates no longer block the UI.
+
+### Fixed
+
+- OpenVPN: connecting timed out while another VPN (e.g. OpenVPN Connect) held the system default route: the server address was pinned to that VPN's tunnel instead of Wi‑Fi/Ethernet, so the handshake went through the other tunnel and died when the server swapped sessions. The server is now pinned to the physical interface's gateway, and never to another VPN's tunnel.
+- OpenVPN ping showed **timeout** for servers that drop ICMP, or while another VPN (e.g. OpenVPN Connect) was up: UDP OpenVPN profiles are now probed with a real OpenVPN handshake packet (plain, `tls-auth` or `tls-crypt`) on the physical interface, the path the connection itself uses, trying every `remote` and retrying once; ICMP is only the fallback. The built-in ICMP probe also works now (it misread replies because macOS includes the IP header).
+- About showed a stale `1.0.0 (1)` in dev builds: `dev-macos.sh` now copies the version and build from `macos-app/Info.plist` on every build, and the core reports its version from `Cargo.toml` instead of a hardcoded string.
+
+- Routing: rule-set buttons no longer wrap mid-word; the "…" menu items are full-width rows.
+- Settings pages: consistent card padding and spacing for fields and actions (Network, MTU, Backup, Routing); status tiles no longer truncate titles; removed a duplicated LAN description in Advanced.
+- Settings keeps its scroll position after opening and leaving a sub-page.
+
 ### Added
 
+- Test coverage for every core RPC (`tests/rpc_*.rs`), `vault` / `xray_balancers` unit tests, more Swift helper checks, and loopback E2E tests that connect a real sing-box core to a local Shadowsocks server and send traffic through SOCKS/HTTP (`tests/e2e_*.rs`, `scripts/test-e2e.sh`, run by `scripts/test.sh`).
+- `CLAUDE.md`: agent guide; every feature change must update tests and docs in the same PR.
+- Automated UI check `./scripts/test-ui.sh` (part of `scripts/test.sh`): builds the dev app, opens every main screen in English, Persian (RTL) and the light theme on a throw-away library, captures the real window and fails on blank, stale or wrongly sized pages. Screenshots and `report.json` are kept for review.
+- `tests/ffi_lock_release.rs`: a slow subscription refresh must not block other calls through the C ABI.
 - OpenVPN profiles: import `.ovpn` files (Configs → Add → OpenVPN, the File importer, or Finder "Open With"); referenced `ca` / `cert` / `key` / `tls-auth` / `tls-crypt` / credential files next to the config are inlined. Connecting runs a bundled OpenVPN 2.7 client as root (one macOS password prompt) with `route-nopull`, so V2Open routing, presets and split tunnelling still decide what goes through it. Only an allowlist of client directives is kept; scripts, plugins, management, log paths and routes from the file are dropped. Profiles share as `openvpn://` links.
 - `scripts/build-openvpn.sh` builds the OpenVPN client with static OpenSSL 3.5, LZO and LZ4; `fetch-macos-engines.sh` runs it for Intel builds.
 - Visual routing editor with Clash-style matchers, quick templates, and Clash `rules:` import (merge or replace).
@@ -28,6 +53,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ### Changed
 
+- The app no longer freezes while slow work runs: `ping` (without throughput), `update_group`, `update_geo_asset`, `update_all_geo_assets` and the geo / subscription auto-update in `tick` now do their network I/O outside the global core lock, so other calls (and the UI, which calls the core on the main thread) answer at once. Pings of many profiles now run in parallel (16 at a time).
+- About opens instantly: the code-signing check (codesign / spctl / stapler) runs once in the background instead of three times on every redraw on the main thread; `about`, `engines_status` and Diagnostics' refresh also run off the main thread.
+- Rust core: `app.rs` split into `app/{geo,groups,ping,speed,logs,clash,backup,offlock}.rs` (no behaviour change).
 - macOS Speed tab: speed unit toggle shows Mbps / MB/s labels with icons instead of clipped dots.
 - macOS: refresh subscription groups with an update URL in the background when the app launches.
 - Packet Tunnel and the core resolve sing-box from bundled extended or optional upstream binary under `~/Library/Application Support/V2Open/engines/`.
@@ -42,6 +70,12 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ### Fixed
 
+- Importing pasted links kept only the first word of a name with spaces (`ss://…#My Server` became `My`).
+- Copy as Clash YAML quotes names, passwords, servers and other strings, so `:` or `#` in a name no longer produce invalid YAML.
+- Disconnect no longer runs `kill` on a core process it already stopped ("kill: No such process" in the log).
+- Page titles shrink instead of being cut off when the header has wide controls (English "Speed test").
+- Two `.v2box` exports/imports in the same second could share a temp folder and delete each other's files.
+- `./dev-macos.sh relaunch` did not stop the running dev app when its `--daemon` agent was also running (both pids went to one `kill`), so the old build kept running.
 - `clear_group` now removes local/custom groups entirely (not only their configs); delete toast shows name with Undo (`restore_group`).
 - Smart Connect no longer blocks the UI during group ping; toasts use system text so Persian labels render reliably.
 
@@ -180,7 +214,9 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.3.4...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/DinonowDev/v2open/compare/v1.3.5...v1.4.0
+[1.3.5]: https://github.com/DinonowDev/v2open/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/DinonowDev/v2open/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/DinonowDev/v2open/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/DinonowDev/v2open/compare/v1.3.1...v1.3.2

@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Fix (Android): **App tunnel app picker** no longer reorders while you pick. Picking the first app (or unpicking the last) re-sorted the list, so the next tap hit the app that moved under the finger, and unpicking a system app with System apps off made it vanish. The order is now fixed when the sheet opens.
+- Fix (Android): **App tunnel → Sites** — typing a site no longer happens behind the keyboard: the field, the VPN/Direct switch and **Add** scroll above it. The remove (✕) button of a picked app is read as "Delete" by TalkBack (it said "Cancel").
 - Release: **Android APKs in GitHub Releases**. A new `Android` job in `release.yml` builds the native libraries and signed APKs on each `v*` tag (`mobile/android/build-release.sh`): `V2Open-<version>-build<N>-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`, with the signing certificate's SHA-256 and checksums in the release notes. The key comes from the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets; without them the release ships without APKs and says so. Local release builds sign with `V2OPEN_ANDROID_KEYSTORE` and friends, or with the debug key when those are unset.
 - Android: the update banner downloads the APK for the phone's ABI (then the universal one) instead of any APK in the release.
 - Android: **32-bit ARM phones** (`armeabi-v7a`). `build-core.sh`, `build-xray.sh` and `build-libbox.sh` now build arm64-v8a, armeabi-v7a and x86_64, and the APK carries all three, so older and low-end phones can install it.

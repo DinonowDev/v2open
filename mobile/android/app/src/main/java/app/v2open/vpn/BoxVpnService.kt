@@ -81,6 +81,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private var tun: ParcelFileDescriptor? = null
     private val main = Handler(Looper.getMainLooper())
     private var monitor: ConnectivityManager.NetworkCallback? = null
+    /** The physical network the tunnel runs over, reported to Android with [setUnderlyingNetworks]. */
+    @Volatile private var underlying: Network? = null
     private var connectId = ""
     private var title = ""
     /** Set when the user (app, tile, notification) disconnects, so only other drops raise an alert. */
@@ -255,7 +257,11 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun openTun(options: TunOptions): Int {
         if (prepare(this) != null) throw IllegalStateException(Tunnel.PERMISSION_DENIED)
         val builder = Builder().setSession("V2Open").setMtu(options.mtu)
+        // setMetered(false) is "not always metered": the VPN then takes metered/unmetered, and its
+        // Wi-Fi or mobile data transport, from the underlying network reported below (the default,
+        // true, would mark it metered even on Wi-Fi).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) underlying?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
         val v4 = options.inet4Address
         while (v4.hasNext()) v4.next().let { builder.addAddress(it.address(), it.prefix()) }
         val v6 = options.inet6Address
@@ -308,9 +314,12 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         val cm = getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) = report(link)
-            override fun onAvailable(network: Network) { cm.getLinkProperties(network)?.let(::report) }
-            override fun onLost(network: Network) = listener.updateDefaultInterface("", -1, false, false)
+            override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) { useNetwork(network); report(link) }
+            override fun onAvailable(network: Network) { useNetwork(network); cm.getLinkProperties(network)?.let(::report) }
+            override fun onLost(network: Network) {
+                if (underlying == network) { underlying = null; setUnderlyingNetworks(null) }
+                listener.updateDefaultInterface("", -1, false, false)
+            }
             private fun report(link: LinkProperties) {
                 val name = link.interfaceName ?: return
                 val index = runCatching { java.net.NetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
@@ -329,6 +338,15 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         monitor?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         monitor = null
+        underlying = null
+        runCatching { setUnderlyingNetworks(null) }
+    }
+
+    /** Tell Android which network carries the tunnel: its transport, metered state and bandwidth. */
+    private fun useNetwork(network: Network) {
+        if (underlying == network) return
+        underlying = network
+        setUnderlyingNetworks(arrayOf(network))
     }
 
     override fun getInterfaces(): NetworkInterfaceIterator {

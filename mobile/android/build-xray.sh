@@ -22,12 +22,14 @@ fi
 cd "$SRC"
 build() {
   local abi="$1" goarch="$2" triple="$3"
+  # GOARM=7 (VFPv3, Thumb-2) is the armeabi-v7a baseline; Go ignores it for the other arches.
   local out="$HERE/app/src/main/jniLibs/$abi/libxray.so"
   mkdir -p "$(dirname "$out")"
-  CGO_ENABLED=1 GOOS=android GOARCH="$goarch" CC="$CLANG_DIR/${triple}${API}-clang" \
+  CGO_ENABLED=1 GOOS=android GOARCH="$goarch" GOARM=7 CC="$CLANG_DIR/${triple}${API}-clang" \
     go build -trimpath -buildvcs=false -o "$out" \
     -ldflags "-s -w -buildid= -checklinkname=0 -X github.com/xtls/xray-core/core.build=$(git rev-parse --short HEAD)" ./main
   echo "build-xray: $abi ok ($(du -h "$out" | cut -f1))"
 }
 build arm64-v8a arm64 aarch64-linux-android
+build armeabi-v7a arm armv7a-linux-androideabi
 build x86_64 amd64 x86_64-linux-android

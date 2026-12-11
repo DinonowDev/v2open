@@ -9,7 +9,7 @@ colours from `macos-app/Sources/Design/Theme.swift`, Inter/Vazir from `assets/fo
 Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targets (`build-core.sh` adds them).
 
 ```bash
-./build-core.sh            # builds libv2core.so into app/src/main/jniLibs (arm64-v8a, x86_64)
+./build-core.sh            # builds libv2core.so into app/src/main/jniLibs (arm64-v8a, armeabi-v7a, x86_64)
 ./build-libbox.sh          # builds app/libs/libbox.aar from sing-box extended (the Mac's engine), once per version
 ./build-xray.sh            # builds jniLibs/<abi>/libxray.so from Xray-core (the Mac's tag), once per version
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk

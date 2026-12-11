@@ -14,7 +14,7 @@ SRC="$HERE/.libbox/sing-box-$VERSION"
 OUT="$HERE/app/libs/libbox.aar"
 # Lean tag set for now; add with_naive_outbound / with_tailscale / with_openvpn when those phases land.
 TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
-TARGETS="${LIBBOX_TARGETS:-android/arm64,android/amd64}"
+TARGETS="${LIBBOX_TARGETS:-android/arm64,android/arm,android/amd64}"
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"

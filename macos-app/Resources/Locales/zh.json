@@ -776,5 +776,7 @@
   "demandBatteryHint": "Android 可能会阻止从后台启动 VPN。请将 V2Open 的电池用量设为“不受限制”；在此之前 On Demand 会发送通知，点按即可连接。",
   "demandConnectBlocked": "你的规则要求在此网络上连接，但 Android 不允许 V2Open 在后台启动。点按即可连接。",
   "demandWatching": "正在监视网络变化",
-  "appIconAfterLeaving": "离开 V2Open 后，新图标会出现在主屏幕上。"
+  "appIconAfterLeaving": "离开 V2Open 后，新图标会出现在主屏幕上。",
+  "advancedHintMobile": "按需连接、Fake DNS、断网保护和内核附加选项。",
+  "killHintMobile": "在 Android 上，断网保护是系统设置：打开 VPN 设置，点按 V2Open 的齿轮图标，然后开启“始终开启的 VPN”和“屏蔽未使用 VPN 的连接”。"
 }

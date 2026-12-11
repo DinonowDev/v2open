@@ -89,6 +89,7 @@ fun ToolsScreen(model: Model) {
                         Shortcut(Icons.Filled.SettingsEthernet, model.t("networkSection"), C.green) { model.push("network_settings") },
                         Shortcut(Icons.Filled.Hub, model.t("clashApi"), C.accent) { model.push("clash_status") },
                         Shortcut(Icons.Filled.WifiProtectedSetup, model.t("onDemandTitle"), C.cyan) { model.push("on_demand") },
+                        Shortcut(Icons.Filled.Tune, model.t("advanced"), C.speedUp) { model.push("advanced") },
                     ),
                 )
             }

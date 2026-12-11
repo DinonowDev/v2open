@@ -50,6 +50,8 @@ fun Root(model: Model) {
                     known.add(path)
                 }
                 pages.SaveableStateProvider(path) {
+                // Pages scroll their last rows above the fixed connect button (PageLayout.tabBarClearance).
+                CompositionLocalProvider(LocalFabClearance provides if (model.showFixedPower) PageLayout.fabClearance else 0.dp) {
                 when (model.stack.lastOrNull() ?: model.page) {
                     "about" -> AboutScreen(model)
                     "backup" -> BackupScreen(model)
@@ -60,6 +62,7 @@ fun Root(model: Model) {
                     "warp" -> WarpScreen(model)
                     "clash_status" -> ClashScreen(model)
                     "on_demand" -> OnDemandScreen(model)
+                    "advanced" -> AdvancedScreen(model)
                     "terms" -> LegalScreen(model, terms = true)
                     "privacy" -> LegalScreen(model, terms = false)
                     "xray_advanced" -> XrayAdvancedScreen(model)
@@ -75,6 +78,7 @@ fun Root(model: Model) {
                     "speed_settings" -> SpeedSettingsScreen(model)
                     "settings" -> SettingsScreen(model)
                     else -> HomeScreen(model)
+                }
                 }
                 }
                 TabStrip(model, Modifier.align(Alignment.BottomCenter))

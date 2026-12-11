@@ -41,7 +41,7 @@ fun HomeScreen(model: Model) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(maxOf(maxHeight, 620.dp))
             .padding(horizontal = PageLayout.horizontal)
-            .padding(bottom = PageLayout.bottom + PageLayout.tabBarClearance + if (model.showFixedPower) PageLayout.fabClearance else 0.dp),
+            .padding(bottom = PageLayout.bottom + PageLayout.tabBarClearance),
     ) {
         PageHeader(
             title = model.t("app"),

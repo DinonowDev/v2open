@@ -58,7 +58,7 @@ fun ConfigsScreen(model: Model) {
     val profile = model.selectedProfile
     val dock = profile != null && !model.settings.optBoolean("fab_home_only")
     Box(Modifier.fillMaxSize()) {
-        ConfigsList(model, if (dock) PageLayout.dockClearance else if (model.showFixedPower) PageLayout.fabClearance else 0.dp)
+        ConfigsList(model, if (dock) PageLayout.dockClearance else 0.dp)
         if (dock && profile != null) {
             Box(Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = PageLayout.tabBarClearance)) {
                 SelectedConfigCard(model, profile, model.runtime, showPower = true)

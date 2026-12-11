@@ -136,6 +136,8 @@ fun SettingsScreen(model: Model) {
                 SettingsNavRow(Icons.Filled.Apps, model.t("apps"), value = appsModeLabel(model)) { model.push("apps") }
                 SettingsDivider(58.dp)
                 SettingsNavRow(Icons.Filled.WifiProtectedSetup, model.t("onDemandTitle"), value = if (s.optBoolean("on_demand")) model.t("enabled") else "") { model.push("on_demand") }
+                SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.Tune, model.t("advanced")) { model.push("advanced") }
             }
             SettingsCard {
                 SettingsToggleRow(model.t("startOnBoot"), model.t("startOnBootHint"), s.optBoolean("start_on_boot", false)) { model.set("start_on_boot", it) }
@@ -177,7 +179,7 @@ fun SettingsScreen(model: Model) {
 }
 
 @Composable
-private fun MuxConcurrency(model: Model, current: Int) {
+internal fun MuxConcurrency(model: Model, current: Int) {
     var text by remember(current) { mutableStateOf(current.toString()) }
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsSectionLabel(model.t("muxConcurrency"))

@@ -72,7 +72,7 @@ fun NetworkScreen(model: Model) {
                 SettingsSectionLabel(model.t("tunnelOptions"))
                 SettingsCard {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        V2Field("MTU", mtu, { mtu = it.filter(Char::isDigit) }, Icons.Filled.SwapVert, placeholder = "1500")
+                        V2Field("MTU", mtu, { mtu = it.filter(Char::isDigit) }, Icons.Filled.SwapVert, placeholder = "1500", number = true)
                         SheetActionButton(model.t("save"), primary = true, icon = Icons.Filled.Check) { saveInts("mtu" to mtu) }
                     }
                     SettingsDivider()

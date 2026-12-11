@@ -776,5 +776,7 @@
   "demandBatteryHint": "Android có thể chặn khởi động VPN từ nền. Đặt mức dùng pin của V2Open thành “Không hạn chế”; trước đó On Demand sẽ gửi thông báo để bạn chạm vào kết nối.",
   "demandConnectBlocked": "Quy tắc của bạn yêu cầu kết nối trên mạng này nhưng Android không cho V2Open khởi động ở nền. Chạm để kết nối.",
   "demandWatching": "Đang theo dõi thay đổi mạng",
-  "appIconAfterLeaving": "Biểu tượng mới xuất hiện trên màn hình chính sau khi bạn rời V2Open."
+  "appIconAfterLeaving": "Biểu tượng mới xuất hiện trên màn hình chính sau khi bạn rời V2Open.",
+  "advancedHintMobile": "Theo yêu cầu, Fake DNS, kill switch và tùy chọn lõi bổ sung.",
+  "killHintMobile": "Trên Android, kill switch là cài đặt hệ thống: mở cài đặt VPN, chạm vào biểu tượng bánh răng của V2Open, rồi bật VPN luôn bật và Chặn kết nối không qua VPN."
 }

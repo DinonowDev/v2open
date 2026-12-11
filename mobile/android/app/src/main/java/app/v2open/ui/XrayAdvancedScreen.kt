@@ -93,7 +93,7 @@ fun XrayAdvancedScreen(model: Model) {
 
             SettingsSectionLabel(model.t("xrayPolicy"))
             SettingsCard {
-                Box(Modifier.padding(14.dp)) { V2Field(model.t("policyLevel"), policyLevel, { policyLevel = it }, Icons.Filled.Numbers, placeholder = "0") }
+                Box(Modifier.padding(14.dp)) { V2Field(model.t("policyLevel"), policyLevel, { policyLevel = it }, Icons.Filled.Numbers, placeholder = "0", number = true) }
                 SettingsDivider()
                 Box(Modifier.padding(14.dp)) { V2Field(model.t("policyUplinkOnly"), uplinkOnly, { uplinkOnly = it }, Icons.Filled.ArrowUpward, placeholder = "0") }
                 SettingsDivider()

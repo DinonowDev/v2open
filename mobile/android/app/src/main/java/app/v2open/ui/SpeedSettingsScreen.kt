@@ -113,7 +113,7 @@ fun SpeedSettingsScreen(model: Model) {
                             }
                         }
                     }
-                    V2Field(model.t("speedTimeout"), timeout, { timeout = it.filter(Char::isDigit).take(2) }, icon = Icons.Filled.Schedule, placeholder = "8")
+                    V2Field(model.t("speedTimeout"), timeout, { timeout = it.filter(Char::isDigit).take(2) }, icon = Icons.Filled.Schedule, placeholder = "8", number = true)
                 }
             }
 

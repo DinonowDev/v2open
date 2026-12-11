@@ -329,3 +329,25 @@ fn demand_action_follows_the_on_demand_rules() {
     assert!(ask(&mut core, "ethernet", "")["action"].is_null());
     cleanup(&dir);
 }
+
+/// The Android Advanced page sets `fake_dns` and `mux_enabled`; the mobile tunnel config follows them.
+#[test]
+fn mobile_config_follows_fake_dns_and_mux() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_TROJAN]);
+    let plain = config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+    assert!(!plain.to_string().contains("fakeip"), "fake DNS is off by default");
+    assert!(plain["outbounds"].as_array().unwrap().iter().all(|o| o.get("multiplex").is_none()));
+
+    core.call("set", &json!({"key": "fake_dns", "value": true})).unwrap();
+    core.call("set", &json!({"key": "mux_enabled", "value": true})).unwrap();
+    core.call("set", &json!({"key": "mux_concurrency", "value": 4})).unwrap();
+    let config = config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+    let servers = config["dns"]["servers"].as_array().unwrap();
+    assert!(servers.iter().any(|s| s["type"].as_str() == Some("fakeip")), "{servers:?}");
+    assert_eq!(config["experimental"]["cache_file"]["store_fakeip"].as_bool(), Some(true));
+    let trojan = config["outbounds"].as_array().unwrap().iter().find(|o| o["type"].as_str() == Some("trojan")).unwrap();
+    assert_eq!(trojan["multiplex"]["enabled"].as_bool(), Some(true), "{trojan}");
+    assert_eq!(trojan["multiplex"]["max_connections"].as_u64(), Some(4));
+    cleanup(&dir);
+}

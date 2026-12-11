@@ -89,7 +89,7 @@ fun GeoScreen(model: Model) {
                     }
                     SettingsDivider()
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        V2Field(model.t("geoAutoInterval"), interval, { interval = it }, icon = Icons.Filled.Schedule, placeholder = "24")
+                        V2Field(model.t("geoAutoInterval"), interval, { interval = it }, icon = Icons.Filled.Schedule, placeholder = "24", number = true)
                         SheetActionButton(model.t("save"), primary = true, icon = Icons.Filled.Check) {
                             val hours = interval.trim().toIntOrNull()
                             if (hours != null && hours > 0) {

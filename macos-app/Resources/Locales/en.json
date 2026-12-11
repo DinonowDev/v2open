@@ -776,5 +776,7 @@
   "demandBatteryHint": "Android may block a VPN start from the background. Set V2Open's battery use to “Unrestricted”; until then On Demand sends a notification you tap to connect.",
   "demandConnectBlocked": "Your rules say connect on this network, but Android did not let V2Open start in the background. Tap to connect.",
   "demandWatching": "Watching for network changes",
-  "appIconAfterLeaving": "The new icon appears on the home screen after you leave V2Open."
+  "appIconAfterLeaving": "The new icon appears on the home screen after you leave V2Open.",
+  "advancedHintMobile": "On Demand, Fake DNS, kill switch and core extras.",
+  "killHintMobile": "On Android the kill switch is a system setting: open VPN settings, tap V2Open's gear, and turn on Always-on VPN and Block connections without VPN."
 }

@@ -186,3 +186,22 @@ fn clash_rpcs_fail_cleanly_when_core_is_down() {
     assert!(core.call("clash_close", &json!({})).is_err());
     cleanup(&dir);
 }
+
+/// Android runs xray next to the library (`xray-0-0.log`), with no `bridges` folder: the
+/// sidecar tab shows it.
+#[test]
+fn sidecar_logs_include_the_xray_that_fronts_the_tunnel() {
+    let (mut core, dir) = open_core();
+    let empty = core.call("logs", &json!({"kind": "sidecar"})).unwrap();
+    assert_eq!(empty["lines"].as_u64(), Some(0));
+    assert_eq!(empty["text"].as_str(), Some(""));
+    // The harness opens the core on `dir`, where library.json lives.
+    std::fs::write(dir.join("xray-0-0.log"), "2026/12/11 [Warning] proxy/vless: dial example.com:443 failed\n").unwrap();
+    let out = core.call("logs", &json!({"kind": "sidecar"})).unwrap();
+    let text = out["text"].as_str().unwrap();
+    assert!(text.contains("----- xray-0-0.log -----"), "{text}");
+    assert!(text.contains("dial example.com:443 failed"), "{text}");
+    assert_eq!(out["lines"].as_u64(), Some(1));
+    assert_eq!(out["exists"].as_bool(), Some(true));
+    cleanup(&dir);
+}

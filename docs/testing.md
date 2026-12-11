@@ -47,7 +47,7 @@ RPC coverage (one temp library per test, loopback mocks only):
 | `src/zipper.rs` (unit) | in-process `.v2box` zip: round trip with and without password, wrong password, CRC / DOS date, interop with the system `zip` / `unzip` when installed |
 | `rpc_routing_dns.rs` | presets, `toggle_route`, `delete_route`, `import_routes` (replace + flags), export → import round trip, `delete_route_set` guards, `import_hosts`, DNS items (`save_dns_item`, `set_active_dns`, `delete_dns_item`), `save_xray_advanced`, Xray balancers |
 | `rpc_backup_share.rs` | backup rename / export / delete / import / restore, raw payload import, `seal` / `unseal`, password `.v2box` round trip, device / allowed-ids / expiry locks, `share_locked` for one profile |
-| `rpc_system.rs` | geo assets (download from a mock server, tiny download, file import, delete, built-in guard), logs + `clear_logs`, `about` vs `VERSION`, `processes`, `diagnostics`, `prepare` (+ `sing-box check`), WARP chain guard, `mark_connected` / `disconnect`, connect error phase, Clash RPC errors |
+| `rpc_system.rs` | geo assets (download from a mock server, tiny download, file import, delete, built-in guard), logs + `clear_logs`, sidecar logs with the fronting `xray-*.log`, `about` vs `VERSION`, `processes`, `diagnostics`, `prepare` (+ `sing-box check`), WARP chain guard, `mark_connected` / `disconnect`, connect error phase, Clash RPC errors |
 
 Unit tests also cover `vault.rs` (seal / open / tamper / lock hash) and `xray_balancers.rs` (legacy migration, export, rules).
 

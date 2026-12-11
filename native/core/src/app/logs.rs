@@ -88,14 +88,45 @@ impl Core {
             "size": 0,
             "lines": if empty { 0 } else { text.lines().filter(|line| !line.trim().is_empty() && !line.starts_with("-----")).count() },
             "kind": "sidecar",
-            "exists": dir.is_dir()
+            "exists": dir.is_dir() || !self.front_xray_logs().is_empty()
         })
+    }
+
+    /// `xray-<profile>-<bind>.log` next to the library: the xray processes that front the tunnel
+    /// (`front_xray`; on Android the only sidecars there are).
+    fn front_xray_logs(&self) -> Vec<PathBuf> {
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        let mut files: Vec<PathBuf> = fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                        name.starts_with("xray-") && name.ends_with(".log")
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
     }
 
     pub(super) fn sidecar_logs(&self) -> String {
         let dir = self.path.parent().unwrap_or(Path::new(".")).join("bridges");
         let mut chunks = Vec::new();
-        if let Ok(entries) = fs::read_dir(&dir) {
+        let read = fs::read_dir(&dir);
+        if read.is_err() {
+            // No bridges folder (always on Android): still show the xray that fronts the tunnel.
+            for path in self.front_xray_logs() {
+                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("log");
+                let body = Self::tail_log(&path);
+                if !body.trim().is_empty() {
+                    chunks.push(format!("----- {name} -----\n{body}"));
+                }
+            }
+        }
+        if let Ok(entries) = read {
             let mut files: Vec<PathBuf> = entries
                 .flatten()
                 .flat_map(|e| fs::read_dir(e.path()).ok())
@@ -108,6 +139,7 @@ impl Core {
                 })
                 .collect();
             files.sort();
+            files.extend(self.front_xray_logs());
             for path in files {
                 let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("log");
                 let body = Self::tail_log(&path);

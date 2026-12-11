@@ -171,7 +171,7 @@ Xray policy / balancers (`xray_advanced`, `save_xray_balancer`), xhttp optimizat
 - **Backup** — local snapshots (`backup` / `restore` / `export_backup` / `import_backup`), locked `.v2box` (`seal` / `unseal` / `share_locked`), optional iCloud (`icloud`).
 - **Reset** — `reset` (settings → defaults, keep profiles).
 - **Erase** — `erase` (wipe library).
-- **Logs / Diagnostics / About** — core logs, interface dump; About has a header with version/build (click to copy), signing status and **Check for updates**, then engine versions and updates, developer links, URL schemes and legal.
+- **Logs / Diagnostics / About** — core logs, interface dump; About has a header with version/build (click to copy), signing status and **Check for updates**, then engine versions and updates, developer links, URL schemes and legal. On Android, **Logs** also has an **Xray** tab with the log of the xray that carries the tunnel (Clear is off there, since xray keeps the file open).
 - **Remote groups** — when the panel sends `profile-web-page-url` / `support-url`, **User page** and **Support** open those URLs from the group card.
 
 Routing preset files live in `assets/routing/*.json` and are compiled into `routing.rs` via `include_str!`.

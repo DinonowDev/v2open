@@ -70,3 +70,17 @@ fn save_profile_file_errors() {
     assert!(core.call("save_profile_file", &json!({"id": pid, "path": path})).unwrap_err().contains("group is locked"));
     cleanup(&dir);
 }
+
+#[test]
+fn profile_source_file_survives_a_restart() {
+    let (mut core, dir) = open_core();
+    core.call("import", &json!({"text": SAMPLE_VLESS, "file_name": "kept.txt"})).unwrap();
+    drop(core);
+    // Reopen from disk: the "Export original file" item must still know the file after a restart.
+    let stub = dir.join("sing-box-stub");
+    let _ = std::fs::write(&stub, b"");
+    let mut again = v2core::Core::open(dir.clone(), stub, dir.join("rulesets"));
+    let st = state(&mut again);
+    assert_eq!(group(&st, "local")["profiles"][0]["source_file"], "kept.txt");
+    cleanup(&dir);
+}

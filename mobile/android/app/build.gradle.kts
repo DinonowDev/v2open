@@ -17,10 +17,11 @@ val syncSharedFonts by tasks.registering(Copy::class) {
     into(sharedRes.map { it.dir("font") })
     rename { it.lowercase().replace('-', '_') }
 }
+// The Mac's app icons (Settings → Appearance → App icon): default.png → ic_launcher, lime.png → ic_launcher_lime, …
 val syncSharedIcon by tasks.registering(Copy::class) {
-    from(repoRoot.resolve("macos-app/Resources/AppIcons/default.png"))
+    from(repoRoot.resolve("macos-app/Resources/AppIcons")) { include("default.png", "lime.png", "violet.png") }
     into(sharedRes.map { it.dir("mipmap-xxxhdpi") })
-    rename { "ic_launcher.png" }
+    rename { if (it == "default.png") "ic_launcher.png" else "ic_launcher_$it" }
 }
 val syncSharedLocales by tasks.registering(Copy::class) {
     from(repoRoot.resolve("macos-app/Resources/Locales")) { include("*.json") }

@@ -106,7 +106,7 @@ private class Ed(val model: Model) {
 
     @Composable
     fun edit(key: String, title: String, icon: ImageVector? = null, secure: Boolean = false, latin: Boolean = true) =
-        V2Field(title, str(key), { d[key] = it }, icon = icon, secure = secure, latin = latin)
+        V2Field(title, str(key), { d[key] = it }, icon = icon, secure = secure, latin = latin, number = key in NUMBER_KEYS)
 
     @Composable
     fun toggle(key: String, title: String, hint: String? = null) = EditorToggle(title, hint, truthy(d[key])) { d[key] = it }
@@ -328,7 +328,7 @@ private class Ed(val model: Model) {
 
     @Composable
     private fun hopField(index: Int, hop: JSONObject, key: String, title: String) =
-        V2Field(title, text(hop.opt(key)), { setHop(index, key, if (key == "port") it.toIntOrNull() ?: 0 else it) })
+        V2Field(title, text(hop.opt(key)), { setHop(index, key, if (key == "port") it.toIntOrNull() ?: 0 else it) }, number = key in NUMBER_KEYS)
 
     @Composable
     private fun hopToggle(index: Int, hop: JSONObject, key: String, title: String) =
@@ -459,6 +459,12 @@ private fun EditorToggle(title: String, hint: String?, isOn: Boolean, onChange: 
 }
 
 /** `V2Field`: label above a field-styled input, optional leading icon and a show/hide eye for secrets. */
+/** Editor fields that hold a plain number: they open the number keyboard. */
+internal val NUMBER_KEYS = setOf(
+    "port", "heartbeat", "insecure_concurrency", "encryption_method", "arq_window_size", "arq_initial_rto_seconds",
+    "arq_max_rto_seconds", "arq_max_data_retries", "arq_inactivity_timeout_seconds", "up_mbps", "down_mbps", "mtu", "keepalive",
+)
+
 @Composable
 fun V2Field(
     label: String,
@@ -469,6 +475,8 @@ fun V2Field(
     latin: Boolean = true,
     placeholder: String = label,
     lines: Int = 1,
+    /** Digits only: opens the number keyboard (ports, MTU, intervals). */
+    number: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
@@ -500,7 +508,7 @@ fun V2Field(
                         cursorBrush = SolidColor(C.cyan),
                         visualTransformation = if (secure && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = if (secure && !revealed) KeyboardType.Password else if (latin) KeyboardType.Uri else KeyboardType.Text,
+                            keyboardType = if (secure && !revealed) KeyboardType.Password else if (number) KeyboardType.Number else if (latin) KeyboardType.Uri else KeyboardType.Text,
                             autoCorrectEnabled = false,
                         ),
                         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },

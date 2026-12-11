@@ -132,3 +132,36 @@ fn share_locked_filters_to_one_profile() {
     cleanup(&dir);
     cleanup(&dir2);
 }
+
+/// The phone's cloud folder: `backup_payload` gives the current backup without keeping one, and
+/// `restore_file` brings it back without adding it to the list.
+#[test]
+fn backup_payload_and_restore_file() {
+    let (mut core, dir) = open_core();
+    import_links(&mut core, &[SAMPLE_VLESS, SAMPLE_TROJAN]);
+    let item = core.call("backup_payload", &json!({})).unwrap();
+    assert!(item["name"].as_str().unwrap().parse::<u64>().is_ok(), "{item}");
+    assert!(item.get("id").is_none());
+    assert_eq!(item["payload"]["groups"].as_array().map(|g| !g.is_empty()), Some(true));
+    assert!(state(&mut core)["backups"].as_array().unwrap().is_empty(), "nothing kept");
+
+    let path = dir.join("V2Open-latest.json");
+    std::fs::write(&path, item.to_string()).unwrap();
+    let (mut other, dir2) = open_core();
+    assert!(other.call("restore_file", &json!({})).unwrap_err().contains("path is required"));
+    let junk = dir2.join("junk.json");
+    std::fs::write(&junk, "{\"hello\": 1}").unwrap();
+    assert!(other.call("restore_file", &json!({"path": junk.to_str().unwrap()})).unwrap_err().contains("not a V2Open backup"));
+    std::fs::write(&junk, "not json").unwrap();
+    assert!(other.call("restore_file", &json!({"path": junk.to_str().unwrap()})).unwrap_err().contains("not a V2Open backup"));
+    other.call("restore_file", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let st = state(&mut other);
+    assert_eq!(all_profiles(&st).len(), 2);
+    assert!(st["backups"].as_array().unwrap().is_empty(), "restore_file keeps no copy");
+    // A bare payload works too.
+    std::fs::write(&path, item["payload"].to_string()).unwrap();
+    other.call("restore_file", &json!({"path": path.to_str().unwrap()})).unwrap();
+    assert_eq!(all_profiles(&state(&mut other)).len(), 2);
+    cleanup(&dir);
+    cleanup(&dir2);
+}

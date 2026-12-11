@@ -81,6 +81,7 @@ WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezi
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |
 | `pick_best` | `{}` | `{id}` of the lowest ping (respects settings) |
+| `demand_action` | `{kind, ssid}` | `{enabled, action}`: what On Demand wants on this network. `kind` is `wifi`, `cellular`, `ethernet` or `other` ("" offline); `action` is `connect`, `disconnect`, `ignore` or null (On Demand off, offline, or no rule matches). The first matching line of `on_demand_text` wins; with no rules it is `connect`. Android calls it when the phone's network changes; the Mac watchdog uses the same rules. |
 | `traffic` | `{}` | `{connected, upload_speed, download_speed, upload_total, download_total}` of the running tunnel (bytes/s and bytes), without the rest of `state`. Android polls it every 2 s for the VPN notification. |
 | `speed` | `{}` | Blocking speed probe |
 | `speed_start` | `{}` | Start async probe (no Core lock for the whole run) |
@@ -165,17 +166,21 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `restore` | `{id}` |
 | `delete_backup` | `{id}` |
 | `rename_backup` | `{id, name}` |
-| `export_backup` | `{id}` |
-| `import_backup` | `{text, password?}` |
-| `logs` | `{kind?}` access / dns / error. When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
+| `export_backup` | `{id, path}` writes the backup item `{id, name, payload}` as JSON. Errors: `path is required`, `backup not found` |
+| `import_backup` | `{path}` a backup item is added to `backups`; a bare payload (`{settings, groups, …}`) is restored at once and kept as a backup |
+| `backup_payload` | `{}` → `{name, payload}`: the current backup without keeping it (Android's cloud folder writes it) |
+| `restore_file` | `{path}` restores a backup item or bare payload without adding it to `backups`. Errors: `path is required`, `not a V2Open backup` |
+| `logs` | `{kind?}` access / dns / error / sidecar (same reply as `sidecar_logs`). When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
 | `clear_logs` | `{}` |
-| `sidecar_logs` | `{}` |
+| `sidecar_logs` | `{}` `{text, path, lines, kind, exists}`: the last 200 lines of each bridge log under `bridges/`, then each `xray-<n>-<m>.log` next to the library (the xray that fronts the tunnel; the only sidecar on Android), each under a `----- name -----` line. `clear_logs` does not clear them |
 | `diagnostics` | `{device?}` ifaces, tun, files, logging flag. Without `device` the core runs the Mac's ifconfig / scutil / netstat / route. The phone app passes `device` = `{network, interface, gateway, ssid, ifaces: [{name, kind?, ipv4, ipv6, up}], dns_servers: [..], routes: [".."], proxy: {host, port, pac}}` from Android's network APIs; the reply has the same keys either way |
 | `processes` | `{}` `{names}` for per-app picker |
 | `clash_status` | `{}` |
-| `clash_select` | `{tag, outbound}` |
-| `clash_close` | `{}` |
-| `clash_delay` | `{tag, url?}` |
+| `clash_select` | `{group, name}` |
+| `clash_close` | `{id}` |
+| `clash_delay` | `{name}` |
+
+The four `clash_*` methods talk to the running core's Clash API (`clash_port`) without holding the core lock (see `app/offlock.rs`). `clash_close` with an empty `id` closes all; `clash_delay` probes `probe_url`; `clash_select` and `clash_close` answer with the new `clash_status`. Errors: `missing proxy name`.
 
 ---
 

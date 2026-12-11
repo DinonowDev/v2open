@@ -304,3 +304,50 @@ fn traffic_reports_zero_speeds_while_disconnected() {
     assert!(data["upload_total"].is_u64() && data["download_total"].is_u64());
     cleanup(&dir);
 }
+
+#[test]
+fn demand_action_follows_the_on_demand_rules() {
+    let (mut core, dir) = open_core();
+    let ask = |core: &mut Core, kind: &str, ssid: &str| core.call("demand_action", &json!({"kind": kind, "ssid": ssid})).expect("demand_action");
+
+    // Off: never acts.
+    let off = ask(&mut core, "wifi", "home");
+    assert_eq!(off["enabled"], false);
+    assert!(off["action"].is_null());
+
+    // On without rules: connects on any network, but not when there is no network.
+    core.call("set", &json!({"key": "on_demand", "value": true})).expect("set");
+    assert_eq!(ask(&mut core, "cellular", "")["action"], "connect");
+    assert!(ask(&mut core, "", "")["action"].is_null());
+
+    // First match wins; SSIDs compare without case; unmatched networks get null.
+    let rules = "wifi,Home|office,disconnect\nwifi,*,connect\ncellular,,ignore";
+    core.call("set", &json!({"key": "on_demand_text", "value": rules})).expect("set");
+    assert_eq!(ask(&mut core, "wifi", "home")["action"], "disconnect");
+    assert_eq!(ask(&mut core, "wifi", "cafe")["action"], "connect");
+    assert_eq!(ask(&mut core, "cellular", "")["action"], "ignore");
+    assert!(ask(&mut core, "ethernet", "")["action"].is_null());
+    cleanup(&dir);
+}
+
+/// The Android Advanced page sets `fake_dns` and `mux_enabled`; the mobile tunnel config follows them.
+#[test]
+fn mobile_config_follows_fake_dns_and_mux() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_TROJAN]);
+    let plain = config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+    assert!(!plain.to_string().contains("fakeip"), "fake DNS is off by default");
+    assert!(plain["outbounds"].as_array().unwrap().iter().all(|o| o.get("multiplex").is_none()));
+
+    core.call("set", &json!({"key": "fake_dns", "value": true})).unwrap();
+    core.call("set", &json!({"key": "mux_enabled", "value": true})).unwrap();
+    core.call("set", &json!({"key": "mux_concurrency", "value": 4})).unwrap();
+    let config = config_of(&core.call("mobile_config", &json!({"id": ids[0]})).unwrap());
+    let servers = config["dns"]["servers"].as_array().unwrap();
+    assert!(servers.iter().any(|s| s["type"].as_str() == Some("fakeip")), "{servers:?}");
+    assert_eq!(config["experimental"]["cache_file"]["store_fakeip"].as_bool(), Some(true));
+    let trojan = config["outbounds"].as_array().unwrap().iter().find(|o| o["type"].as_str() == Some("trojan")).unwrap();
+    assert_eq!(trojan["multiplex"]["enabled"].as_bool(), Some(true), "{trojan}");
+    assert_eq!(trojan["multiplex"]["max_connections"].as_u64(), Some(4));
+    cleanup(&dir);
+}

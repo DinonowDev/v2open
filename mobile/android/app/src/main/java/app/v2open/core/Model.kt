@@ -11,6 +11,7 @@ import android.net.VpnService
 import app.v2open.vpn.BoxVpnService
 import app.v2open.vpn.AutoUpdate
 import app.v2open.vpn.Alerts
+import app.v2open.vpn.OnDemand
 import app.v2open.vpn.Tunnel
 import app.v2open.vpn.V2Widget
 import app.v2open.vpn.VpnState
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +69,8 @@ sealed interface Sheet {
 data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "", val locked: Boolean = false)
 
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
+private const val AUTO_PING_MS = 60_000L
+
 class Model(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -122,8 +126,99 @@ class Model(private val context: Context) {
         scope.launch {
             io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
             AutoUpdate.sync(context, settings)
+            io { OnDemand.sync(context, settings) }
+            refreshSubscriptionsOnLaunch()
+            updateDismissed = updatePrefs.getString("dismissed", "").orEmpty()
+            if (settings.optBoolean("app_update_check", true)) { delay(5_000); checkForUpdates(interactive = false) }
         }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
+        startAutoPing()
+    }
+
+    // ---- App update (Mac `AppUpdater`): GitHub's latest release, checked at launch and from About ----
+    var updateRelease by mutableStateOf<AppUpdate.Release?>(null)
+    var updateChecking by mutableStateOf(false)
+    /** `upToDate`, or a failure message, under the About buttons. */
+    var updateStatus by mutableStateOf("")
+    private val updatePrefs get() = context.getSharedPreferences("update", Context.MODE_PRIVATE)
+    var updateDismissed by mutableStateOf("")
+        private set
+
+    /** Debug builds skip the automatic check, like the Mac's V2Open-Dev. */
+    private val devBuild: Boolean get() = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    fun currentVersion(): AppUpdate.Version {
+        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+        val build = if (android.os.Build.VERSION.SDK_INT >= 28) pkg.longVersionCode.toInt() else @Suppress("DEPRECATION") pkg.versionCode
+        return AppUpdate.parse(pkg.versionName ?: "0.0.0", build)
+    }
+
+    fun checkForUpdates(interactive: Boolean) {
+        if (updateChecking) return
+        if (!interactive && devBuild) return
+        updateChecking = true
+        updateStatus = ""
+        scope.launch {
+            val found = io { runCatching { AppUpdate.fetchLatest() } }
+            updateChecking = false
+            found.onSuccess { release ->
+                if (release.version.isNewer(currentVersion())) {
+                    updateRelease = release
+                    updateStatus = ""
+                } else {
+                    updateRelease = null
+                    updateStatus = t("upToDate")
+                    if (interactive) showToast(t("upToDate"), ToastTone.Success)
+                }
+            }.onFailure {
+                updateStatus = "${t("updateFailed")}: ${it.message ?: it}"
+                if (interactive) showToast(t("updateFailed"), ToastTone.Error)
+            }
+        }
+    }
+
+    /** "Not now": hides the banner for this version only. */
+    fun dismissUpdate() {
+        val release = updateRelease ?: return
+        updateDismissed = release.version.display
+        updatePrefs.edit().putString("dismissed", updateDismissed).apply()
+    }
+
+    /** Opens the `.apk` (the system installer takes over after the download) or the release page. */
+    fun openUpdate() {
+        val release = updateRelease ?: return
+        val url = release.apk ?: release.page.ifEmpty { "https://github.com/${AppUpdate.REPO}/releases/latest" }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** As the Mac `refreshSubscriptionGroupsOnLaunch`: every group with an update URL, quietly. */
+    private suspend fun refreshSubscriptionsOnLaunch() {
+        val response = io { V2Core.rpc("update_group") }
+        if (response.optBoolean("ok")) merge(response)
+        else if (response.optString("error") != "no groups with an update url") {
+            android.util.Log.w("V2Open", "subscription refresh: ${response.optString("error")}")
+        }
+    }
+
+    /**
+     * The Mac pings every config once a minute (`startAutoPing`). On the phone only while the app
+     * is on screen, without toasts or row spinners, so latencies are fresh when the list is opened.
+     */
+    private fun startAutoPing() {
+        scope.launch {
+            while (true) {
+                val started = System.currentTimeMillis()
+                if (foreground && pingingIds.isEmpty()) {
+                    val ids = groups.flatMap { it.optJSONArray("profiles").objects() }.map { it.optString("id") }.filter { it.isNotEmpty() }
+                    for (pid in ids) {
+                        if (!foreground) break
+                        val response = io { V2Core.rpc("ping", JSONObject().put("id", pid)) }
+                        if (response.optBoolean("ok", true)) merge(response)
+                    }
+                }
+                delay((AUTO_PING_MS - (System.currentTimeMillis() - started)).coerceAtLeast(5_000))
+            }
+        }
     }
 
     fun refresh() {
@@ -145,8 +240,9 @@ class Model(private val context: Context) {
             val reply = io { V2Core.rpc("set", JSONObject().put("key", key).put("value", value)) }
             refresh()
             V2Widget.update(context)
+            val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
+            if (key == "on_demand" || key == "on_demand_text") io { OnDemand.sync(context, saved, recheck = true) }
             if (key in autoUpdateKeys) {
-                val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
                 AutoUpdate.sync(context, saved)
             }
         }
@@ -586,10 +682,27 @@ class Model(private val context: Context) {
     }
 
     /** Settings → "Reset appearance" (the Mac row, minus the desktop-only keys). */
+    /**
+     * The fixed connect button (Settings → Appearance), as the Mac's `showFixedPower`. Hidden on
+     * Configs while its dock shows, since the dock has its own power button, and while a sheet is open.
+     */
+    val showFixedPower: Boolean get() {
+        val s = settings
+        if (!s.optBoolean("fab_fixed") || sheet != null) return false
+        if (s.optBoolean("fab_home_only")) return current == "home"
+        return !(current == "configs" && selectedProfile != null)
+    }
+
+    /** The app icon in use (the enabled launcher alias), to tell when a new pick is still pending. */
+    val appliedIcon: String get() = AppIcon.current(context)
+
     fun resetAppearance() {
         scope.launch {
             io {
-                for ((key, value) in listOf("theme" to "dark", "glassy" to false, "connect_button_size" to "medium")) {
+                for ((key, value) in listOf(
+                    "theme" to "dark", "glassy" to false, "connect_button_size" to "medium", "app_icon" to "default",
+                    "legacy_slider" to false, "fab_fixed" to false, "fab_home_only" to false,
+                )) {
                     V2Core.rpc("set", JSONObject().put("key", key).put("value", value))
                 }
             }
@@ -616,6 +729,31 @@ class Model(private val context: Context) {
         clipboard.setPrimaryClip(ClipData.newPlainText("V2Open", text))
         showToast(done ?: t("copied"), ToastTone.Success)
     }
+
+    /** The Mac's "Copy QR image": on Android the QR as a PNG in the share sheet (most apps cannot paste images). */
+    fun shareQrImage(title: String, link: String) {
+        if (link.isBlank()) { showToast(t("nothingToShare"), ToastTone.Warning); return }
+        scope.launch {
+            val uri = io {
+                runCatching {
+                    val bitmap = app.v2open.ui.QrCodec.image(link, 720)?.asAndroidBitmap() ?: return@runCatching null
+                    val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                    val name = title.replace(Regex("[^\\p{L}\\p{N}._-]+"), "_").trim('_').ifEmpty { "config" }.take(60)
+                    val file = File(dir, "$name-qr.png")
+                    file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                }.getOrNull()
+            }
+            if (uri == null) { showToast(t("failed"), ToastTone.Error); return@launch }
+            val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri(title, uri)
+            context.startActivity(Intent.createChooser(send, t("share")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** Same snippet as the Mac `ClashYAML.make` (one proxy). */
+    fun copyClashYaml(profile: JSONObject) = copy(ClashYaml.make(profile.optJSONObject("data") ?: profile), t("saved"))
 
     /** Android share sheet with plain text (links). */
     fun share(text: String) {

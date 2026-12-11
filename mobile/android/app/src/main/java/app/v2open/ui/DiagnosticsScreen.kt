@@ -91,6 +91,8 @@ fun DiagnosticsScreen(model: Model) {
                 SettingsToggleRow(model.t("enableLogging"), model.t("loggingHint"), model.settings.optBoolean("logging_enabled", true)) {
                     model.set("logging_enabled", it)
                 }
+                SettingsDivider()
+                SettingsNavRow(Icons.Filled.Hub, model.t("clashApi")) { model.push("clash_status") }
             }
 
             SettingsSectionLabel(model.t("networkWifi"))

@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.v2open.core.Locales
+import app.v2open.core.AppIcon
 import app.v2open.core.Model
 import app.v2open.core.ToastTone
 
@@ -57,7 +58,26 @@ fun SettingsScreen(model: Model) {
                     listOf("small" to model.t("sizeSmall"), "medium" to model.t("sizeMedium"), "large" to model.t("sizeLarge")),
                 ) { model.set("connect_button_size", it) }
                 SettingsDivider()
+                SettingsSelectRow(
+                    model.t("appIcon"), Icons.Filled.Image, s.optString("app_icon", "default"),
+                    AppIcon.options.map { (value, key) -> value to model.t(key) },
+                ) { model.set("app_icon", it) }
+                // The launcher entry switches when the app is left (switching it now would close the app).
+                if (s.optString("app_icon", "default") != model.appliedIcon) {
+                    Mix(model.t("appIconAfterLeaving"), size = 11, color = C.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
+                }
+                SettingsDivider()
+                SettingsToggleRow(model.t("legacySlider"), isOn = s.optBoolean("legacy_slider", false)) { model.set("legacy_slider", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("fabFixed"), isOn = s.optBoolean("fab_fixed", false)) { model.set("fab_fixed", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("fabHomeOnly"), isOn = s.optBoolean("fab_home_only", false)) { model.set("fab_home_only", it) }
+                SettingsDivider()
                 SettingsNavRow(Icons.Filled.Restore, model.t("resetAppearance"), chevron = false) { model.resetAppearance() }
+                SettingsDivider()
+                SettingsToggleRow(model.t("autoCheckUpdates"), model.t("autoCheckUpdatesHint"), s.optBoolean("app_update_check", true)) { model.set("app_update_check", it) }
+                SettingsDivider()
+                SettingsNavRow(Icons.Filled.SystemUpdate, model.t("checkForUpdates"), chevron = false) { model.checkForUpdates(interactive = true) }
             }
             SettingsCard {
                 SettingsToggleRow(model.t("insecure"), isOn = s.optBoolean("allow_insecure", false)) { model.set("allow_insecure", it) }
@@ -114,6 +134,10 @@ fun SettingsScreen(model: Model) {
                 SettingsNavRow(Icons.Filled.Tune, model.t("xrayAdvanced")) { model.push("xray_advanced") }
                 SettingsDivider(58.dp)
                 SettingsNavRow(Icons.Filled.Apps, model.t("apps"), value = appsModeLabel(model)) { model.push("apps") }
+                SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.WifiProtectedSetup, model.t("onDemandTitle"), value = if (s.optBoolean("on_demand")) model.t("enabled") else "") { model.push("on_demand") }
+                SettingsDivider(58.dp)
+                SettingsNavRow(Icons.Filled.Tune, model.t("advanced")) { model.push("advanced") }
             }
             SettingsCard {
                 SettingsToggleRow(model.t("startOnBoot"), model.t("startOnBootHint"), s.optBoolean("start_on_boot", false)) { model.set("start_on_boot", it) }
@@ -155,7 +179,7 @@ fun SettingsScreen(model: Model) {
 }
 
 @Composable
-private fun MuxConcurrency(model: Model, current: Int) {
+internal fun MuxConcurrency(model: Model, current: Int) {
     var text by remember(current) { mutableStateOf(current.toString()) }
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsSectionLabel(model.t("muxConcurrency"))

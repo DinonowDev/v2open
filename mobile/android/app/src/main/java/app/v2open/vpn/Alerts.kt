@@ -32,6 +32,12 @@ object Alerts {
         post(context, "error:${text.hashCode()}", Tunnel.text(context, "notifyErrorTitle"), Tunnel.text(context, "notifyErrorBody", mapOf("error" to text)))
     }
 
+    /** On Demand wanted to connect but Android refused a start from the background: tap connects. */
+    fun demandBlocked(context: Context) {
+        val connect = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        post(context, "demand", Tunnel.text(context, "demand"), Tunnel.text(context, "demandConnectBlocked"), connect)
+    }
+
     /** [state] is the core's `state` data (settings and groups). */
     fun subscriptions(context: Context, state: JSONObject, nowSeconds: Long = System.currentTimeMillis() / 1000) {
         val settings = state.optJSONObject("settings") ?: return
@@ -75,12 +81,12 @@ object Alerts {
         return out
     }
 
-    private fun post(context: Context, tag: String, title: String, body: String) {
+    private fun post(context: Context, tag: String, title: String, body: String, tap: Intent? = null) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(NotificationChannel(CHANNEL, Tunnel.text(context, "notificationsSection"), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
-            context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            context, if (tap != null) 3 else 1, tap ?: Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(context, CHANNEL)

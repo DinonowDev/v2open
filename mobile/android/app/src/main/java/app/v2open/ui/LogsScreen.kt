@@ -36,14 +36,21 @@ import app.v2open.core.ToastTone
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-private data class LogTab(val id: String, val titleKey: String, val icon: ImageVector)
+/** [title] is shown as is when [titleKey] is empty (a name, not a word to translate). */
+private data class LogTab(val id: String, val titleKey: String, val icon: ImageVector, val title: String = "")
 
-/** The Mac's error / access / DNS tabs; mobile runs no sidecars, so their tab is left out. */
+/**
+ * The Mac's error / access / DNS / sidecar tabs. On Android the only sidecar is the xray that
+ * fronts the tunnel (`xray-*.log`), so that tab is called Xray.
+ */
 private val LOG_TABS = listOf(
     LogTab("error", "logErrorTab", Icons.Filled.Warning),
     LogTab("access", "logAccessTab", Icons.Filled.SwapHoriz),
     LogTab("dns", "logDnsTab", Icons.Filled.Public),
+    LogTab("sidecar", "", Icons.Filled.GraphicEq, title = "Xray"),
 )
+
+private fun Model.tabTitle(tab: LogTab) = if (tab.titleKey.isEmpty()) tab.title else t(tab.titleKey)
 
 /**
  * Keyword fallback of the Mac `LogClassifier` (the Mac trains a CoreML model first and uses
@@ -113,7 +120,8 @@ fun LogsScreen(model: Model) {
                 Spacer(Modifier.weight(1f))
                 IconTool(Icons.Outlined.IosShare, enabled = !empty) { export.launch("$kind.log") }
                 IconTool(Icons.Outlined.ContentCopy, enabled = !empty) { model.copy(shown) }
-                IconTool(Icons.Outlined.DeleteOutline, enabled = true) {
+                // xray keeps its log open while it runs, so its tab is not cleared (the Mac does not clear it either).
+                IconTool(Icons.Outlined.DeleteOutline, enabled = kind != "sidecar") {
                     model.call("clear_logs", ok = model.t("saved")) { reloads++ }
                 }
             }
@@ -153,7 +161,7 @@ private fun HeroCard(model: Model, kind: String, data: JSONObject, shown: String
                 contentAlignment = Alignment.Center,
             ) { Glyph(tab.icon, 20.dp, tint) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Mix(model.t(tab.titleKey), size = 18, weight = FontWeight.Bold, maxLines = 1)
+                Mix(model.tabTitle(tab), size = 18, weight = FontWeight.Bold, maxLines = 1)
                 Mix(
                     if (empty) model.t("logEmptyHint") else "${model.t("logClassified")} · ${classifyLog(shown)}",
                     size = 12, color = C.muted, maxLines = 2,
@@ -214,7 +222,7 @@ private fun TabStripRow(model: Model, kind: String, onPick: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Glyph(tab.icon, 14.dp, if (on) C.cyan else C.muted)
-                Mix(model.t(tab.titleKey), size = 10, weight = FontWeight.SemiBold, color = if (on) C.cyan else C.muted, maxLines = 1)
+                Mix(model.tabTitle(tab), size = 10, weight = FontWeight.SemiBold, color = if (on) C.cyan else C.muted, maxLines = 1)
             }
         }
     }

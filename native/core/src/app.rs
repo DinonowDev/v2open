@@ -11,7 +11,6 @@ mod speed;
 pub(crate) use offlock::Plan;
 pub use speed::{run_speed_probe, speed_progress_value, speed_start_probe};
 use backup::*;
-use clash::*;
 use geo::*;
 use groups::*;
 use ping::*;
@@ -546,8 +545,9 @@ impl Core {
                         Some(data) => json!({"name": file_name, "data": data}),
                         None => json!({"name": file_name, "text": args["text"].as_str().unwrap_or("")}),
                     };
-                    self.remember_source_file(&before, source);
+                    // Mark first: remember_source_file saves, so the profiles' `source_file` reaches disk too.
                     self.mark_source_file(&before_ids, &file_name);
+                    self.remember_source_file(&before, source);
                 }
                 let mut state = self.state();
                 if let Some(obj) = state.as_object_mut() {
@@ -875,17 +875,27 @@ impl Core {
                 Ok(self.state())
             }
             "backup" => {
-                self.persist_active_routes();
-                self.backups.insert(0, json!({
-                    "id": id(),
-                    "name": now().to_string(),
-                    "payload": {
-                        "settings": self.settings,
-                        "groups": self.groups,
-                        "routes": self.routes,
-                        "route_sets": self.route_sets
-                    }
-                }));
+                let mut item = self.backup_item();
+                item["id"] = json!(id());
+                self.backups.insert(0, item);
+                self.save();
+                Ok(self.state())
+            }
+            // The current backup without keeping it: what `export_backup` writes, for the phone's cloud folder.
+            "backup_payload" => Ok(self.backup_item()),
+            // Restore a backup file (an exported item or a bare payload) without adding it to `backups`.
+            "restore_file" => {
+                let path = args["path"].as_str().unwrap_or("");
+                if path.is_empty() {
+                    return Err("path is required".into());
+                }
+                let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+                let data: Value = serde_json::from_str(&text).map_err(|_| "not a V2Open backup".to_string())?;
+                let payload = if data.get("payload").is_some() { data["payload"].clone() } else { data };
+                if !payload.is_object() || (payload.get("settings").is_none() && payload.get("groups").is_none()) {
+                    return Err("not a V2Open backup".into());
+                }
+                self.restore_payload(&payload);
                 self.save();
                 Ok(self.state())
             }
@@ -1152,31 +1162,10 @@ impl Core {
                 args["keep_alive"].as_bool().unwrap_or(false),
             ),
             "diagnostics" => self.diagnostics(&args),
-            "clash_status" => self.clash_status(),
-            "clash_select" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let group = args["group"].as_str().unwrap_or("GLOBAL");
-                let name = args["name"].as_str().ok_or("missing proxy name")?;
-                clash_request("PUT", port, &format!("/proxies/{}", percent_encode(group)), Some(&format!("{{\"name\":{}}}", serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into()))))?;
-                self.clash_status()
-            }
-            "clash_close" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let id = args["id"].as_str().unwrap_or("");
-                if id.is_empty() {
-                    clash_request("DELETE", port, "/connections", None)?;
-                } else {
-                    clash_request("DELETE", port, &format!("/connections/{}", percent_encode(id)), None)?;
-                }
-                self.clash_status()
-            }
-            "clash_delay" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let name = args["name"].as_str().ok_or("missing proxy name")?;
-                let url = percent_encode(self.settings["probe_url"].as_str().unwrap_or("https://www.gstatic.com/generate_204"));
-                clash_http(port, &format!("/proxies/{}/delay?url={}&timeout=4000", percent_encode(name), url))
-            }
+            // Clash API calls run outside the core lock (`offlock.rs`); `call` never reaches here for them.
+            "clash_status" | "clash_select" | "clash_close" | "clash_delay" => self.clash_call(method, args)?.run(),
             "about" => self.about_info(),
+            "demand_action" => Ok(self.demand_decision(args["kind"].as_str().unwrap_or(""), args["ssid"].as_str().unwrap_or(""))),
             "mobile_config" => self.mobile_config(
                 args["id"].as_str().unwrap_or(""),
                 args["smart"].as_bool().unwrap_or(false),
@@ -1584,6 +1573,20 @@ impl Core {
     fn active_route_set_index(&self) -> Option<usize> {
         let active = self.settings["active_route_set_id"].as_str().unwrap_or("");
         self.route_sets.iter().position(|s| s["id"].as_str() == Some(active))
+    }
+
+    /// `{name, payload}` of the current settings, groups and routes: a backup item without its id.
+    fn backup_item(&mut self) -> Value {
+        self.persist_active_routes();
+        json!({
+            "name": now().to_string(),
+            "payload": {
+                "settings": self.settings,
+                "groups": self.groups,
+                "routes": self.routes,
+                "route_sets": self.route_sets
+            }
+        })
     }
 
     fn persist_active_routes(&mut self) {
@@ -2943,7 +2946,13 @@ fn cloud_newer(cloud: &Path, local: &Path) -> bool {
     }
 }
 
-fn demand_action(text: &str, kind: &str, ssid: &str) -> Option<String> {
+/// The first rule (`network,ssid|ssid,action`) matching the active network wins. With no rules at
+/// all On Demand connects on every network, as the settings page says.
+pub(crate) fn demand_action(text: &str, kind: &str, ssid: &str) -> Option<String> {
+    let rules = text.lines().filter(|line| line.splitn(3, ',').nth(2).is_some_and(|a| !a.trim().is_empty())).count();
+    if rules == 0 {
+        return (!kind.is_empty()).then(|| "connect".to_string());
+    }
     for line in text.lines() {
         let parts: Vec<&str> = line.splitn(3, ',').map(|s| s.trim()).collect();
         if parts.len() < 3 || parts[2].is_empty() {

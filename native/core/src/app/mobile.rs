@@ -110,6 +110,15 @@ fn kill_stale_xray(dir: &std::path::Path) {
 }
 
 impl Core {
+    /// `demand_action {kind, ssid}` → `{enabled, action}`: what On Demand wants on this network.
+    /// `action` is `connect`, `disconnect`, `ignore` or null (On Demand off, or no rule matches).
+    /// The phone calls it when its network changes; the Mac's watchdog uses the same rules.
+    pub(super) fn demand_decision(&self, kind: &str, ssid: &str) -> Value {
+        let enabled = self.settings["on_demand"].as_bool().unwrap_or(false);
+        let action = if enabled { super::demand_action(self.settings["on_demand_text"].as_str().unwrap_or(""), kind, ssid) } else { None };
+        json!({"enabled": enabled, "action": action})
+    }
+
     /// `mobile_config {id?, smart?, group_id?, xray_bin?}` → `{config, profile_name, id, smart, engine}`.
     /// `config` is sing-box JSON (text) with a `tun-in` inbound and the Clash API for traffic stats;
     /// the app hands it to libbox, then reports `mark_connected` / `disconnect` like the Mac tunnel.

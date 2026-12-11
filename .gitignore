@@ -31,7 +31,7 @@ V2Open.app.bak-release-test/
 .pub/
 desktop/
 web/
-v2open/
+/v2open/
 macos/
 native/gui/
 binaries/linux/

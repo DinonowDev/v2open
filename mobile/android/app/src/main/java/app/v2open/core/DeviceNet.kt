@@ -20,6 +20,31 @@ import java.net.NetworkInterface
 object DeviceNet {
     private const val NO_BSSID = "02:00:00:00:00:00"
 
+    /**
+     * The phone's own network (not V2Open's VPN) as On Demand sees it: `wifi`, `cellular`,
+     * `ethernet`, `other` or "" offline, and the Wi-Fi name when Android shows it.
+     */
+    @Suppress("DEPRECATION")
+    fun uplink(context: Context): Pair<String, String> {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return "" to ""
+        val caps = cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }.filter {
+            !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        val kind = when {
+            caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) } -> "wifi"
+            caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) } -> "ethernet"
+            caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } -> "cellular"
+            caps.isNotEmpty() -> "other"
+            else -> ""
+        }
+        return kind to if (kind == "wifi") wifi(context).first else ""
+    }
+
+    /** Android 10+ shows the Wi-Fi name to an app in the background only with "Allow all the time". */
+    fun backgroundLocationGranted(context: Context): Boolean = locationGranted(context) &&
+        (android.os.Build.VERSION.SDK_INT < 29 ||
+            context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED)
+
     fun locationGranted(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 

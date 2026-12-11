@@ -210,7 +210,7 @@ On Android the Speed tab looks and works the same; while connected it measures t
 
 On Android, share links (`vless://`, `hiddify://`, `sub://`, … the same schemes as the Mac) and config files open straight into V2Open from the browser, a file manager or a chat app, or can be sent to it from the share sheet. A config's menu (long press or **⋯**) has the Mac's share items: copy link, Xray / sing-box JSON, QR, **Share QR image**, **Copy Clash YAML**, **Export .ovpn file** (OpenVPN) and **Export original file**; the group share sheet lists the original files too.
 
-The Android app runs on Android 8 or later, on 64-bit and 32-bit ARM phones. While it is connected, Android still sees Wi-Fi or mobile data under the VPN, so Data Saver and apps that download only on Wi-Fi behave as without the VPN.
+The Android app runs on Android 8 or later, on 64-bit and 32-bit ARM phones. Each GitHub release has an APK per phone type: **arm64-v8a** for most phones, **armeabi-v7a** for older 32-bit phones, and **universal** (larger, works on all) if you are not sure. The in-app update banner downloads the right one by itself. While it is connected, Android still sees Wi-Fi or mobile data under the VPN, so Data Saver and apps that download only on Wi-Fi behave as without the VPN.
 
 On Android, **Settings → About** matches the Mac: sing-box and Xray versions, **Check for updates**, the URL schemes, and the Terms of Use and Privacy Policy. When a newer release is out, Home and About show a banner. **Download APK** opens the release's Android `.apk` (Android's installer takes over) or, without one, the release page. Settings → Appearance has the **Check for updates** switch.
 

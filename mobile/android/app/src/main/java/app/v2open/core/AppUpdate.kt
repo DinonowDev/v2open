@@ -33,15 +33,25 @@ object AppUpdate {
     /** `build12` in an asset name, as the Mac's `v2openAssetBuild`. */
     fun assetBuild(name: String): Int = Regex("build(\\d+)").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
-    /** The Android package among the release assets: an `.apk` with `android` in its name, newest build first. */
-    fun pickApk(names: List<String>): String? =
-        names.filter { it.endsWith(".apk", true) && it.contains("android", true) }.maxByOrNull(::assetBuild)
+    /**
+     * The Android package among the release assets: an `.apk` with `android` in its name, newest build
+     * first. A release carries one APK per ABI (`…-android-arm64-v8a.apk`) and a `…-android-universal.apk`:
+     * take the first of the phone's [abis] (Build.SUPPORTED_ABIS, best first), else universal, else any.
+     */
+    fun pickApk(names: List<String>, abis: List<String> = emptyList()): String? {
+        val apks = names.filter { it.endsWith(".apk", true) && it.contains("android", true) }
+        val newest = apks.maxOfOrNull(::assetBuild) ?: return null
+        val candidates = apks.filter { assetBuild(it) == newest }
+        return abis.firstNotNullOfOrNull { abi -> candidates.firstOrNull { it.endsWith("-$abi.apk", true) } }
+            ?: candidates.firstOrNull { it.contains("universal", true) }
+            ?: candidates.first()
+    }
 
     /** Reads the GitHub `releases/latest` answer. Pure, unit tested. */
-    fun release(json: JSONObject): Release {
+    fun release(json: JSONObject, abis: List<String> = emptyList()): Release {
         val assets = json.optJSONArray("assets")
         val names = (0 until (assets?.length() ?: 0)).mapNotNull { assets?.optJSONObject(it)?.optString("name") }
-        val picked = pickApk(names)
+        val picked = pickApk(names, abis)
         val url = picked?.let { name ->
             (0 until assets!!.length()).map { assets.optJSONObject(it) }.firstOrNull { it?.optString("name") == name }?.optString("browser_download_url")
         }?.takeIf { it.isNotEmpty() }
@@ -58,7 +68,8 @@ object AppUpdate {
         try {
             val code = connection.responseCode
             if (code != 200) throw IllegalStateException("HTTP $code")
-            return release(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            return release(JSONObject(body), android.os.Build.SUPPORTED_ABIS.toList())
         } finally {
             connection.disconnect()
         }

@@ -42,6 +42,14 @@ val syncSharedGeo by tasks.registering(Copy::class) {
     into(sharedAssets.map { it.dir("geo") })
 }
 
+// The ABIs every build-*.sh script builds (armeabi-v7a: older and low-end 32-bit phones).
+val abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+// -PabiSplits (the release workflow): one APK per ABI plus a universal one, instead of one APK.
+val abiSplits = providers.gradleProperty("abiSplits").isPresent
+// Release signing key from the environment (the release workflow sets these from repository
+// secrets; docs/release.md). Without them a local release build is signed with the debug key.
+val releaseKeystore = System.getenv("V2OPEN_ANDROID_KEYSTORE")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "app.v2open"
     compileSdk = 36
@@ -52,14 +60,32 @@ android {
         targetSdk = 36
         versionCode = buildNumber
         versionName = appVersion
-        // armeabi-v7a: older and low-end 32-bit phones; every build-*.sh script builds all three ABIs.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // abiFilters and ABI splits cannot be set together; the splits below list the same ABIs.
+        if (!abiSplits) ndk { abiFilters += abis }
+    }
+
+    splits {
+        abi {
+            isEnable = abiSplits
+            reset()
+            include(*abis.toTypedArray())
+            isUniversalApk = true
+        }
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("V2OPEN_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("V2OPEN_ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("V2OPEN_ANDROID_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 

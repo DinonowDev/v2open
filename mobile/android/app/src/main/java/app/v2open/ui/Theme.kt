@@ -19,6 +19,10 @@ object PageLayout {
     val headerToContent = 14.dp
     val sectionGap = 12.dp
     val tabBarClearance = 86.dp
+    /** Room for the Configs dock (selected config + power) above the tab bar. */
+    val dockClearance = 92.dp
+    /** Room for the fixed connect button (Settings → Appearance) above the tab bar. */
+    val fabClearance = 104.dp
 }
 
 val LocalLight = staticCompositionLocalOf { false }

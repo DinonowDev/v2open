@@ -78,6 +78,14 @@ fun Root(model: Model) {
                 }
                 }
                 TabStrip(model, Modifier.align(Alignment.BottomCenter))
+                // Settings → Appearance → fixed connect button (everywhere, or Home only), as on the Mac.
+                if (model.showFixedPower) {
+                    val runtime = model.runtime
+                    val connected = runtime.optBoolean("connected")
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 92.dp)) {
+                        PowerConnectButton(model, connected, model.connecting || runtime.optString("phase") == "connecting", compact = true) { model.toggleConnection() }
+                    }
+                }
             }
             // Sheets cover the tab bar and reach the screen edge, like the Mac overlays.
             ConfigsSheets(model)

@@ -55,6 +55,20 @@ import org.json.JSONObject
 
 @Composable
 fun ConfigsScreen(model: Model) {
+    val profile = model.selectedProfile
+    val dock = profile != null && !model.settings.optBoolean("fab_home_only")
+    Box(Modifier.fillMaxSize()) {
+        ConfigsList(model, if (dock) PageLayout.dockClearance else if (model.showFixedPower) PageLayout.fabClearance else 0.dp)
+        if (dock && profile != null) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = PageLayout.tabBarClearance)) {
+                SelectedConfigCard(model, profile, model.runtime, showPower = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfigsList(model: Model, extraBottom: androidx.compose.ui.unit.Dp) {
     val context = LocalContext.current
     val collapsed = remember { mutableStateListOf<String>() }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -68,7 +82,7 @@ fun ConfigsScreen(model: Model) {
     BackHandler(enabled = searching) { if (query.isNotEmpty()) query = "" else searching = false }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = PageLayout.horizontal, end = PageLayout.horizontal, bottom = PageLayout.bottom + PageLayout.tabBarClearance),
+        contentPadding = PaddingValues(start = PageLayout.horizontal, end = PageLayout.horizontal, bottom = PageLayout.bottom + PageLayout.tabBarClearance + extraBottom),
         verticalArrangement = Arrangement.spacedBy(PageLayout.sectionGap),
     ) {
         item {

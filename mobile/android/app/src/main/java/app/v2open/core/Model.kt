@@ -682,10 +682,27 @@ class Model(private val context: Context) {
     }
 
     /** Settings → "Reset appearance" (the Mac row, minus the desktop-only keys). */
+    /**
+     * The fixed connect button (Settings → Appearance), as the Mac's `showFixedPower`. Hidden on
+     * Configs while its dock shows, since the dock has its own power button, and while a sheet is open.
+     */
+    val showFixedPower: Boolean get() {
+        val s = settings
+        if (!s.optBoolean("fab_fixed") || sheet != null) return false
+        if (s.optBoolean("fab_home_only")) return current == "home"
+        return !(current == "configs" && selectedProfile != null)
+    }
+
+    /** The app icon in use (the enabled launcher alias), to tell when a new pick is still pending. */
+    val appliedIcon: String get() = AppIcon.current(context)
+
     fun resetAppearance() {
         scope.launch {
             io {
-                for ((key, value) in listOf("theme" to "dark", "glassy" to false, "connect_button_size" to "medium", "legacy_slider" to false)) {
+                for ((key, value) in listOf(
+                    "theme" to "dark", "glassy" to false, "connect_button_size" to "medium", "app_icon" to "default",
+                    "legacy_slider" to false, "fab_fixed" to false, "fab_home_only" to false,
+                )) {
                     V2Core.rpc("set", JSONObject().put("key", key).put("value", value))
                 }
             }

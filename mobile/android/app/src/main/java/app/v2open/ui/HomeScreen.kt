@@ -41,7 +41,7 @@ fun HomeScreen(model: Model) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(maxOf(maxHeight, 620.dp))
             .padding(horizontal = PageLayout.horizontal)
-            .padding(bottom = PageLayout.bottom + PageLayout.tabBarClearance),
+            .padding(bottom = PageLayout.bottom + PageLayout.tabBarClearance + if (model.showFixedPower) PageLayout.fabClearance else 0.dp),
     ) {
         PageHeader(
             title = model.t("app"),
@@ -55,7 +55,7 @@ fun HomeScreen(model: Model) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (connected) ConnectionTimer(runtime.optLong("connected_at"))
             if (model.settings.optBoolean("legacy_slider")) ConnectSlider(model, connected, connecting) { model.toggleConnection() }
-            else PowerConnectButton(model, connected, connecting) { model.toggleConnection() }
+            else if (!model.settings.optBoolean("fab_fixed")) PowerConnectButton(model, connected, connecting) { model.toggleConnection() }
         }
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
 
@@ -102,7 +102,7 @@ private fun SmartConnectRow(model: Model) {
 }
 
 @Composable
-fun SelectedConfigCard(model: Model, profile: JSONObject, runtime: JSONObject) {
+fun SelectedConfigCard(model: Model, profile: JSONObject, runtime: JSONObject, showPower: Boolean = false) {
     val connected = runtime.optBoolean("connected")
     val ping = profile.optInt("ping", -1)
     val proto = profile.optString("protocol").uppercase()
@@ -134,6 +134,10 @@ fun SelectedConfigCard(model: Model, profile: JSONObject, runtime: JSONObject) {
                 }
                 SpeedLine(Icons.Filled.ArrowDownward, formatBps(runtime.optLong("download_speed")))
                 SpeedLine(Icons.Filled.ArrowUpward, formatBps(runtime.optLong("upload_speed")))
+            }
+            if (showPower) {
+                val connecting = model.connecting || runtime.optString("phase") == "connecting"
+                PowerConnectButton(model, connected, connecting, dock = true) { model.toggleConnection() }
             }
         }
     }

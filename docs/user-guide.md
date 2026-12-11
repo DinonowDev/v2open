@@ -94,10 +94,10 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `theme` | `dark` | `dark` / `light` / `system` |
 | `glassy` | `false` | Extra translucency |
 | `connect_button_size` | `medium` | `small` / `medium` / `large` |
-| `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns` |
+| `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns`. Android: the launcher icon, applied when you leave the app |
 | `legacy_slider` | `false` | Slide-to-connect (Android too: Settings → Appearance) |
-| `fab_fixed` | `false` | Floating connect button |
-| `fab_home_only` | `false` | FAB only on Home |
+| `fab_fixed` | `false` | Floating connect button (Android too); hides the big Home button |
+| `fab_home_only` | `false` | FAB only on Home; also hides the Configs connect dock (Android too) |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
 | `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. On Android it checks once at launch and shows a banner; the app does not install anything itself. |

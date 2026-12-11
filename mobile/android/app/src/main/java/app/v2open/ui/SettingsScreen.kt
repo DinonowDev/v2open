@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.v2open.core.Locales
+import app.v2open.core.AppIcon
 import app.v2open.core.Model
 import app.v2open.core.ToastTone
 
@@ -57,7 +58,20 @@ fun SettingsScreen(model: Model) {
                     listOf("small" to model.t("sizeSmall"), "medium" to model.t("sizeMedium"), "large" to model.t("sizeLarge")),
                 ) { model.set("connect_button_size", it) }
                 SettingsDivider()
+                SettingsSelectRow(
+                    model.t("appIcon"), Icons.Filled.Image, s.optString("app_icon", "default"),
+                    AppIcon.options.map { (value, key) -> value to model.t(key) },
+                ) { model.set("app_icon", it) }
+                // The launcher entry switches when the app is left (switching it now would close the app).
+                if (s.optString("app_icon", "default") != model.appliedIcon) {
+                    Mix(model.t("appIconAfterLeaving"), size = 11, color = C.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
+                }
+                SettingsDivider()
                 SettingsToggleRow(model.t("legacySlider"), isOn = s.optBoolean("legacy_slider", false)) { model.set("legacy_slider", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("fabFixed"), isOn = s.optBoolean("fab_fixed", false)) { model.set("fab_fixed", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("fabHomeOnly"), isOn = s.optBoolean("fab_home_only", false)) { model.set("fab_home_only", it) }
                 SettingsDivider()
                 SettingsNavRow(Icons.Filled.Restore, model.t("resetAppearance"), chevron = false) { model.resetAppearance() }
                 SettingsDivider()

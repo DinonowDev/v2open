@@ -194,9 +194,10 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier) {
 
 /** Large round power control with three halo rings (`PowerConnectButton`). */
 @Composable
-fun PowerConnectButton(model: Model, connected: Boolean, connecting: Boolean, compact: Boolean = false, onClick: () -> Unit) {
+fun PowerConnectButton(model: Model, connected: Boolean, connecting: Boolean, compact: Boolean = false, dock: Boolean = false, onClick: () -> Unit) {
     val light = LocalLight.current
     val diameter = when {
+        dock -> 34.dp
         compact -> 58.dp
         else -> when (model.settings.optString("connect_button_size", "medium")) {
             "small" -> 86.dp
@@ -204,15 +205,16 @@ fun PowerConnectButton(model: Model, connected: Boolean, connecting: Boolean, co
             else -> 108.dp
         }
     }
-    val step = if (compact) 14.dp else 16.dp
+    val step = if (dock) 0.dp else if (compact) 14.dp else 16.dp
+    val rings = if (dock) 0 else 3
     val glyph = if (connected || !light) Color.White else C.text
     Column(
         Modifier.quietClick(enabled = !connecting, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact || dock) 0.dp else 10.dp),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(diameter + step * 3)) {
-            for (ring in 0 until 3) {
+            for (ring in 0 until rings) {
                 Box(
                     Modifier
                         .size(diameter + step * (ring + 1))
@@ -222,7 +224,7 @@ fun PowerConnectButton(model: Model, connected: Boolean, connecting: Boolean, co
             Box(
                 Modifier
                     .size(diameter)
-                    .then(if (connected) Modifier.shadow(if (compact) 8.dp else 22.dp, CircleShape, ambientColor = C.lime, spotColor = C.lime) else Modifier)
+                    .then(if (connected) Modifier.shadow(if (dock) 4.dp else if (compact) 8.dp else 22.dp, CircleShape, ambientColor = C.lime, spotColor = C.lime) else Modifier)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -232,11 +234,11 @@ fun PowerConnectButton(model: Model, connected: Boolean, connecting: Boolean, co
                     .border(1.dp, (if (connected) C.lime else C.overlay).copy(alpha = if (connected) 0.25f else 0.08f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (connecting) CircularProgressIndicator(color = glyph, strokeWidth = 2.dp, modifier = Modifier.size(if (compact) 18.dp else 28.dp))
-                else Glyph(Icons.Filled.PowerSettingsNew, if (compact) 26.dp else 38.dp, glyph)
+                if (connecting) CircularProgressIndicator(color = glyph, strokeWidth = 2.dp, modifier = Modifier.size(if (dock) 14.dp else if (compact) 18.dp else 28.dp))
+                else Glyph(Icons.Filled.PowerSettingsNew, if (dock) 16.dp else if (compact) 26.dp else 38.dp, glyph)
             }
         }
-        if (!compact) {
+        if (!compact && !dock) {
             Mix(
                 when {
                     connecting -> model.t("connecting")

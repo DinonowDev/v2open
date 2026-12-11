@@ -775,5 +775,6 @@
   "demandBattery": "الاتصال والتطبيق مغلق",
   "demandBatteryHint": "قد يمنع Android تشغيل VPN من الخلفية. اجعل استخدام البطارية لـ V2Open «غير مقيّد»؛ حتى ذلك الحين يرسل On Demand إشعارًا تنقر عليه للاتصال.",
   "demandConnectBlocked": "تقول قواعدك اتصل على هذه الشبكة، لكن Android لم يسمح لـ V2Open بالبدء في الخلفية. انقر للاتصال.",
-  "demandWatching": "يراقب تغيّرات الشبكة"
+  "demandWatching": "يراقب تغيّرات الشبكة",
+  "appIconAfterLeaving": "تظهر الأيقونة الجديدة على الشاشة الرئيسية بعد مغادرة V2Open."
 }

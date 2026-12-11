@@ -775,5 +775,6 @@
   "demandBattery": "Kết nối khi ứng dụng đóng",
   "demandBatteryHint": "Android có thể chặn khởi động VPN từ nền. Đặt mức dùng pin của V2Open thành “Không hạn chế”; trước đó On Demand sẽ gửi thông báo để bạn chạm vào kết nối.",
   "demandConnectBlocked": "Quy tắc của bạn yêu cầu kết nối trên mạng này nhưng Android không cho V2Open khởi động ở nền. Chạm để kết nối.",
-  "demandWatching": "Đang theo dõi thay đổi mạng"
+  "demandWatching": "Đang theo dõi thay đổi mạng",
+  "appIconAfterLeaving": "Biểu tượng mới xuất hiện trên màn hình chính sau khi bạn rời V2Open."
 }

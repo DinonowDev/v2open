@@ -775,5 +775,6 @@
   "demandBattery": "Sambung saat aplikasi ditutup",
   "demandBatteryHint": "Android bisa memblokir VPN yang dimulai dari latar belakang. Atur penggunaan baterai V2Open ke “Tidak dibatasi”; sampai itu, On Demand mengirim notifikasi yang Anda ketuk untuk menyambung.",
   "demandConnectBlocked": "Aturan Anda meminta tersambung di jaringan ini, tetapi Android tidak mengizinkan V2Open mulai di latar belakang. Ketuk untuk menyambung.",
-  "demandWatching": "Memantau perubahan jaringan"
+  "demandWatching": "Memantau perubahan jaringan",
+  "appIconAfterLeaving": "Ikon baru muncul di layar utama setelah Anda keluar dari V2Open."
 }

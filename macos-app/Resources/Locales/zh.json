@@ -775,5 +775,6 @@
   "demandBattery": "应用关闭时连接",
   "demandBatteryHint": "Android 可能会阻止从后台启动 VPN。请将 V2Open 的电池用量设为“不受限制”；在此之前 On Demand 会发送通知，点按即可连接。",
   "demandConnectBlocked": "你的规则要求在此网络上连接，但 Android 不允许 V2Open 在后台启动。点按即可连接。",
-  "demandWatching": "正在监视网络变化"
+  "demandWatching": "正在监视网络变化",
+  "appIconAfterLeaving": "离开 V2Open 后，新图标会出现在主屏幕上。"
 }

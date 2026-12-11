@@ -65,6 +65,13 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         model.foreground = false
+        // Switching the launcher alias closes the task it was opened from, so a new app icon is
+        // applied only once the app is left (no-op when it did not change).
+        if (!isChangingConfigurations) {
+            val icon = model.settings.optString("app_icon", "default")
+            val context = applicationContext
+            Thread({ app.v2open.core.AppIcon.apply(context, icon) }, "app-icon").start()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

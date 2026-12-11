@@ -775,5 +775,6 @@
   "demandBattery": "Uygulama kapalıyken bağlan",
   "demandBatteryHint": "Android arka plandan VPN başlatmayı engelleyebilir. V2Open'ın pil kullanımını “Kısıtlanmamış” yapın; o zamana kadar On Demand dokunarak bağlanacağınız bir bildirim gönderir.",
   "demandConnectBlocked": "Kurallarınız bu ağda bağlanmayı söylüyor ama Android V2Open'ın arka planda başlamasına izin vermedi. Bağlanmak için dokunun.",
-  "demandWatching": "Ağ değişiklikleri izleniyor"
+  "demandWatching": "Ağ değişiklikleri izleniyor",
+  "appIconAfterLeaving": "Yeni simge, V2Open'dan çıktıktan sonra ana ekranda görünür."
 }

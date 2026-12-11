@@ -4,13 +4,13 @@ mod geo;
 mod groups;
 mod share;
 mod logs;
+mod mobile;
 mod offlock;
 mod ping;
 mod speed;
 pub(crate) use offlock::Plan;
 pub use speed::{run_speed_probe, speed_progress_value, speed_start_probe};
 use backup::*;
-use clash::*;
 use geo::*;
 use groups::*;
 use ping::*;
@@ -54,6 +54,10 @@ struct Runtime {
     net_at: u64,
     tunnel: String,
     engine: String,
+    /// The app runs the tunnel itself (Android / iOS `mobile_config`): its own traffic is inside the VPN.
+    mobile: bool,
+    /// Android: the app's `libxray.so` (from its native library folder), run like the Mac's bundled xray.
+    mobile_xray: String,
 }
 
 impl Default for Runtime {
@@ -80,6 +84,8 @@ impl Default for Runtime {
             net_at: 0,
             tunnel: "admin".into(),
             engine: "sing-box".into(),
+            mobile: false,
+            mobile_xray: String::new(),
         }
     }
 }
@@ -184,6 +190,8 @@ fn defaults() -> Value {
         "per_app_mode": "off",
         "per_app_list": [],
         "per_app_text": "",
+        "per_app_packages": [],
+        "start_on_boot": false,
         "per_app_paths": {},
         "per_app_domains": {},
         "fake_dns": false,
@@ -537,8 +545,9 @@ impl Core {
                         Some(data) => json!({"name": file_name, "data": data}),
                         None => json!({"name": file_name, "text": args["text"].as_str().unwrap_or("")}),
                     };
-                    self.remember_source_file(&before, source);
+                    // Mark first: remember_source_file saves, so the profiles' `source_file` reaches disk too.
                     self.mark_source_file(&before_ids, &file_name);
+                    self.remember_source_file(&before, source);
                 }
                 let mut state = self.state();
                 if let Some(obj) = state.as_object_mut() {
@@ -781,11 +790,6 @@ impl Core {
                 self.save();
                 Ok(self.state())
             }
-            "optimize_mtu" => {
-                let result = self.optimize_mtu()?;
-                self.save();
-                Ok(json!({"result": result, "state": self.state()}))
-            }
             "save_xray_advanced" => {
                 for key in [
                     "xray_policy_level",
@@ -829,7 +833,7 @@ impl Core {
                     return Err("invalid WARP license key".into());
                 }
                 let mut data = crate::warp::blank(args["name"].as_str().unwrap_or(""), license, args["wow"].as_bool().unwrap_or(false));
-                crate::warp::complete(&self.singbox, &mut data)?;
+                crate::warp::complete(&mut data)?;
                 data["link"] = json!(build_link(&data));
                 let gid = self.groups[self.local_group_index()]["id"].as_str().unwrap_or("").to_string();
                 self.insert_profile(&gid, data);
@@ -850,7 +854,7 @@ impl Core {
                     data[key] = json!("");
                 }
                 data["warp_outer"] = json!({});
-                crate::warp::complete(&self.singbox, &mut data)?;
+                crate::warp::complete(&mut data)?;
                 self.store_profile_data(&id, data);
                 Ok(self.state())
             }
@@ -863,7 +867,7 @@ impl Core {
                 let profile = self.find_profile(&id).ok_or("profile not found")?;
                 let mut data = node_data(&profile);
                 if data["private_key"].as_str().unwrap_or("").is_empty() {
-                    crate::warp::complete(&self.singbox, &mut data)?;
+                    crate::warp::complete(&mut data)?;
                 }
                 crate::warp::apply_license(data["warp_id"].as_str().unwrap_or(""), data["warp_token"].as_str().unwrap_or(""), &license)?;
                 data["license"] = json!(license);
@@ -871,17 +875,27 @@ impl Core {
                 Ok(self.state())
             }
             "backup" => {
-                self.persist_active_routes();
-                self.backups.insert(0, json!({
-                    "id": id(),
-                    "name": now().to_string(),
-                    "payload": {
-                        "settings": self.settings,
-                        "groups": self.groups,
-                        "routes": self.routes,
-                        "route_sets": self.route_sets
-                    }
-                }));
+                let mut item = self.backup_item();
+                item["id"] = json!(id());
+                self.backups.insert(0, item);
+                self.save();
+                Ok(self.state())
+            }
+            // The current backup without keeping it: what `export_backup` writes, for the phone's cloud folder.
+            "backup_payload" => Ok(self.backup_item()),
+            // Restore a backup file (an exported item or a bare payload) without adding it to `backups`.
+            "restore_file" => {
+                let path = args["path"].as_str().unwrap_or("");
+                if path.is_empty() {
+                    return Err("path is required".into());
+                }
+                let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+                let data: Value = serde_json::from_str(&text).map_err(|_| "not a V2Open backup".to_string())?;
+                let payload = if data.get("payload").is_some() { data["payload"].clone() } else { data };
+                if !payload.is_object() || (payload.get("settings").is_none() && payload.get("groups").is_none()) {
+                    return Err("not a V2Open backup".into());
+                }
+                self.restore_payload(&payload);
                 self.save();
                 Ok(self.state())
             }
@@ -1147,32 +1161,17 @@ impl Core {
                 args["group_id"].as_str().unwrap_or(""),
                 args["keep_alive"].as_bool().unwrap_or(false),
             ),
-            "diagnostics" => self.diagnostics(),
-            "clash_status" => self.clash_status(),
-            "clash_select" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let group = args["group"].as_str().unwrap_or("GLOBAL");
-                let name = args["name"].as_str().ok_or("missing proxy name")?;
-                clash_request("PUT", port, &format!("/proxies/{}", percent_encode(group)), Some(&format!("{{\"name\":{}}}", serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into()))))?;
-                self.clash_status()
-            }
-            "clash_close" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let id = args["id"].as_str().unwrap_or("");
-                if id.is_empty() {
-                    clash_request("DELETE", port, "/connections", None)?;
-                } else {
-                    clash_request("DELETE", port, &format!("/connections/{}", percent_encode(id)), None)?;
-                }
-                self.clash_status()
-            }
-            "clash_delay" => {
-                let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-                let name = args["name"].as_str().ok_or("missing proxy name")?;
-                let url = percent_encode(self.settings["probe_url"].as_str().unwrap_or("https://www.gstatic.com/generate_204"));
-                clash_http(port, &format!("/proxies/{}/delay?url={}&timeout=4000", percent_encode(name), url))
-            }
+            "diagnostics" => self.diagnostics(&args),
+            // Clash API calls run outside the core lock (`offlock.rs`); `call` never reaches here for them.
+            "clash_status" | "clash_select" | "clash_close" | "clash_delay" => self.clash_call(method, args)?.run(),
             "about" => self.about_info(),
+            "demand_action" => Ok(self.demand_decision(args["kind"].as_str().unwrap_or(""), args["ssid"].as_str().unwrap_or(""))),
+            "mobile_config" => self.mobile_config(
+                args["id"].as_str().unwrap_or(""),
+                args["smart"].as_bool().unwrap_or(false),
+                args["group_id"].as_str().unwrap_or(""),
+                args["xray_bin"].as_str().unwrap_or(""),
+            ),
             "mark_connected" => {
                 self.runtime.connected = true;
                 self.runtime.phase = "connected".into();
@@ -1184,18 +1183,23 @@ impl Core {
                     self.runtime.profile_name = profile["remark"].as_str().unwrap_or("").to_string();
                 }
                 self.watch_traffic();
-                if self.settings["mtu_optimize_on_connect"].as_bool().unwrap_or(false)
-                    && self.settings["mode"].as_str().unwrap_or("tun") == "tun"
-                {
-                    let _ = self.optimize_mtu();
-                    self.save();
-                }
                 Ok(self.state())
             }
             "processes" => Ok(json!({"names": process_names()})),
             "tick" => {
                 self.tick()?;
                 Ok(self.state())
+            }
+            // Just the speeds and totals, for the Android VPN notification (every 2 s while connected).
+            "traffic" => {
+                self.pull_traffic();
+                Ok(json!({
+                    "connected": self.runtime.connected,
+                    "upload_speed": self.runtime.upload_speed,
+                    "download_speed": self.runtime.download_speed,
+                    "upload_total": self.runtime.upload_total,
+                    "download_total": self.runtime.download_total,
+                }))
             }
             "speed" => self.speed_test(),
             "xray_json" => {
@@ -1571,6 +1575,20 @@ impl Core {
         self.route_sets.iter().position(|s| s["id"].as_str() == Some(active))
     }
 
+    /// `{name, payload}` of the current settings, groups and routes: a backup item without its id.
+    fn backup_item(&mut self) -> Value {
+        self.persist_active_routes();
+        json!({
+            "name": now().to_string(),
+            "payload": {
+                "settings": self.settings,
+                "groups": self.groups,
+                "routes": self.routes,
+                "route_sets": self.route_sets
+            }
+        })
+    }
+
     fn persist_active_routes(&mut self) {
         let routes = self.routes.clone();
         if let Some(idx) = self.active_route_set_index() {
@@ -1679,6 +1697,15 @@ impl Core {
             .collect()
     }
 
+    /// The xray executable: the phone app's `libxray.so` when it passed one, else the Mac's bundled one.
+    fn xray_bin(&self) -> Result<PathBuf, String> {
+        if !self.runtime.mobile_xray.is_empty() {
+            let path = PathBuf::from(&self.runtime.mobile_xray);
+            return if path.is_file() { Ok(path) } else { Err("xray core was not found".into()) };
+        }
+        xray_binary(&self.singbox)
+    }
+
     fn data_dir(&self) -> PathBuf {
         self.path.parent().unwrap_or(Path::new(".")).to_path_buf()
     }
@@ -1757,7 +1784,7 @@ impl Core {
         if !crate::warp::needs_registration(profile) {
             return Ok(false);
         }
-        crate::warp::complete(&self.singbox, profile).map_err(|e| format!("WARP registration failed: {e}"))?;
+        crate::warp::complete(profile).map_err(|e| format!("WARP registration failed: {e}"))?;
         Ok(true)
     }
 
@@ -2089,7 +2116,7 @@ impl Core {
             let mut ports = Vec::new();
             for (bind_index, bind) in binds.iter().enumerate() {
                 let port = 18080 + (index * 4 + bind_index) as u16;
-                let bin = xray_binary(&self.singbox)?;
+                let bin = self.xray_bin()?;
                 let cfg = dir.join(format!("xray-{index}-{bind_index}.json"));
                 let rendered = if owns_routing {
                     crate::xray::routed_socks(&settings, &origin, &routes, port, bind.as_deref())
@@ -2538,39 +2565,37 @@ impl Core {
             .unwrap_or_else(|| self.settings["auto_update"].as_bool().unwrap_or(false))
     }
 
-    fn optimize_mtu(&mut self) -> Result<Value, String> {
-        let floor = self.settings["min_upload_mtu"].as_u64().unwrap_or(576).max(576) as usize;
-        let ceiling = self
-            .settings["max_download_mtu"]
-            .as_u64()
-            .unwrap_or(1500)
-            .clamp(900, 9000) as usize;
-        let url = self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204");
-        let timeout = Duration::from_secs(self.settings["speed_timeout"].as_u64().unwrap_or(8));
-        let http_port = self.settings["http_port"].as_u64().unwrap_or(10807);
-        let use_proxy = self.runtime.connected;
-        let mut lo = floor;
-        let mut hi = ceiling;
-        let mut best = floor;
-        while lo <= hi {
-            let mid = lo + (hi - lo) / 2;
-            if mtu_probe_post(url, mid, timeout, use_proxy, http_port) {
-                best = mid;
-                lo = mid + 1;
-            } else {
-                if mid == 0 {
-                    break;
-                }
-                hi = mid - 1;
-            }
+    /// What the MTU search needs, copied out under the lock (see `offlock.rs`).
+    pub(crate) fn mtu_probe(&self) -> MtuProbe {
+        // On the phone the app's own sockets already go through the VPN, and the mobile tunnel
+        // has no local HTTP inbound to aim at.
+        let use_proxy = self.runtime.connected && !self.runtime.mobile;
+        MtuProbe {
+            url: self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204").to_string(),
+            timeout: Duration::from_secs(self.settings["speed_timeout"].as_u64().unwrap_or(8)),
+            http_port: use_proxy.then(|| self.settings["http_port"].as_u64().unwrap_or(10807)),
         }
-        let mtu = (best + 120).min(1500).max(576) as u64;
-        self.settings["mtu"] = json!(mtu);
-        self.settings["mtu_last_result"] = json!(mtu);
-        Ok(json!({"mtu": mtu, "payload": best}))
     }
 
-    fn diagnostics(&self) -> Result<Value, String> {
+    /// Stores the payload `run_mtu_probe` found as the tunnel MTU.
+    pub(crate) fn store_mtu(&mut self, best: usize) -> Value {
+        let mtu = (best + MTU_OVERHEAD).clamp(576, 1500) as u64;
+        self.settings["mtu"] = json!(mtu);
+        self.settings["mtu_last_result"] = json!(mtu);
+        self.save();
+        json!({"mtu": mtu, "payload": best})
+    }
+
+    /// `mark_connected` runs the MTU search afterwards when `mtu_optimize_on_connect` is on and
+    /// the app runs a tunnel (always on the phone).
+    pub(crate) fn mtu_on_connect(&self) -> bool {
+        self.settings["mtu_optimize_on_connect"].as_bool().unwrap_or(false)
+            && (self.runtime.mobile || self.settings["mode"].as_str().unwrap_or("tun") == "tun")
+    }
+
+    /// `diagnostics {device?}`: the Mac reads the network with ifconfig / scutil / netstat / route;
+    /// the phone app has none of them and passes what Android reports as `device` instead.
+    fn diagnostics(&self, args: &Value) -> Result<Value, String> {
         let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let config = dir.join("config.json");
         let live = fs::read_to_string(&config).unwrap_or_default();
@@ -2579,22 +2604,40 @@ impl Core {
         } else {
             live
         };
-        let net = crate::platform::status();
-        let ifconfig = cmd_text("ifconfig", &["-u"]);
-        let iface_rows = crate::diagnostics::parse_ifconfig(&ifconfig, &net.wifi_iface);
-        let mut ifaces = crate::diagnostics::iface_names_from_rows(&iface_rows);
-        if ifaces.is_empty() {
+        let (net, ifconfig, iface_rows, mut ifaces, proxy_raw, proxy, dns_text, dns_servers, routes_text, route_rows, gateway, route_iface) =
+            if args["device"].is_object() {
+                let facts = crate::diagnostics::device_facts(&args["device"]);
+                let net = crate::platform::NetStatus {
+                    kind: facts.network.clone(),
+                    iface: facts.interface.clone(),
+                    ssid: facts.ssid.clone(),
+                    wifi_iface: if facts.network == "wifi" { facts.interface.clone() } else { String::new() },
+                    ..Default::default()
+                };
+                let ifaces = crate::diagnostics::iface_names_from_rows(&facts.iface_rows);
+                let dns_text = facts.dns_servers.iter().map(|ip| format!("nameserver {ip}")).collect::<Vec<_>>().join("\n");
+                (net, String::new(), facts.iface_rows, ifaces, facts.proxy_raw, facts.proxy_info, dns_text, facts.dns_servers,
+                 facts.routes_text, facts.route_rows, facts.gateway, facts.interface)
+            } else {
+                let net = crate::platform::status();
+                let ifconfig = cmd_text("ifconfig", &["-u"]);
+                let iface_rows = crate::diagnostics::parse_ifconfig(&ifconfig, &net.wifi_iface);
+                let ifaces = crate::diagnostics::iface_names_from_rows(&iface_rows);
+                let proxy_raw = cmd_text("scutil", &["--proxy"]);
+                let proxy = crate::diagnostics::parse_scutil_proxy(&proxy_raw);
+                let dns_text = cmd_text("scutil", &["--dns"]);
+                let dns_servers = crate::diagnostics::parse_dns_nameservers(&dns_text);
+                let routes_text = cmd_text("netstat", &["-nr", "-f", "inet"]);
+                let route_rows = crate::diagnostics::parse_route_rows(&routes_text);
+                let route_get = cmd_text("route", &["-n", "get", "default"]);
+                let (gateway, route_iface) = crate::diagnostics::parse_default_route(&route_get);
+                (net, ifconfig, iface_rows, ifaces, proxy_raw, proxy, dns_text, dns_servers, routes_text, route_rows, gateway, route_iface)
+            };
+        let device = args["device"].is_object();
+        if ifaces.is_empty() && !device {
             ifaces = crate::platform::iface_names();
         }
         let tun = crate::diagnostics::tun_from_rows(&iface_rows);
-        let proxy_raw = cmd_text("scutil", &["--proxy"]);
-        let proxy = crate::diagnostics::parse_scutil_proxy(&proxy_raw);
-        let dns_text = cmd_text("scutil", &["--dns"]);
-        let dns_servers = crate::diagnostics::parse_dns_nameservers(&dns_text);
-        let routes_text = cmd_text("netstat", &["-nr", "-f", "inet"]);
-        let route_rows = crate::diagnostics::parse_route_rows(&routes_text);
-        let route_get = cmd_text("route", &["-n", "get", "default"]);
-        let (gateway, route_iface) = crate::diagnostics::parse_default_route(&route_get);
         let selected = self.find_profile(self.settings["selected_id"].as_str().unwrap_or(""));
         let proto = selected
             .as_ref()
@@ -2677,9 +2720,9 @@ impl Core {
         .map(|(name, path)| crate::diagnostics::file_entry(name, &path))
         .collect::<Vec<_>>();
         Ok(json!({
-            "ssid": if self.runtime.ssid.is_empty() { net.ssid } else { self.runtime.ssid.clone() },
-            "network": if self.runtime.net_kind.is_empty() { net.kind } else { self.runtime.net_kind.clone() },
-            "interface": if self.runtime.net_iface.is_empty() { net.iface.clone() } else { self.runtime.net_iface.clone() },
+            "ssid": if self.runtime.ssid.is_empty() || device { net.ssid } else { self.runtime.ssid.clone() },
+            "network": if self.runtime.net_kind.is_empty() || device { net.kind } else { self.runtime.net_kind.clone() },
+            "interface": if self.runtime.net_iface.is_empty() || device { net.iface.clone() } else { self.runtime.net_iface.clone() },
             "wifi_iface": net.wifi_iface,
             "gateway": gateway,
             "route_iface": route_iface,
@@ -2726,7 +2769,7 @@ impl Core {
     }
 
     fn about_info(&self) -> Result<Value, String> {
-        let xray = xray_binary(&self.singbox).ok().and_then(|bin| {
+        let xray = self.xray_bin().ok().and_then(|bin| {
             Command::new(bin).arg("version").output().ok().and_then(|out| {
                 String::from_utf8_lossy(&out.stdout).lines().next().map(|s| xray_core_version(s))
             })
@@ -2903,7 +2946,13 @@ fn cloud_newer(cloud: &Path, local: &Path) -> bool {
     }
 }
 
-fn demand_action(text: &str, kind: &str, ssid: &str) -> Option<String> {
+/// The first rule (`network,ssid|ssid,action`) matching the active network wins. With no rules at
+/// all On Demand connects on every network, as the settings page says.
+pub(crate) fn demand_action(text: &str, kind: &str, ssid: &str) -> Option<String> {
+    let rules = text.lines().filter(|line| line.splitn(3, ',').nth(2).is_some_and(|a| !a.trim().is_empty())).count();
+    if rules == 0 {
+        return (!kind.is_empty()).then(|| "connect".to_string());
+    }
     for line in text.lines() {
         let parts: Vec<&str> = line.splitn(3, ',').map(|s| s.trim()).collect();
         if parts.len() < 3 || parts[2].is_empty() {
@@ -3048,6 +3097,41 @@ fn install_rules(dir: &Path) {
 
 pub fn support_dir() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join("Library/Application Support/V2Open")
+}
+
+/// Inputs of the MTU binary search; `http_port` is set when the probe goes through the local proxy.
+pub(crate) struct MtuProbe {
+    url: String,
+    timeout: Duration,
+    http_port: Option<u64>,
+}
+
+/// Bytes the tunnel MTU adds on top of the largest POST body that got through.
+const MTU_OVERHEAD: usize = 120;
+/// Body sizes the search tries: the stored MTU (body + 120) ends up between 576 and 1500. Its own
+/// range: `min_upload_mtu` / `max_download_mtu` are MasterDNS flags (see `sidecar.rs`).
+const MTU_PAYLOAD_MIN: usize = 576 - MTU_OVERHEAD;
+const MTU_PAYLOAD_MAX: usize = 1500 - MTU_OVERHEAD;
+
+pub(crate) const ERR_MTU_NO_ANSWER: &str = "the MTU test endpoint did not answer";
+
+/// Binary search for the largest POST body that still gets an answer; `None` when not even the
+/// smallest one did (offline, endpoint down), so the MTU is left alone. Slow (one request per
+/// step, each up to `timeout`), so it runs without the core lock.
+pub(crate) fn run_mtu_probe(probe: &MtuProbe) -> Option<usize> {
+    let mut lo = MTU_PAYLOAD_MIN;
+    let mut hi = MTU_PAYLOAD_MAX;
+    let mut best = None;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        if mtu_probe_post(&probe.url, mid, probe.timeout, probe.http_port.is_some(), probe.http_port.unwrap_or(0)) {
+            best = Some(mid);
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    best
 }
 
 fn mtu_probe_post(url: &str, payload_bytes: usize, timeout: Duration, via_proxy: bool, http_port: u64) -> bool {

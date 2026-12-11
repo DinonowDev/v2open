@@ -71,6 +71,19 @@ fn logs_read_and_clear() {
 }
 
 #[test]
+fn logs_fall_back_to_core_log_and_describe_it() {
+    let (mut core, dir) = open_core();
+    // sing-box (and libbox on mobile) writes only core.log; error.log stays missing.
+    std::fs::write(dir.join("core.log"), "ERROR dial failed\n").unwrap();
+    let out = core.call("logs", &json!({"kind": "error"})).unwrap();
+    assert!(out["text"].as_str().unwrap().contains("dial failed"));
+    assert_eq!(out["exists"].as_bool(), Some(true));
+    assert!(out["path"].as_str().unwrap().ends_with("core.log"), "{out}");
+    assert_eq!(out["size"].as_u64(), Some(18));
+    cleanup(&dir);
+}
+
+#[test]
 fn about_reports_versions_and_schemes() {
     let (mut core, dir) = open_core();
     let about = core.call("about", &json!({})).unwrap();
@@ -171,5 +184,24 @@ fn clash_rpcs_fail_cleanly_when_core_is_down() {
     assert!(core.call("clash_select", &json!({})).unwrap_err().contains("missing proxy name"));
     assert!(core.call("clash_delay", &json!({})).unwrap_err().contains("missing proxy name"));
     assert!(core.call("clash_close", &json!({})).is_err());
+    cleanup(&dir);
+}
+
+/// Android runs xray next to the library (`xray-0-0.log`), with no `bridges` folder: the
+/// sidecar tab shows it.
+#[test]
+fn sidecar_logs_include_the_xray_that_fronts_the_tunnel() {
+    let (mut core, dir) = open_core();
+    let empty = core.call("logs", &json!({"kind": "sidecar"})).unwrap();
+    assert_eq!(empty["lines"].as_u64(), Some(0));
+    assert_eq!(empty["text"].as_str(), Some(""));
+    // The harness opens the core on `dir`, where library.json lives.
+    std::fs::write(dir.join("xray-0-0.log"), "2026/12/11 [Warning] proxy/vless: dial example.com:443 failed\n").unwrap();
+    let out = core.call("logs", &json!({"kind": "sidecar"})).unwrap();
+    let text = out["text"].as_str().unwrap();
+    assert!(text.contains("----- xray-0-0.log -----"), "{text}");
+    assert!(text.contains("dial example.com:443 failed"), "{text}");
+    assert_eq!(out["lines"].as_u64(), Some(1));
+    assert_eq!(out["exists"].as_bool(), Some(true));
     cleanup(&dir);
 }

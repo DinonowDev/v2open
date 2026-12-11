@@ -94,14 +94,14 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `theme` | `dark` | `dark` / `light` / `system` |
 | `glassy` | `false` | Extra translucency |
 | `connect_button_size` | `medium` | `small` / `medium` / `large` |
-| `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns` |
-| `legacy_slider` | `false` | Slide-to-connect |
-| `fab_fixed` | `false` | Floating connect button |
-| `fab_home_only` | `false` | FAB only on Home |
+| `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns`. Android: the launcher icon, applied when you leave the app |
+| `legacy_slider` | `false` | Slide-to-connect (Android too: Settings → Appearance) |
+| `fab_fixed` | `false` | Floating connect button (Android too); hides the big Home button |
+| `fab_home_only` | `false` | FAB only on Home; also hides the Configs connect dock (Android too) |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
-| `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. |
-| `notify_disconnect` | `true` | macOS notification when the tunnel drops without a manual disconnect. |
+| `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. On Android it checks once at launch and shows a banner; the app does not install anything itself. |
+| `notify_disconnect` | `true` | Notification when the tunnel drops without a manual disconnect (Android: another VPN took over or it was turned off in system settings). |
 | `notify_errors` | `true` | Notification on connect failure or tunnel error phase. |
 | `notify_subscription` | `true` | Warn when a subscription group is expiring (≤3 days), expired, or ≥90% quota used. |
 | `allow_insecure` | `false` | TLS skip verify |
@@ -109,6 +109,8 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `stop_on_sleep` | `true` | Disconnect on sleep |
 | `persist_tunnel` | `false` | Reload Packet Tunnel instead of full stop |
 | `reconnect_after_wake` | `false` | Connect after wake |
+| `fake_dns` | `false` | Fake DNS: answers DNS inside the tunnel with fake IPs so sites resolve through the proxy (Mac and Android: Advanced) |
+| `kill_switch` | `false` | Mac: block traffic if the tunnel drops (`strict_route`). Android uses the system's Always-on VPN + Block connections without VPN instead; Advanced → Kill switch opens that screen |
 | `mux_enabled` | `false` | Mux |
 | `mux_concurrency` | `8` | Mux streams |
 | `send_hwid` | `false` | Send `X-HWID` when refreshing subscription URLs (Hiddify / Marzban panels) |
@@ -118,10 +120,10 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `sub_auto_update` | `false` | Refresh subscription groups |
+| `sub_auto_update` | `false` | Refresh subscription groups (on Android also in the background, checked hourly) |
 | `sub_auto_interval_hours` | `24` | 6 / 12 / 24 / 48 / 72 |
 | `throughput_test` | `false` | Extra ping metric |
-| `auto_connect_best` | `false` | `pick_best` on connect |
+| `auto_connect_best` | `false` | `pick_best` on connect (Android: also from the tile, widget and boot) |
 | `smart_connect` | `false` | Observatory-style switching |
 | `smart_strategy` | `winner` | `winner` / `urltest` |
 | `smart_interval` | `1m` | Probe cadence |
@@ -136,18 +138,22 @@ From Settings:
 - **About → Engine updates** — download stock **sing-box** to `~/Library/Application Support/V2Open/engines/sing-box-upstream` and Xray to `engines/xray`. Setting `singbox_engine`: `bundled` (default extended in the app) or `upstream` (downloaded stock). Reconnect after switching or updating.
 - **DNS** — `remote_dns`, `domestic_dns`, `query_strategy`, `dns_cache`, `dns_split` (`none` / `ir` / `cn` / …), FakeDNS, hosts file, DNS item catalog (`save_dns_item`, `set_active_dns`).
 - **Inbounds / network** — SOCKS/HTTP ports, LAN sharing, Clash API port (`clash_port`, default 9097), MTU, include local/all/APNs/cellular, kill switch, fragment, sniffing.
+- **MTU optimizer** — **Run MTU test** finds the largest packet your path carries and sets the tunnel MTU (576–1500); **Optimize MTU on connect** runs it after each connect. If the test endpoint does not answer, the MTU is left as it was. The **Min upload / Max download MTU** fields above it belong to MasterDNS and do not limit this test. On Android the same page is Settings → Network → Network, without the SOCKS/HTTP/LAN ports (the phone tunnel has no local listeners).
 - **Speed test settings** — `speed_mode` `http` / `tcp` / `icmp`, `speed_endpoint`, `speed_timeout`, `speed_concurrency`.
-- **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN.
+- **On demand** — `on_demand` plus rule text (`on_demand_text`) applied to the system VPN. Rules are checked top to bottom and the first one matching the network (Wi-Fi with optional names, Ethernet, cellular, any) connects, disconnects or ignores; with no rules it connects on every network.
+  - **Android** — Settings → Network → On Demand (also in Tools). While it is on, a silent notification keeps a network watcher running so it works with the app closed. It acts when the network changes, so a manual connect or disconnect stays until the next change. Rules with Wi-Fi names need location set to **Allow all the time**, and Android may block a background VPN start unless V2Open's battery use is **Unrestricted**; the page offers both, and a blocked start shows a notification that connects on tap. Arrows reorder rules.
 - **Clash API** — `clash_status`, `clash_select`, `clash_delay`, `clash_close`.
 - **Per-app (App tunnel)** — `per_app_mode` `off` / `include` / `exclude`. The UI lists apps installed on the Mac; the saved value is still process names in `per_app_text`, and the app bundle of each one is saved in `per_app_paths`. A rule matches the app's executable, **any process inside its bundle** (Chrome, Edge, Brave and Electron apps connect from `<Name> Helper` processes) and known helpers outside it (Safari → `com.apple.WebKit.Networking`, which other WebKit apps such as Mail share).
   - **Where it works:** TUN mode (admin prompt), with sing-box or Xray as the engine (sing-box sits in front of Xray and applies these rules). In system-proxy mode only apps that use the system proxy reach V2Open at all, so an "include" list cannot capture other apps, and macOS can hide other apps' sockets from the core, in which case nothing matches; use TUN for per-app rules. The macOS VPN extension (Packet Tunnel) sees every connection as its own, so while the list is in use V2Open connects with its own tunnel/proxy (the **Mode** setting) instead.
   - DNS lookups on macOS go through the system resolver (`mDNSResponder`), so they cannot be tied to an app; per-app DNS rules only catch apps that resolve on their own.
   - **Site rules for browsers** — Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi and other browsers in the list get a globe button. Open it to add domains (or paste a link; only its host is kept), each set to **VPN** or **Direct** and matched as *domain + subdomains*, *exact domain* or *contains*. Site rules override the browser's own include/exclude, so you can exclude a browser but send one site through the VPN, or include it but keep your bank direct. HTTPS hides page paths, so rules work per domain, not per URL. Saved in `per_app_domains` as `{"<process name>": [{"value", "match": "suffix"|"domain"|"keyword", "action": "proxy"|"direct"}]}`; included in backups and exports with the other settings. They apply only while the mode is include or exclude and the browser is in the list.
+  - **Android** — the list is package names in `per_app_packages` (Settings → Network → App tunnel), applied by Android's VPN itself, so an excluded app skips the VPN including its DNS. Browsers get the same **Sites** button (Android 10+), saved in `per_app_domains` under the package name (`com.android.chrome`); an excluded browser with VPN sites is kept in the VPN and the rest of it is sent direct by a `package_name` rule.
+- **Start on boot** (Android) — `start_on_boot`, default off: connect after the phone starts if VPN permission was given. Android's own **Always-on VPN** (Settings → Network → Always-on VPN opens it) also starts V2Open's tunnel.
 - **Apply system proxy** — `apply_system_proxy` (default true) when in proxy mode.
 
 ### WARP
 
-Settings → **WARP** (also in the Add sheet). `warp_create` generates a key with `sing-box generate wg-keypair`, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
+Settings → **WARP** (also in the Add sheet). `warp_create` generates an X25519 key in the core, registers it with the Cloudflare client API, optionally applies a WARP+ license, and saves a `warp` profile. WARP-on-WARP registers a second account and nests the inner tunnel inside the outer one; the outer one carries AmneziaWG handshake noise (`jc`/`jmin`/`jmax`, default 4/40/70). Profiles imported without keys register on first connect.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -165,7 +171,7 @@ Xray policy / balancers (`xray_advanced`, `save_xray_balancer`), xhttp optimizat
 - **Backup** — local snapshots (`backup` / `restore` / `export_backup` / `import_backup`), locked `.v2box` (`seal` / `unseal` / `share_locked`), optional iCloud (`icloud`).
 - **Reset** — `reset` (settings → defaults, keep profiles).
 - **Erase** — `erase` (wipe library).
-- **Logs / Diagnostics / About** — core logs, interface dump; About has a header with version/build (click to copy), signing status and **Check for updates**, then engine versions and updates, developer links, URL schemes and legal.
+- **Logs / Diagnostics / About** — core logs, interface dump; About has a header with version/build (click to copy), signing status and **Check for updates**, then engine versions and updates, developer links, URL schemes and legal. On Android, **Logs** also has an **Xray** tab with the log of the xray that carries the tunnel (Clear is off there, since xray keeps the file open).
 - **Remote groups** — when the panel sends `profile-web-page-url` / `support-url`, **User page** and **Support** open those URLs from the group card.
 
 Routing preset files live in `assets/routing/*.json` and are compiled into `routing.rs` via `include_str!`.
@@ -199,6 +205,26 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 ## Speed test
 
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
+
+On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
+
+On Android, share links (`vless://`, `hiddify://`, `sub://`, … the same schemes as the Mac) and config files open straight into V2Open from the browser, a file manager or a chat app, or can be sent to it from the share sheet. A config's menu (long press or **⋯**) has the Mac's share items: copy link, Xray / sing-box JSON, QR, **Share QR image**, **Copy Clash YAML**, **Export .ovpn file** (OpenVPN) and **Export original file**; the group share sheet lists the original files too.
+
+The Android app runs on Android 8 or later, on 64-bit and 32-bit ARM phones. Each GitHub release has an APK per phone type: **arm64-v8a** for most phones, **armeabi-v7a** for older 32-bit phones, and **universal** (larger, works on all) if you are not sure. The in-app update banner downloads the right one by itself. While it is connected, Android still sees Wi-Fi or mobile data under the VPN, so Data Saver and apps that download only on Wi-Fi behave as without the VPN.
+
+On Android, **Settings → About** matches the Mac: sing-box and Xray versions, **Check for updates**, the URL schemes, and the Terms of Use and Privacy Policy. When a newer release is out, Home and About show a banner. **Download APK** opens the release's Android `.apk` (Android's installer takes over) or, without one, the release page. Settings → Appearance has the **Check for updates** switch.
+
+On Android, **Settings → Network → Advanced** (also in Tools) has the Mac's Advanced settings that apply on a phone: On Demand, **Fake DNS**, **Kill switch** (a shortcut to Android's VPN settings, where Always-on VPN and Block connections without VPN do the job), Mux, XHTTP optimization and Xray policy. LAN/proxy sharing and the macOS tunnel options are Mac only. In place of iCloud there is a **Cloud folder**: pick any folder in Android's picker (Google Drive, Dropbox, Nextcloud or the phone). **Back up now** saves `V2Open-backup-<time>.json` there, **Auto sync** keeps `V2Open-latest.json` up to date each time you leave the app (at most every 45 s), and each file can be restored or deleted from the list. The files are ordinary backups, so Settings → Backup → Import backup (on the Mac too) also reads them. Number fields (ports, MTU, intervals) open the number keyboard.
+
+On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config once a minute while it is on screen.
+
+On Android the VPN notification shows the config, ↓/↑ speeds (every 2 s) and a **Disconnect** button. **Settings → Notifications** has the same three alert switches as the Mac (unexpected disconnect, connection errors, subscription limits); Android 13+ asks for notification permission on first start.
+
+On Android, **Settings → Data → Diagnostics** shows the same cards as the Mac. The Wi-Fi name and BSSID need location permission (**Request location permission** on the page). Tapping a config file copies its path; there is no **Open support folder**.
+
+On Android, **Settings → Network → WARP** (and **WARP** in the Add sheet) works like the Mac. The phone runs the same sing-box extended as the Mac, so WARP keeps its handshake noise and AmneziaWG profiles connect too.
+
+On Android, VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard profiles go through **Xray** as on the Mac (Diagnostics lists `xray-*.json` and its logs). **Settings → Network → Xray policy and balancer** has the Mac's noise, policy, observatory and balancer settings; reconnect after changing them. Smart Connect with more than 8 configs dials them with sing-box instead.
 
 This is **not** a guarantee of line speed and does not send results to the developer.
 

@@ -44,6 +44,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `save_profile` | `{profile}` | Create/update one profile object |
 | `warp_create` | `{name?, license?, wow?}` | Registers a Cloudflare WARP account (two for `wow`), saves a `warp` profile; snapshot plus `created_id` |
 | `warp_register` | `{id}` | Replaces the keys of a WARP profile with a newly registered account |
+
+WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezia` blocks (noise and full AmneziaWG): the phone's libbox is the same sing-box extended as the Mac.
 | `warp_license` | `{id, license}` | Applies a WARP+ license to the account behind a WARP profile |
 | `select` | `{id}` | `selected_id` |
 | `delete` | `{id}` | Delete profile or group (id) |
@@ -61,8 +63,8 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | `save_profile_file` | `{id, path}` | Writes the file the profile was imported from (its `source_file`) unchanged. Errors: `path is required`, `profile not found`, `group is locked`, `file not found` |
 | `save_group_file` | `{id, index, path}` | Writes the original imported file unchanged. Errors: `path is required`, `file not found`, `group not found`, `group is locked` |
 | `export_ovpn` | `{id, path?}` | `{text, file_name, path}`: a standalone `.ovpn` for an OpenVPN profile (stored config, `# V2Open-Name:` hint, saved login as inline `<auth-user-pass>`); writes it when `path` is set. Errors: `profile not found`, `not an OpenVPN profile`, `group is locked`, `this OpenVPN profile has no config; import the .ovpn file again` |
-| `export_package` | `{…}` | Catalog package |
-| `import_package` | `{text or path, password?}` | Inverse of export |
+| `export_package` | `{…}` | Catalog package. The `.v2box` zip is written in-process (no system `zip`); with a password of 4+ characters entries use ZipCrypto |
+| `import_package` | `{text or path, password?}` | Inverse of export; unzipped in-process. Error: `wrong password or the archive is not a zip` |
 | `share_locked` | `{id?, password}` | Sealed `.v2box` (vault magic `V2OPEN1`) |
 | `seal` / `unseal` | `{password, …}` | Vault helpers |
 
@@ -74,15 +76,22 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | --- | --- | --- |
 | `prepare` | `{id, smart?, group_id?, keep_alive?}` | Writes `config.json`; returns `path`, `socks_port`, `mtu`, `dns`, `engine`, `launch_core`, tunnel flags |
 | `connect` | `{id, smart?, group_id?}` | Spawns engine in-process (dev / fallback) |
+| `mobile_config` | `{id?, smart?, group_id?, xray_bin?}` | Mobile apps: sing-box `tun` config as text for libbox (`config`), plus `profile_name`, `id`, `smart`, `engine` (`xray` or `sing-box`). With `xray_bin` (Android: the app's `libxray.so`) the core fronts every xray-capable profile with an `xray run` process like the Mac (local SOCKS on 18080+, `build_pipe` when xray owns routing) and adds the xray server addresses to the tun's `route_exclude_address`; the pids go to `xray.pids` and a later `mobile_config` kills any left over. Up to 8 profiles are fronted; larger Smart sets are dialed by sing-box. Without `xray_bin` no processes are started. Local SOCKS/HTTP inbounds are left out. With `per_app_mode` `include` / `exclude` and a non-empty `per_app_packages`, the tun inbound gets `include_package` / `exclude_package` and no `process_name` rules. Browser site rules in `per_app_domains` (keyed by package name) become `package_name` route rules right after `sniff`; an excluded package with VPN or blocked sites leaves `exclude_package` and gets a `package_name → direct` rule after its sites. Errors: `no profile`, `this config type is not supported on mobile yet` (OpenVPN, DNSTT, MasterDNS, Ping tunnel, Naive, SSR) |
 | `mark_connected` | `{id}` | Runtime connected after Packet Tunnel starts |
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |
 | `pick_best` | `{}` | `{id}` of the lowest ping (respects settings) |
+| `demand_action` | `{kind, ssid}` | `{enabled, action}`: what On Demand wants on this network. `kind` is `wifi`, `cellular`, `ethernet` or `other` ("" offline); `action` is `connect`, `disconnect`, `ignore` or null (On Demand off, offline, or no rule matches). The first matching line of `on_demand_text` wins; with no rules it is `connect`. Android calls it when the phone's network changes; the Mac watchdog uses the same rules. |
+| `traffic` | `{}` | `{connected, upload_speed, download_speed, upload_total, download_total}` of the running tunnel (bytes/s and bytes), without the rest of `state`. Android polls it every 2 s for the VPN notification. |
 | `speed` | `{}` | Blocking speed probe |
 | `speed_start` | `{}` | Start async probe (no Core lock for the whole run) |
 | `speed_progress` | `{}` | Poll async probe |
 
+On mobile (after `mobile_config` and `mark_connected`) the app's own traffic is already in the VPN and there is no local SOCKS/HTTP inbound: HTTP mode measures without a proxy and reports `vpn_active: true`.
+
 Swift path: `prepare` → `TunnelManager.connect/reload` → `mark_connected`. If the extension is missing or start fails: `connect`.
+
+Android path: `mobile_config` → libbox in `VpnService` → `mark_connected` (traffic comes from the Clash API, as on the Mac) → `disconnect` when the tunnel stops or fails (it also stops the xray processes).
 
 `prepare` / connect may fail with a clear error when **WARP-after-config** is enabled but `warp_chain_id` is empty, invalid, or the same profile as the one being connected. WARP profiles without keys are registered lazily on prepare (including WARP hops inside a **chain** profile).
 
@@ -123,7 +132,7 @@ Swift path: `prepare` → `TunnelManager.connect/reload` → `mark_connected`. I
 | `save_dns_item` | `{item}` |
 | `delete_dns_item` | `{id}` |
 | `set_active_dns` | `{id, role}` role = remote / domestic |
-| `optimize_mtu` | `{…}` uses `mtu_*` settings |
+| `optimize_mtu` | `{}` → `{result: {mtu, payload}, state}`. Binary search for the largest POST body (456–1380 bytes) `speed_endpoint` answers; stores `mtu` = payload + 120 (576–1500) and `mtu_last_result`. `min_upload_mtu` / `max_download_mtu` are MasterDNS flags and do not limit it. Error `the MTU test endpoint did not answer` (MTU unchanged) when not even the smallest body got through. Runs without the core lock. Through the local HTTP inbound while connected on the Mac; direct on mobile (the app already uses the VPN). With `mtu_optimize_on_connect`, `mark_connected` runs the same search afterwards (tunnel mode, or always on mobile) and keeps the MTU if it gets no answer. |
 | `save_xray_advanced` | `{…}` Xray policy, observatory, probe fields, and optional `xray_noise_enabled` / `xray_noises` |
 | `save_xray_balancer` | `{balancer}` |
 | `delete_xray_balancer` | `{id}` |
@@ -157,17 +166,21 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `restore` | `{id}` |
 | `delete_backup` | `{id}` |
 | `rename_backup` | `{id, name}` |
-| `export_backup` | `{id}` |
-| `import_backup` | `{text, password?}` |
-| `logs` | `{kind?}` access / dns / error |
+| `export_backup` | `{id, path}` writes the backup item `{id, name, payload}` as JSON. Errors: `path is required`, `backup not found` |
+| `import_backup` | `{path}` a backup item is added to `backups`; a bare payload (`{settings, groups, …}`) is restored at once and kept as a backup |
+| `backup_payload` | `{}` → `{name, payload}`: the current backup without keeping it (Android's cloud folder writes it) |
+| `restore_file` | `{path}` restores a backup item or bare payload without adding it to `backups`. Errors: `path is required`, `not a V2Open backup` |
+| `logs` | `{kind?}` access / dns / error / sidecar (same reply as `sidecar_logs`). When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
 | `clear_logs` | `{}` |
-| `sidecar_logs` | `{}` |
-| `diagnostics` | `{}` ifaces, tun, files, logging flag |
+| `sidecar_logs` | `{}` `{text, path, lines, kind, exists}`: the last 200 lines of each bridge log under `bridges/`, then each `xray-<n>-<m>.log` next to the library (the xray that fronts the tunnel; the only sidecar on Android), each under a `----- name -----` line. `clear_logs` does not clear them |
+| `diagnostics` | `{device?}` ifaces, tun, files, logging flag. Without `device` the core runs the Mac's ifconfig / scutil / netstat / route. The phone app passes `device` = `{network, interface, gateway, ssid, ifaces: [{name, kind?, ipv4, ipv6, up}], dns_servers: [..], routes: [".."], proxy: {host, port, pac}}` from Android's network APIs; the reply has the same keys either way |
 | `processes` | `{}` `{names}` for per-app picker |
 | `clash_status` | `{}` |
-| `clash_select` | `{tag, outbound}` |
-| `clash_close` | `{}` |
-| `clash_delay` | `{tag, url?}` |
+| `clash_select` | `{group, name}` |
+| `clash_close` | `{id}` |
+| `clash_delay` | `{name}` |
+
+The four `clash_*` methods talk to the running core's Clash API (`clash_port`) without holding the core lock (see `app/offlock.rs`). `clash_close` with an empty `id` closes all; `clash_delay` probes `probe_url`; `clash_select` and `clash_close` answer with the new `clash_status`. Errors: `missing proxy name`.
 
 ---
 

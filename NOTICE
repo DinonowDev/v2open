@@ -22,6 +22,8 @@ sing-box (default `sing-box` in this tree is an extended build;
 `sing-box.official` is a stock build bundled as `sing-box-naive`
 for NaiveProxy profiles)
   Upstream (stock): https://github.com/SagerNet/sing-box
+  Extended fork:    https://github.com/shtorm-7/sing-box-extended
+                    (tag v1.14.3-extended-2.7.3; also the Android libbox)
   License: GPL-3.0-or-later, plus the upstream name restriction
   Text:    https://github.com/SagerNet/sing-box/blob/dev/LICENSE
   Note:    Derivative works may not use the sing-box name or imply association
@@ -29,6 +31,7 @@ for NaiveProxy profiles)
 
 Xray
   Upstream: https://github.com/XTLS/Xray-core
+  (also built for Android as libxray.so by mobile/android/build-xray.sh)
   License:  MPL-2.0
   Text:     https://github.com/XTLS/Xray-core/blob/main/LICENSE
 

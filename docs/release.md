@@ -26,7 +26,8 @@ git push origin "vX.Y.Z"
 ```
 
 9. **GitHub Actions** runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) on that tag: tests, `./build-macos.sh` for **arm64** and **x86_64**, zips `V2Open-{version}-build{N}-macos-arm64.zip` and `V2Open-{version}-build{N}-macos-x86_64.zip`, and a GitHub Release with the matching `[x.y.z]` section from `CHANGELOG.md`. No manual upload unless the workflow failed and you are recovering by hand.
-10. Smoke-test About → version plate matches `x.y.z (build)`.
+   The same run's **Android** job runs `mobile/android/build-release.sh` and attaches `V2Open-{version}-build{N}-android-arm64-v8a.apk`, `…-armeabi-v7a.apk`, `…-x86_64.apk` and `…-universal.apk` (skipped, with a warning, when the Android signing secrets are not set).
+10. Smoke-test About → version plate matches `x.y.z (build)`, on the Mac and on an Android phone.
 
 After every push to `main`, CI uploads **`V2Open-macos-arm64`** and **`V2Open-macos-x86_64`** zip artifacts (14-day retention).
 
@@ -37,6 +38,31 @@ After every push to `main`, CI uploads **`V2Open-macos-arm64`** and **`V2Open-ma
 Without Apple secrets the zips are ad-hoc. Users may need **Right-click → Open** the first time. With the secrets in [signing.md](signing.md) and [apple-ci-secrets.md](apple-ci-secrets.md), the same workflow signs with Developer ID, notarizes, and staples before zipping. System VPN still needs those provisioning profiles; an ad-hoc Packet Tunnel is not a system VPN.
 
 Before the first signed release, run [scripts/encode-apple-secrets.sh](../scripts/encode-apple-secrets.sh) and set repository secrets, then `./scripts/pre-release-check.sh` before tagging.
+
+---
+
+## Android signing on CI
+
+Android only installs an update signed with the **same key** as the installed app, so make the key once and keep it safe (a password manager and an offline copy). Lose it and every user has to uninstall and reinstall.
+
+```bash
+keytool -genkeypair -v -keystore v2open-release.jks -alias v2open \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=V2Open"
+base64 -i v2open-release.jks | pbcopy        # → ANDROID_KEYSTORE_BASE64
+```
+
+Repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the `.jks` file, base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_ALIAS` | `v2open` (the `-alias` above) |
+| `ANDROID_KEY_PASSWORD` | key password (same as the keystore password unless you set another) |
+
+Without `ANDROID_KEYSTORE_BASE64` the release has no APKs and the workflow logs a warning. The release notes show the certificate's SHA-256, which must stay the same from one release to the next. Debug builds (`./gradlew assembleDebug`) use the local debug key, so a release APK cannot be installed over a debug one without uninstalling it first.
+
+A local release build with the same key: set `V2OPEN_ANDROID_KEYSTORE` (path), `V2OPEN_ANDROID_KEYSTORE_PASSWORD`, `V2OPEN_ANDROID_KEY_ALIAS` and `V2OPEN_ANDROID_KEY_PASSWORD`, then run `mobile/android/build-release.sh`.
 
 ---
 

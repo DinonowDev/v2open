@@ -99,7 +99,9 @@ Defined in `native/core/src/lib.rs` and imported from Swift with `@_silgen_name`
 | `v2_call(method, args_json) -> *mut c_char` | JSON in, JSON out: `{"ok":true,"data":…}` or `{"ok":false,"error":"…"}`. Caller **must** `v2_free`. |
 | `v2_free(ptr)` | Drops the CString. |
 
-`v2core` is `crate-type = ["rlib", "staticlib"]` and **macOS-only** (`compile_error` on other OS). Swift links `-lv2core` plus C++/iconv.
+`v2core` is `crate-type = ["rlib", "staticlib"]` and builds for macOS, iOS and Android (`compile_error` on any other OS). Swift links `-lv2core` plus C++/iconv.
+
+For Android, build it as a shared library with `cargo rustc -p v2core --lib --crate-type cdylib --target aarch64-linux-android` (NDK clang as linker). `native/core/src/android.rs` exports `Java_app_v2open_core_V2Core_init` / `_call` for a Kotlin `app.v2open.core.V2Core` object; they are thin wrappers over `v2_init` / `v2_call` / `v2_free`, so Android speaks the same RPC as Swift. `.v2box` packages are zipped in-process by `src/zipper.rs` (deflate plus ZipCrypto for passwords, read through the `zip` crate), because Android has no `zip` / `unzip` commands. Mobile apps connect through `mobile_config` (`app/mobile.rs`): the core builds a `tun` config and the app runs it with libbox (sing-box as a gomobile library) inside the platform VPN service, so no engine binaries or sidecars run on the phone. On Android, `bind_socket_iface` and the OpenVPN probe binding are no-ops: sockets are kept off the tunnel with `VpnService.protect` instead of `IP_BOUND_IF`.
 
 Special-case methods `speed`, `speed_start`, and `speed_progress` run **without** holding the `Core` mutex for the whole probe so the UI can poll progress.
 
@@ -194,7 +196,7 @@ OpenVPN details (`openvpn.rs`, `sidecar.rs`): the stored `.ovpn` is rebuilt from
 | `tun` | System VPN (or core TUN if the extension is missing) |
 | `proxy` | Local SOCKS (`socks_port`, default 10808) and HTTP (`http_port`, default 10807). Optional `apply_system_proxy`. |
 
-Related flags: `kill_switch`, `include_local`, `include_all_networks`, `include_apns`, `include_cellular_services`, `enforce_routes`, `net_combiner`, `per_app_mode` (`off` / `include` / `exclude`).
+Related flags: `kill_switch`, `include_local`, `include_all_networks`, `include_apns`, `include_cellular_services`, `enforce_routes`, `net_combiner`, `per_app_mode` (`off` / `include` / `exclude`). On Android `mobile_config` turns `per_app_packages` into the tun inbound's `include_package` / `exclude_package` instead of `process_name` rules; the app's `vpn/Tunnel.kt` builds the config for the app, the Quick Settings tile, boot and always-on, and `BoxVpnService` reports `mark_connected` / `disconnect` to the core. Background group / geo updates are a JobScheduler job (`vpn/AutoUpdate.kt`) that calls `tick`; `platform::status` returns an empty status on Android. When the app passes `xray_bin` (its `libxray.so`), `mobile_config` runs the same `front_xray` as the Mac and adds the xray server addresses to the tun's `route_exclude_address`, because a child process's sockets cannot be `protect`ed by the VPN service.
 
 ---
 

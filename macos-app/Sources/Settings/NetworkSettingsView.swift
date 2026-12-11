@@ -16,6 +16,7 @@ struct NetworkSettingsView: View {
     @State private var mtuTimeout = ""
     @State private var lanIface = ""
     @State private var lanIfaces: [String] = []
+    @State private var mtuRunning = false
 
     var body: some View {
         sub(model.t("networkSection")) {
@@ -102,7 +103,12 @@ struct NetworkSettingsView: View {
                         SettingsDivider()
                         VStack(alignment: .leading, spacing: 10) {
                             Mix(text: model.t("tunMtuProbe"), size: 12, weight: .semibold, color: C.muted)
-                            SheetActionButton(title: model.t("runMtuOptimize"), primary: true, icon: "waveform.path.ecg") { runMtu() }
+                            SheetActionButton(
+                                title: mtuRunning ? model.t("runMtuOptimize") + "…" : model.t("runMtuOptimize"),
+                                primary: true,
+                                icon: "waveform.path.ecg"
+                            ) { runMtu() }
+                                .disabled(mtuRunning)
                         }
                         .padding(14)
                     }
@@ -190,11 +196,14 @@ struct NetworkSettingsView: View {
         mtuRetries = num("mtu_test_retries", 2)
         mtuTimeout = num("mtu_test_timeout", 2)
         lanIface = model.settings["lan_iface"] as? String ?? ""
-        let diag = model.call("diagnostics")["data"] as? [String: Any] ?? [:]
-        if let rows = diag["ifaces"] as? [String] {
-            lanIfaces = rows
-        } else if let rows = diag["ifaces"] as? [Any] {
-            lanIfaces = rows.compactMap { $0 as? String }
+        // `diagnostics` runs ifconfig / scutil / netstat: off the main thread.
+        Task {
+            let diag = await model.callAsync("diagnostics")["data"] as? [String: Any] ?? [:]
+            if let rows = diag["ifaces"] as? [String] {
+                lanIfaces = rows
+            } else if let rows = diag["ifaces"] as? [Any] {
+                lanIfaces = rows.compactMap { $0 as? String }
+            }
         }
     }
 
@@ -227,19 +236,27 @@ struct NetworkSettingsView: View {
         model.showToast(model.t("saved"), tone: .success)
     }
 
+    /// The search makes several requests (each up to the speed-test timeout): run it off the main
+    /// thread; the core runs it without its lock.
     func runMtu() {
-        let response = model.call("optimize_mtu")
-        if let data = response["data"] as? [String: Any],
-           let state = data["state"] as? [String: Any] {
-            model.state = state
-        } else {
-            model.mergeState(from: response)
-        }
-        if response["ok"] as? Bool == false {
-            model.showToast(response["error"] as? String ?? model.t("failed"), tone: .error)
-        } else {
-            loadFields()
-            model.showToast(model.t("saved"), tone: .success)
+        guard !mtuRunning else { return }
+        mtuRunning = true
+        Task {
+            let response = await model.callAsync("optimize_mtu")
+            mtuRunning = false
+            if let data = response["data"] as? [String: Any],
+               let state = data["state"] as? [String: Any] {
+                model.state = state
+            } else {
+                model.mergeState(from: response)
+            }
+            if response["ok"] as? Bool == false {
+                model.showToast(response["error"] as? String ?? model.t("failed"), tone: .error)
+            } else {
+                loadFields()
+                let mtu = (response["data"] as? [String: Any]).flatMap { ($0["result"] as? [String: Any])?["mtu"] as? Int } ?? 0
+                model.showToast("\(model.t("mtuLastResult")): \(mtu)", tone: .success)
+            }
         }
     }
 }

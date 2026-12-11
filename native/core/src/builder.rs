@@ -258,40 +258,50 @@ fn app_domain_rules(settings: &Value, names: &[String]) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for name in names {
         let Some(entries) = lookup_ci(&settings["per_app_domains"], name).and_then(|v| v.as_array()) else { continue };
-        let patterns = app_path_patterns(name, settings);
-        let mut last_action = "";
-        for entry in entries {
-            if entry["enabled"].as_bool() == Some(false) {
-                continue;
-            }
-            let value = normalize_domain(entry["value"].as_str().unwrap_or(""));
-            if value.is_empty() {
-                continue;
-            }
-            let action = match entry["action"].as_str().unwrap_or("proxy") {
-                "direct" => "direct",
-                "block" => "block",
-                _ => "proxy",
+        out.extend(site_rules(entries, "process_path_regex", json!(app_path_patterns(name, settings))));
+    }
+    out
+}
+
+/// One app's site rules (`per_app_domains` entries) as route rules matched by `key: matcher`:
+/// `process_path_regex` on the Mac, `package_name` on Android. Neighbouring entries with the same
+/// action share a rule; `block` becomes `reject`.
+pub(crate) fn site_rules(entries: &[Value], key: &str, matcher: Value) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut last_action = "";
+    for entry in entries {
+        if entry["enabled"].as_bool() == Some(false) {
+            continue;
+        }
+        let value = normalize_domain(entry["value"].as_str().unwrap_or(""));
+        if value.is_empty() {
+            continue;
+        }
+        let action = match entry["action"].as_str().unwrap_or("proxy") {
+            "direct" => "direct",
+            "block" => "block",
+            _ => "proxy",
+        };
+        let field = match entry["match"].as_str().unwrap_or("suffix") {
+            "domain" | "full" => "domain",
+            "keyword" => "domain_keyword",
+            _ => "domain_suffix",
+        };
+        if action != last_action {
+            let mut rule = if action == "block" {
+                json!({"action": "reject"})
+            } else {
+                json!({"action": "route", "outbound": action})
             };
-            let field = match entry["match"].as_str().unwrap_or("suffix") {
-                "domain" | "full" => "domain",
-                "keyword" => "domain_keyword",
-                _ => "domain_suffix",
-            };
-            if action != last_action {
-                let mut rule = json!({"action": "route", "outbound": action, "process_path_regex": patterns.clone()});
-                if action == "block" {
-                    rule = json!({"action": "reject", "process_path_regex": patterns.clone()});
-                }
-                out.push(rule);
-                last_action = action;
-            }
-            let rule = out.last_mut().unwrap();
-            let list = rule.as_object_mut().unwrap().entry(field).or_insert_with(|| json!([]));
-            if let Some(items) = list.as_array_mut() {
-                if !items.iter().any(|v| v == &json!(value)) {
-                    items.push(json!(value));
-                }
+            rule[key] = matcher.clone();
+            out.push(rule);
+            last_action = action;
+        }
+        let rule = out.last_mut().unwrap();
+        let list = rule.as_object_mut().unwrap().entry(field).or_insert_with(|| json!([]));
+        if let Some(items) = list.as_array_mut() {
+            if !items.iter().any(|v| v == &json!(value)) {
+                items.push(json!(value));
             }
         }
     }

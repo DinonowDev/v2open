@@ -145,9 +145,12 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
             }
         }
     }
-    let output = Command::new("/sbin/ping")
-        .args(["-c", "1", "-t", "2", host])
-        .output();
+    // Fallback when ICMP sockets are refused. Android's toybox ping takes the wait as `-W` (`-t` is TTL there).
+    let output = if cfg!(target_os = "android") {
+        Command::new("/system/bin/ping").args(["-c", "1", "-W", "2", host]).output()
+    } else {
+        Command::new("/sbin/ping").args(["-c", "1", "-t", "2", host]).output()
+    };
     let Ok(output) = output else { return -1 };
     let text = String::from_utf8_lossy(&output.stdout);
     for token in text.split_whitespace() {
@@ -197,6 +200,13 @@ pub(super) fn tcp_connect_addr(addr: SocketAddr, timeout: Duration, bind_index: 
     Ok(socket.into())
 }
 
+/// Android has no IP_BOUND_IF: the app keeps probes off the tunnel with `VpnService.protect` instead.
+#[cfg(target_os = "android")]
+pub(super) fn bind_socket_iface(_socket: &socket2::Socket, _ipv4: bool, _index: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
 pub(super) fn bind_socket_iface(socket: &socket2::Socket, ipv4: bool, index: u32) -> std::io::Result<()> {
     use std::os::unix::io::AsRawFd;
     let fd = socket.as_raw_fd();

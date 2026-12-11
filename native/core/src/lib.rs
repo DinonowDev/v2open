@@ -1,9 +1,11 @@
 #![recursion_limit = "512"]
 
-#[cfg(not(target_os = "macos"))]
-compile_error!("v2core is macOS-only");
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
+compile_error!("v2core supports macOS, iOS and Android only");
 
 mod app;
+#[cfg(target_os = "android")]
+mod android;
 mod builder;
 mod engines;
 mod diagnostics;
@@ -18,6 +20,7 @@ mod sidecar;
 mod ssr;
 mod vault;
 mod warp;
+mod zipper;
 mod xray;
 mod xray_balancers;
 

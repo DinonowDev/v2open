@@ -1,0 +1,234 @@
+//! Mobile tunnel config: Android (and later iOS) run sing-box in-process as libbox, so the app asks
+//! the core for a ready `tun` config instead of letting it spawn engines or sidecar processes.
+
+use serde_json::{json, Value};
+
+use super::Core;
+use crate::builder::build_config;
+
+/// Protocols that need a helper process (sidecar) or a Rust bridge the mobile apps do not run yet.
+const NEEDS_SIDECAR: [&str; 6] = ["openvpn", "dnstt", "masterdns", "ping", "naive", "shadowsocksr"];
+
+pub(crate) const ERR_UNSUPPORTED: &str = "this config type is not supported on mobile yet";
+
+fn mobile_ready(profile: &Value) -> bool {
+    let protocol = profile["protocol"].as_str().unwrap_or("");
+    !NEEDS_SIDECAR.contains(&protocol)
+}
+
+/// `per_app_mode` with the Android package list (`per_app_packages`) → the tun option to set.
+/// The Mac's process-name list (`per_app_list` / `per_app_text`) is not used: the names differ.
+fn per_app_packages(settings: &Value) -> Option<(&'static str, Vec<String>)> {
+    let key = match settings["per_app_mode"].as_str().unwrap_or("off") {
+        "include" => "include_package",
+        "exclude" => "exclude_package",
+        _ => return None,
+    };
+    let mut packages: Vec<String> = settings["per_app_packages"]
+        .as_array()
+        .map(|list| list.iter().filter_map(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    packages.sort();
+    packages.dedup();
+    if packages.is_empty() {
+        None
+    } else {
+        Some((key, packages))
+    }
+}
+
+/// Browser site rules on Android: `per_app_domains` keyed by package name, as `package_name` route
+/// rules (sing-box asks the app which package owns a connection). Returns the rules and the package
+/// list for the tun after the change: an excluded app with VPN / block sites must still enter the
+/// VPN, so it leaves `exclude_package` and a `package_name → direct` rule after its sites keeps the
+/// rest of it off the VPN, like the Mac's exclude rule after the site rules.
+pub(super) fn package_site_rules(settings: &Value, per_app: Option<(&'static str, Vec<String>)>) -> (Vec<Value>, Option<(&'static str, Vec<String>)>) {
+    let Some((key, mut packages)) = per_app else { return (Vec::new(), None) };
+    let mut rules = Vec::new();
+    let mut kept_in = Vec::new();
+    for package in &packages {
+        let Some(entries) = settings["per_app_domains"].get(package.as_str()).and_then(|v| v.as_array()) else { continue };
+        let site = crate::builder::site_rules(entries, "package_name", json!([package]));
+        if site.is_empty() {
+            continue;
+        }
+        if key == "exclude_package" {
+            // Direct-only sites change nothing for an app that skips the VPN anyway.
+            if site.iter().all(|r| r["outbound"] == "direct") {
+                continue;
+            }
+            rules.extend(site);
+            rules.push(json!({"action": "route", "outbound": "direct", "package_name": [package]}));
+            kept_in.push(package.clone());
+        } else {
+            rules.extend(site);
+        }
+    }
+    packages.retain(|p| !kept_in.contains(p));
+    let per_app = if packages.is_empty() { None } else { Some((key, packages)) };
+    (rules, per_app)
+}
+
+/// Puts the site rules right after the leading `sniff` rule (they need the sniffed domain and must
+/// run before any other rule), or first when there is none.
+pub(super) fn insert_site_rules(config: &mut Value, site: Vec<Value>) {
+    if site.is_empty() {
+        return;
+    }
+    let Some(rules) = config["route"]["rules"].as_array_mut() else {
+        config["route"]["rules"] = json!(site);
+        return;
+    };
+    let at = rules.iter().position(|r| r["action"] == "sniff").map(|i| i + 1).unwrap_or(0);
+    for (offset, rule) in site.into_iter().enumerate() {
+        rules.insert(at + offset, rule);
+    }
+}
+
+/// Smart Connect on the phone hands every ready profile to sing-box's urltest; one xray process
+/// each would be too many, so larger sets are dialed by sing-box itself (the Mac races down to 8).
+const MAX_XRAY_FRONTS: usize = 8;
+
+const XRAY_PIDS: &str = "xray.pids";
+
+fn remember_xray(dir: &std::path::Path, children: &[std::process::Child]) {
+    let text: Vec<String> = children.iter().map(|c| c.id().to_string()).collect();
+    let _ = std::fs::write(dir.join(XRAY_PIDS), text.join("\n"));
+}
+
+/// xray processes from a run the app did not stop (killed, crashed): same uid, so they would keep
+/// their ports. Only pids whose command line is still our xray are killed.
+fn kill_stale_xray(dir: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(dir.join(XRAY_PIDS)) else { return };
+    for pid in text.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if String::from_utf8_lossy(&cmdline).contains("xray") {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+    let _ = std::fs::remove_file(dir.join(XRAY_PIDS));
+}
+
+impl Core {
+    /// `demand_action {kind, ssid}` → `{enabled, action}`: what On Demand wants on this network.
+    /// `action` is `connect`, `disconnect`, `ignore` or null (On Demand off, or no rule matches).
+    /// The phone calls it when its network changes; the Mac's watchdog uses the same rules.
+    pub(super) fn demand_decision(&self, kind: &str, ssid: &str) -> Value {
+        let enabled = self.settings["on_demand"].as_bool().unwrap_or(false);
+        let action = if enabled { super::demand_action(self.settings["on_demand_text"].as_str().unwrap_or(""), kind, ssid) } else { None };
+        json!({"enabled": enabled, "action": action})
+    }
+
+    /// `mobile_config {id?, smart?, group_id?, xray_bin?}` → `{config, profile_name, id, smart, engine}`.
+    /// `config` is sing-box JSON (text) with a `tun-in` inbound and the Clash API for traffic stats;
+    /// the app hands it to libbox, then reports `mark_connected` / `disconnect` like the Mac tunnel.
+    pub(super) fn mobile_config(&mut self, id: &str, smart: bool, group_id: &str, xray_bin: &str) -> Result<Value, String> {
+        // A reconnect replaces the xray processes of the last one (and any an app crash left behind).
+        crate::sidecar::stop(&mut self.bridges);
+        let dir = self.data_dir();
+        kill_stale_xray(&dir);
+        let mut profiles = self.profiles_for(id, smart, group_id);
+        if profiles.is_empty() {
+            return Err("no profile".into());
+        }
+        if smart {
+            profiles.retain(mobile_ready);
+            if profiles.is_empty() {
+                return Err(ERR_UNSUPPORTED.into());
+            }
+        } else if !mobile_ready(&profiles[0]) {
+            return Err(ERR_UNSUPPORTED.into());
+        }
+        self.ensure_warp(&mut profiles)?;
+        if !group_id.is_empty() {
+            self.settings["smart_group_id"] = json!(group_id);
+        }
+        let mut settings = self.settings.clone();
+        // The VPN carries every app; local SOCKS/HTTP listeners would only be an open door on the phone.
+        settings["socks_enabled"] = json!(false);
+        settings["http_enabled"] = json!(false);
+        settings["lan_sharing"] = json!(false);
+        // Android cannot tell sing-box which process owns a connection, so per-app routing is done by
+        // the VPN itself: the tun inbound gets the package list and the process-name rules are left out.
+        let (site_rules, per_app) = package_site_rules(&settings, per_app_packages(&settings));
+        settings["per_app_mode"] = json!("off");
+        // Like the Mac: xray dials every profile it can (and does the routing when it can do it all),
+        // sing-box keeps the tun and reaches it on a local SOCKS port. Its server addresses leave the
+        // VPN (`route_exclude_address`), since a child process's sockets cannot be `protect`ed.
+        self.runtime.engine = "sing-box".into();
+        self.runtime.mobile_xray = xray_bin.trim().to_string();
+        self.bypass.clear();
+        let mut routed = false;
+        if !self.runtime.mobile_xray.is_empty() && profiles.len() <= MAX_XRAY_FRONTS {
+            let (children, owns_routing, stops) = self.front_xray(&mut profiles, &dir)?;
+            routed = owns_routing;
+            remember_xray(&dir, &children);
+            self.bridges.children.extend(children);
+            self.bridges.stops.extend(stops);
+        }
+        let built = if routed {
+            crate::builder::build_pipe(&settings, &profiles, &self.routes, &self.rules, "tun")
+        } else {
+            build_config(&settings, &profiles, &self.routes, &self.rules, "tun")
+        };
+        let mut config = match built {
+            Ok(config) => config,
+            Err(err) => {
+                crate::sidecar::stop(&mut self.bridges);
+                return Err(err);
+            }
+        };
+        crate::builder::exclude_tunnel_addresses(&mut config, &self.bypass);
+        insert_site_rules(&mut config, site_rules);
+        if let Some((key, packages)) = per_app {
+            if let Some(inbounds) = config["inbounds"].as_array_mut() {
+                for inbound in inbounds.iter_mut().filter(|i| i["type"].as_str() == Some("tun")) {
+                    inbound[key] = json!(packages);
+                }
+            }
+        }
+        // libbox runs in-process, so sing-box writes its log straight to the `core.log` the Logs page
+        // reads; each connect starts it fresh, like the Mac's `File::create` in `start_user`.
+        let log_path = self.path.parent().unwrap_or(std::path::Path::new(".")).join("core.log");
+        let _ = std::fs::write(&log_path, "");
+        config["log"]["output"] = json!(log_path.to_string_lossy());
+        let text = serde_json::to_string(&config).map_err(|e| e.to_string())?;
+        // Like the Mac's `config.json`: Diagnostics shows and lists the config the tunnel runs.
+        let _ = std::fs::write(self.path.parent().unwrap_or(std::path::Path::new(".")).join("config.json"), serde_json::to_string_pretty(&config).unwrap_or_else(|_| text.clone()));
+        let profile_name = if profiles.len() > 1 {
+            "Smart".to_string()
+        } else {
+            profiles[0]["remark"].as_str().unwrap_or("").to_string()
+        };
+        let chosen = if profiles.len() == 1 { profiles[0]["id"].as_str().unwrap_or("").to_string() } else { String::new() };
+        if !smart && !chosen.is_empty() {
+            self.settings["selected_id"] = json!(chosen);
+        }
+        self.runtime.smart = profiles.len() > 1;
+        self.runtime.mobile = true;
+        self.runtime.profile_name = profile_name.clone();
+        self.save();
+        Ok(json!({
+            "config": text,
+            "profile_name": profile_name,
+            "id": chosen,
+            "smart": profiles.len() > 1,
+            "engine": self.runtime.engine,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidecar_protocols_are_not_mobile_ready() {
+        for protocol in NEEDS_SIDECAR {
+            assert!(!mobile_ready(&json!({"protocol": protocol})), "{protocol}");
+        }
+        for protocol in ["vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard"] {
+            assert!(mobile_ready(&json!({"protocol": protocol})), "{protocol}");
+        }
+    }
+}

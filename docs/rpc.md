@@ -166,8 +166,10 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `restore` | `{id}` |
 | `delete_backup` | `{id}` |
 | `rename_backup` | `{id, name}` |
-| `export_backup` | `{id}` |
-| `import_backup` | `{text, password?}` |
+| `export_backup` | `{id, path}` writes the backup item `{id, name, payload}` as JSON. Errors: `path is required`, `backup not found` |
+| `import_backup` | `{path}` a backup item is added to `backups`; a bare payload (`{settings, groups, …}`) is restored at once and kept as a backup |
+| `backup_payload` | `{}` → `{name, payload}`: the current backup without keeping it (Android's cloud folder writes it) |
+| `restore_file` | `{path}` restores a backup item or bare payload without adding it to `backups`. Errors: `path is required`, `not a V2Open backup` |
 | `logs` | `{kind?}` access / dns / error / sidecar (same reply as `sidecar_logs`). When the kind's file is empty it falls back to `core.log`, and `path` / `size` / `exists` then describe `core.log` |
 | `clear_logs` | `{}` |
 | `sidecar_logs` | `{}` `{text, path, lines, kind, exists}`: the last 200 lines of each bridge log under `bridges/`, then each `xray-<n>-<m>.log` next to the library (the xray that fronts the tunnel; the only sidecar on Android), each under a `----- name -----` line. `clear_logs` does not clear them |

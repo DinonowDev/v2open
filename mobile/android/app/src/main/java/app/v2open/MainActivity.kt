@@ -70,7 +70,11 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             val icon = model.settings.optString("app_icon", "default")
             val context = applicationContext
-            Thread({ app.v2open.core.AppIcon.apply(context, icon) }, "app-icon").start()
+            Thread({
+                app.v2open.core.AppIcon.apply(context, icon)
+                // Settings → Advanced → Cloud folder → Auto sync (the Mac's iCloud kick on leaving the app).
+                app.v2open.core.CloudFolder.syncIfDue(context)
+            }, "leave-app").start()
         }
     }
 

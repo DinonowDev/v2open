@@ -778,5 +778,10 @@
   "demandWatching": "Watching for network changes",
   "appIconAfterLeaving": "The new icon appears on the home screen after you leave V2Open.",
   "advancedHintMobile": "On Demand, Fake DNS, kill switch and core extras.",
-  "killHintMobile": "On Android the kill switch is a system setting: open VPN settings, tap V2Open's gear, and turn on Always-on VPN and Block connections without VPN."
+  "killHintMobile": "On Android the kill switch is a system setting: open VPN settings, tap V2Open's gear, and turn on Always-on VPN and Block connections without VPN.",
+  "cloudFolderTitle": "Cloud folder",
+  "cloudFolderDesc": "Backups go to a folder you pick: Google Drive, Dropbox, Nextcloud or this phone. Any app in Android's folder picker works.",
+  "cloudChooseFolder": "Choose folder",
+  "cloudChangeFolder": "Change",
+  "cloudAutoSyncHint": "When you leave the app, V2Open-latest.json in the folder is updated with your configs and settings."
 }

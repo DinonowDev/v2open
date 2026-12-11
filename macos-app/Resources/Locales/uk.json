@@ -778,5 +778,10 @@
   "demandWatching": "Стежить за зміною мережі",
   "appIconAfterLeaving": "Новий значок з'явиться на головному екрані, коли ви вийдете з V2Open.",
   "advancedHintMobile": "За вимогою, Fake DNS, kill switch і додаткові параметри ядра.",
-  "killHintMobile": "На Android kill switch — системне налаштування: відкрийте налаштування VPN, натисніть шестірню V2Open і ввімкніть «Постійна VPN» та «Блокувати з'єднання без VPN»."
+  "killHintMobile": "На Android kill switch — системне налаштування: відкрийте налаштування VPN, натисніть шестірню V2Open і ввімкніть «Постійна VPN» та «Блокувати з'єднання без VPN».",
+  "cloudFolderTitle": "Хмарна тека",
+  "cloudFolderDesc": "Резервні копії зберігаються у вибрану теку: Google Диск, Dropbox, Nextcloud або пам'ять телефона. Підходить будь-яка програма із системного вибору теки.",
+  "cloudChooseFolder": "Вибрати теку",
+  "cloudChangeFolder": "Змінити",
+  "cloudAutoSyncHint": "Коли ви виходите з програми, файл V2Open-latest.json у теці оновлюється вашими конфігураціями та налаштуваннями."
 }

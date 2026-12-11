@@ -875,17 +875,27 @@ impl Core {
                 Ok(self.state())
             }
             "backup" => {
-                self.persist_active_routes();
-                self.backups.insert(0, json!({
-                    "id": id(),
-                    "name": now().to_string(),
-                    "payload": {
-                        "settings": self.settings,
-                        "groups": self.groups,
-                        "routes": self.routes,
-                        "route_sets": self.route_sets
-                    }
-                }));
+                let mut item = self.backup_item();
+                item["id"] = json!(id());
+                self.backups.insert(0, item);
+                self.save();
+                Ok(self.state())
+            }
+            // The current backup without keeping it: what `export_backup` writes, for the phone's cloud folder.
+            "backup_payload" => Ok(self.backup_item()),
+            // Restore a backup file (an exported item or a bare payload) without adding it to `backups`.
+            "restore_file" => {
+                let path = args["path"].as_str().unwrap_or("");
+                if path.is_empty() {
+                    return Err("path is required".into());
+                }
+                let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+                let data: Value = serde_json::from_str(&text).map_err(|_| "not a V2Open backup".to_string())?;
+                let payload = if data.get("payload").is_some() { data["payload"].clone() } else { data };
+                if !payload.is_object() || (payload.get("settings").is_none() && payload.get("groups").is_none()) {
+                    return Err("not a V2Open backup".into());
+                }
+                self.restore_payload(&payload);
                 self.save();
                 Ok(self.state())
             }
@@ -1563,6 +1573,20 @@ impl Core {
     fn active_route_set_index(&self) -> Option<usize> {
         let active = self.settings["active_route_set_id"].as_str().unwrap_or("");
         self.route_sets.iter().position(|s| s["id"].as_str() == Some(active))
+    }
+
+    /// `{name, payload}` of the current settings, groups and routes: a backup item without its id.
+    fn backup_item(&mut self) -> Value {
+        self.persist_active_routes();
+        json!({
+            "name": now().to_string(),
+            "payload": {
+                "settings": self.settings,
+                "groups": self.groups,
+                "routes": self.routes,
+                "route_sets": self.route_sets
+            }
+        })
     }
 
     fn persist_active_routes(&mut self) {

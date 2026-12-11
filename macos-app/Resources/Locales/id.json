@@ -778,5 +778,10 @@
   "demandWatching": "Memantau perubahan jaringan",
   "appIconAfterLeaving": "Ikon baru muncul di layar utama setelah Anda keluar dari V2Open.",
   "advancedHintMobile": "On Demand, Fake DNS, kill switch, dan opsi inti tambahan.",
-  "killHintMobile": "Di Android, kill switch adalah setelan sistem: buka setelan VPN, ketuk ikon roda gigi V2Open, lalu aktifkan VPN selalu aktif dan Blokir koneksi tanpa VPN."
+  "killHintMobile": "Di Android, kill switch adalah setelan sistem: buka setelan VPN, ketuk ikon roda gigi V2Open, lalu aktifkan VPN selalu aktif dan Blokir koneksi tanpa VPN.",
+  "cloudFolderTitle": "Folder cloud",
+  "cloudFolderDesc": "Cadangan disimpan ke folder pilihan Anda: Google Drive, Dropbox, Nextcloud, atau ponsel ini. Aplikasi apa pun di pemilih folder Android bisa dipakai.",
+  "cloudChooseFolder": "Pilih folder",
+  "cloudChangeFolder": "Ubah",
+  "cloudAutoSyncHint": "Saat Anda keluar dari aplikasi, V2Open-latest.json di folder diperbarui dengan konfigurasi dan pengaturan Anda."
 }

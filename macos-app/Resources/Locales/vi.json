@@ -778,5 +778,10 @@
   "demandWatching": "Đang theo dõi thay đổi mạng",
   "appIconAfterLeaving": "Biểu tượng mới xuất hiện trên màn hình chính sau khi bạn rời V2Open.",
   "advancedHintMobile": "Theo yêu cầu, Fake DNS, kill switch và tùy chọn lõi bổ sung.",
-  "killHintMobile": "Trên Android, kill switch là cài đặt hệ thống: mở cài đặt VPN, chạm vào biểu tượng bánh răng của V2Open, rồi bật VPN luôn bật và Chặn kết nối không qua VPN."
+  "killHintMobile": "Trên Android, kill switch là cài đặt hệ thống: mở cài đặt VPN, chạm vào biểu tượng bánh răng của V2Open, rồi bật VPN luôn bật và Chặn kết nối không qua VPN.",
+  "cloudFolderTitle": "Thư mục đám mây",
+  "cloudFolderDesc": "Bản sao lưu được lưu vào thư mục bạn chọn: Google Drive, Dropbox, Nextcloud hoặc điện thoại này. Mọi ứng dụng trong trình chọn thư mục của Android đều dùng được.",
+  "cloudChooseFolder": "Chọn thư mục",
+  "cloudChangeFolder": "Đổi",
+  "cloudAutoSyncHint": "Khi bạn rời ứng dụng, tệp V2Open-latest.json trong thư mục được cập nhật với cấu hình và cài đặt của bạn."
 }

@@ -778,5 +778,10 @@
   "demandWatching": "正在监视网络变化",
   "appIconAfterLeaving": "离开 V2Open 后，新图标会出现在主屏幕上。",
   "advancedHintMobile": "按需连接、Fake DNS、断网保护和内核附加选项。",
-  "killHintMobile": "在 Android 上，断网保护是系统设置：打开 VPN 设置，点按 V2Open 的齿轮图标，然后开启“始终开启的 VPN”和“屏蔽未使用 VPN 的连接”。"
+  "killHintMobile": "在 Android 上，断网保护是系统设置：打开 VPN 设置，点按 V2Open 的齿轮图标，然后开启“始终开启的 VPN”和“屏蔽未使用 VPN 的连接”。",
+  "cloudFolderTitle": "云文件夹",
+  "cloudFolderDesc": "备份保存到你选择的文件夹：Google 云端硬盘、Dropbox、Nextcloud 或本机。Android 文件夹选择器中的任何应用都可以。",
+  "cloudChooseFolder": "选择文件夹",
+  "cloudChangeFolder": "更改",
+  "cloudAutoSyncHint": "离开应用时，文件夹中的 V2Open-latest.json 会更新为你的配置和设置。"
 }

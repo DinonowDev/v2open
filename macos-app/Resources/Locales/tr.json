@@ -778,5 +778,10 @@
   "demandWatching": "Ağ değişiklikleri izleniyor",
   "appIconAfterLeaving": "Yeni simge, V2Open'dan çıktıktan sonra ana ekranda görünür.",
   "advancedHintMobile": "İsteğe bağlı bağlantı, Fake DNS, kill switch ve çekirdek ekstraları.",
-  "killHintMobile": "Android'de kill switch bir sistem ayarıdır: VPN ayarlarını açın, V2Open'ın dişli simgesine dokunun ve Her zaman açık VPN ile VPN olmadan bağlantıları engelle seçeneklerini açın."
+  "killHintMobile": "Android'de kill switch bir sistem ayarıdır: VPN ayarlarını açın, V2Open'ın dişli simgesine dokunun ve Her zaman açık VPN ile VPN olmadan bağlantıları engelle seçeneklerini açın.",
+  "cloudFolderTitle": "Bulut klasörü",
+  "cloudFolderDesc": "Yedekler seçtiğiniz klasöre gider: Google Drive, Dropbox, Nextcloud veya bu telefon. Android klasör seçicisindeki her uygulama çalışır.",
+  "cloudChooseFolder": "Klasör seç",
+  "cloudChangeFolder": "Değiştir",
+  "cloudAutoSyncHint": "Uygulamadan çıktığınızda klasördeki V2Open-latest.json yapılandırmalarınız ve ayarlarınızla güncellenir."
 }

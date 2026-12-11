@@ -13,7 +13,12 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 ./build-libbox.sh          # builds app/libs/libbox.aar from sing-box extended (the Mac's engine), once per version
 ./build-xray.sh            # builds jniLibs/<abi>/libxray.so from Xray-core (the Mac's tag), once per version
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
+./build-release.sh         # signed release APKs (per ABI + universal) in dist/, as the release workflow builds them
 ```
+
+Releases: the `Android` job in `.github/workflows/release.yml` runs `build-release.sh` on each `v*` tag and
+attaches `V2Open-<version>-build<N>-android-<abi>.apk` to the GitHub Release. The signing key comes from
+repository secrets ([docs/release.md](../../docs/release.md#android-signing-on-ci)).
 
 ## Status
 

@@ -167,10 +167,11 @@ Write the path you clicked in the PR template.
 Android (`mobile/android`, see its README):
 
 ```bash
-mobile/android/build-core.sh                         # libv2core.so for arm64-v8a + x86_64 (needs the NDK)
+mobile/android/build-core.sh                         # libv2core.so for arm64-v8a, armeabi-v7a and x86_64 (needs the NDK)
 mobile/android/build-libbox.sh                       # app/libs/libbox.aar from sing-box source (Go + gomobile; GOPROXY=direct if proxy.golang.org is blocked)
 (cd mobile/android && ./gradlew assembleDebug)       # APK in app/build/outputs/apk/debug
-(cd mobile/android && ./gradlew testDebugUnitTest)   # JVM unit tests (app/src/test): speed / byte / timer formatting, alerts, share formats, Clash connection filters, app update version / APK picking (`AppUpdateTest`), On Demand rule lines (`DemandRuleTest`), app icon options and launcher aliases (`AppIconTest`), cloud folder file names and order (`CloudFolderTest`)
+V2OPEN_ANDROID_ALLOW_DEBUG=1 mobile/android/build-release.sh  # the release workflow's build: one APK per ABI + universal, named for the release, in dist/
+(cd mobile/android && ./gradlew testDebugUnitTest)   # JVM unit tests (app/src/test): speed / byte / timer formatting, alerts, share formats, Clash connection filters, app update version / APK picking by the phone's ABI (`AppUpdateTest`), On Demand rule lines (`DemandRuleTest`), app icon options and launcher aliases (`AppIconTest`), cloud folder file names and order (`CloudFolderTest`)
 ```
 
 `tests/rpc_mtu.rs` covers `optimize_mtu` against a local target that drops bodies over a size: the result, reaching 1500 with default settings, the MasterDNS bounds not limiting it, the no-answer error that keeps the MTU, and the search after `mark_connected` on mobile, which must not go through the local HTTP port. `tests/rpc_mobile.rs` covers the `mobile_config` RPC (tun-only config, Smart, error strings, sing-box log to `core.log`). `src/zipper.rs` unit tests cover the in-process `.v2box` zip (round trip with and without password, wrong password, CRC/DOS date, and interop with the system `zip`/`unzip` when installed). The Android app has JVM unit tests for its pure helpers (`app/src/test`, `./gradlew testDebugUnitTest`, e.g. `FormatTest`, `AlertsTest` for the subscription alert limits, `ShareFormatsTest` for link normalization and Clash YAML, `ClashConnectionsTest` for the Clash page's search, filters and sort); check screens by hand on the emulator against the Mac screenshots from `./scripts/test-ui.sh` (Home, Configs, Settings in EN, FA/RTL and light).

@@ -32,6 +32,26 @@ class AppUpdateTest {
         assertEquals(0, AppUpdate.assetBuild("x.apk"))
     }
 
+    @Test fun picksTheApkForThePhonesAbi() {
+        val names = listOf(
+            "V2Open-1.5.0-build12-macos-arm64.zip",
+            "V2Open-1.5.0-build12-android-arm64-v8a.apk",
+            "V2Open-1.5.0-build12-android-armeabi-v7a.apk",
+            "V2Open-1.5.0-build12-android-x86_64.apk",
+            "V2Open-1.5.0-build12-android-universal.apk",
+            "V2Open-1.4.0-build11-android-armeabi-v7a.apk",
+        )
+        assertEquals("V2Open-1.5.0-build12-android-arm64-v8a.apk", AppUpdate.pickApk(names, listOf("arm64-v8a", "armeabi-v7a")))
+        assertEquals("V2Open-1.5.0-build12-android-armeabi-v7a.apk", AppUpdate.pickApk(names, listOf("armeabi-v7a", "armeabi")))
+        assertEquals("V2Open-1.5.0-build12-android-x86_64.apk", AppUpdate.pickApk(names, listOf("x86_64", "x86")))
+        // An ABI with no APK of its own, or no ABI list, falls back to the universal APK.
+        assertEquals("V2Open-1.5.0-build12-android-universal.apk", AppUpdate.pickApk(names, listOf("x86")))
+        assertEquals("V2Open-1.5.0-build12-android-universal.apk", AppUpdate.pickApk(names))
+        // The newest build wins over an older APK for the same ABI.
+        assertEquals("V2Open-1.4.0-build11-android-armeabi-v7a.apk",
+            AppUpdate.pickApk(names.filter { "1.5.0" !in it }, listOf("armeabi-v7a")))
+    }
+
     @Test fun readsGithubLatestRelease() {
         val json = JSONObject(
             """{"tag_name":"v1.5.0","body":"Fixes","html_url":"https://github.com/DinonowDev/v2open/releases/tag/v1.5.0",

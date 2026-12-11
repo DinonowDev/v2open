@@ -52,7 +52,8 @@ android {
         targetSdk = 36
         versionCode = buildNumber
         versionName = appVersion
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // armeabi-v7a: older and low-end 32-bit phones; every build-*.sh script builds all three ABIs.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     buildTypes {

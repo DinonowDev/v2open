@@ -34,6 +34,9 @@ enum UISnapshot {
         "about", "more", "apps", "terms", "privacy",
     ]
 
+    /// Window width for the wide passes.
+    static let wideWidth: CGFloat = 860
+
     static let sampleLinks = """
     vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&sni=example.com&type=ws&path=%2F#Sample VLESS
     trojan://password@example.com:443?security=tls&sni=example.com#Sample Trojan
@@ -43,6 +46,9 @@ enum UISnapshot {
         var page: String
         var language: String
         var theme: String
+        var wide: Bool
+        /// Settings → Fixed connect button on (the power button docked next to the tab bar).
+        var fab = false
         var file: String
         var width: Int
         var height: Int
@@ -57,6 +63,11 @@ enum UISnapshot {
         guard let out = outputDir else { return }
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         _ = model.call("import", ["text": sampleLinks])
+        // `scripts/test-ui.sh` serves a loopback subscription with a fake `subscription-userinfo`
+        // header, so the Configs shots include the usage card.
+        if let sub = ProcessInfo.processInfo.environment["V2OPEN_UI_SUB_URL"], !sub.isEmpty {
+            _ = model.call("subscribe", ["name": "Sample subscription", "url": sub])
+        }
         model.refresh()
         // Keep rendering live while the window may be behind others (App Nap / occlusion).
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "UI snapshot")
@@ -64,14 +75,26 @@ enum UISnapshot {
         NSApp.activate(ignoringOtherApps: true)
         var shots: [Shot] = []
         var previous: [UInt32]?
-        let passes: [(String, String, [String])] = [
-            ("en", "dark", tabs + stacked),
-            ("fa", "dark", tabs + stacked),
-            ("en", "light", tabs),
+        // Last two passes drag the window wider to check the layouts use the extra width.
+        // Last pass turns on the fixed connect button, which docks next to the tab bar.
+        let passes: [(String, String, [String], CGFloat, Bool)] = [
+            ("en", "dark", tabs + stacked, AppFrame.width, false),
+            ("fa", "dark", tabs + stacked, AppFrame.width, false),
+            ("en", "light", tabs, AppFrame.width, false),
+            ("en", "dark", tabs, wideWidth, false),
+            ("fa", "light", tabs, wideWidth, false),
+            ("en", "dark", tabs, AppFrame.width, true),
         ]
-        for (language, theme, pages) in passes {
+        for (language, theme, pages, width, fab) in passes {
+            if let window = mainWindow(), abs(window.frame.width - width) > 0.5 {
+                var frame = window.frame
+                frame.size.width = width
+                window.setFrame(frame, display: true)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
             _ = model.call("set", ["key": "language", "value": language])
             _ = model.call("set", ["key": "theme", "value": theme])
+            _ = model.call("set", ["key": "fab_fixed", "value": fab])
             model.refresh()
             for page in pages {
                 if tabs.contains(page) {
@@ -81,7 +104,7 @@ enum UISnapshot {
                     model.push(page)
                 }
                 try? await Task.sleep(nanoseconds: 700_000_000)
-                var shot = capture(Shot(page: page, language: language, theme: theme, file: "", width: 0, height: 0, colors: 0, rtl: model.rtl, ok: false, reason: ""), into: out)
+                var shot = capture(Shot(page: page, language: language, theme: theme, wide: width > AppFrame.width, fab: fab, file: "", width: 0, height: 0, colors: 0, rtl: model.rtl, ok: false, reason: ""), into: out)
                 if shot.ok, let fingerprint = lastFingerprint, fingerprint == previous {
                     (shot.ok, shot.reason) = (false, "screen did not change from the previous page (stale)")
                 }
@@ -113,7 +136,7 @@ enum UISnapshot {
     @MainActor
     private static func capture(_ base: Shot, into dir: URL) -> Shot {
         var shot = base
-        let name = "\(shot.language)-\(shot.theme)-\(shot.page).png"
+        let name = "\(shot.language)-\(shot.theme)-\(shot.wide ? "wide-" : "")\(shot.fab ? "fab-" : "")\(shot.page).png"
         shot.file = name
         shot.reason = "no window"
         lastFingerprint = nil
@@ -136,7 +159,8 @@ enum UISnapshot {
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: dir.appendingPathComponent(name))
         }
-        (shot.ok, shot.reason) = UISnapshotCheck.verdict(width: shot.width, height: shot.height, colors: shot.colors, expected: CGSize(width: AppFrame.width, height: AppFrame.height))
+        let expectedWidth = shot.wide ? wideWidth : AppFrame.width
+        (shot.ok, shot.reason) = UISnapshotCheck.verdict(width: shot.width, height: shot.height, colors: shot.colors, expected: CGSize(width: expectedWidth, height: AppFrame.height))
         if shot.ok, shot.language == "fa", !shot.rtl {
             (shot.ok, shot.reason) = (false, "Persian did not switch to right-to-left")
         }

@@ -6,6 +6,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.v2open.vpn.UpdateCheck
+import java.io.File
 
 class AppUpdateTest {
     @Test fun comparesVersionThenBuild() {
@@ -67,5 +69,42 @@ class AppUpdateTest {
         assertNull(macOnly.apk)
         assertEquals(AppUpdate.Version(1, 5, 0, 0), macOnly.version)
         assertEquals("https://example.com/r", macOnly.page)
+    }
+
+    @Test fun readsTheApkChecksumFromGithubDigest() {
+        val hex = "a".repeat(64)
+        assertEquals(hex, AppUpdate.digestSha256("sha256:$hex"))
+        assertEquals(hex, AppUpdate.digestSha256("SHA256:${hex.uppercase()}"))
+        assertNull(AppUpdate.digestSha256(null))
+        assertNull(AppUpdate.digestSha256(""))
+        assertNull(AppUpdate.digestSha256("sha1:abc"))
+        assertNull(AppUpdate.digestSha256("sha256:zz"))
+
+        val json = JSONObject(
+            """{"tag_name":"v1.6.0","html_url":"https://example.com/r","assets":[
+               {"name":"V2Open-1.6.0-build20-android-universal.apk","browser_download_url":"https://example.com/u.apk","digest":"sha256:$hex"}]}""",
+        )
+        val release = AppUpdate.release(json)
+        assertEquals("https://example.com/u.apk", release.apk)
+        assertEquals(hex, release.sha256)
+        assertNull(AppUpdate.release(JSONObject("""{"tag_name":"1.6.0","assets":[{"name":"V2Open-android.apk","browser_download_url":"https://example.com/a.apk"}]}""")).sha256)
+    }
+
+    @Test fun hashesTheDownloadedFile() {
+        val file = File.createTempFile("v2open-update", ".apk")
+        try {
+            file.writeText("abc")
+            assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", AppUpdate.sha256(file))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun notifiesOncePerVersionAndNotAfterDismiss() {
+        assertTrue(UpdateCheck.shouldNotify("1.6.0 (20)", null, null))
+        assertFalse(UpdateCheck.shouldNotify("1.6.0 (20)", "1.6.0 (20)", null))
+        assertFalse(UpdateCheck.shouldNotify("1.6.0 (20)", null, "1.6.0 (20)"))
+        assertTrue(UpdateCheck.shouldNotify("1.6.1 (21)", "1.6.0 (20)", "1.6.0 (20)"))
+        assertFalse(UpdateCheck.shouldNotify("", null, null))
     }
 }

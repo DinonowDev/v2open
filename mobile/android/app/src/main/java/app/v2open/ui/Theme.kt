@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Extra bottom room while the fixed connect button (Settings → Appearance) shows; set by Root. */
-val LocalFabClearance = compositionLocalOf { 0.dp }
 
 /** Same measurements as `PageLayout` / `AppFrame` in macos-app/Sources/Design/Theme.swift. */
 object PageLayout {
@@ -23,12 +22,10 @@ object PageLayout {
     val subtitleToCaption = 2.dp
     val headerToContent = 14.dp
     val sectionGap = 12.dp
-    /** Room under scrolling content for the tab bar, plus the fixed connect button when it shows. */
-    val tabBarClearance: Dp @Composable @ReadOnlyComposable get() = 86.dp + LocalFabClearance.current
+    /** Room under scrolling content for the tab bar (the fixed connect button sits in its row). */
+    val tabBarClearance: Dp @Composable @ReadOnlyComposable get() = 86.dp
     /** Room for the Configs dock (selected config + power) above the tab bar. */
     val dockClearance = 92.dp
-    /** Room for the fixed connect button (Settings → Appearance) above the tab bar. */
-    val fabClearance = 104.dp
 }
 
 val LocalLight = staticCompositionLocalOf { false }

@@ -4,11 +4,12 @@ Guidance for Claude (and other coding agents) working in this repository. Git fl
 
 ## What this is
 
-V2Open is a macOS VPN/proxy client.
+V2Open is a VPN/proxy client for macOS and Android (more platforms later), all sharing one Rust core.
 
 - `native/core/` — Rust core (`v2core`). All app logic is behind one RPC entry point: `Core::call(method, args)` in `src/app.rs`, exposed to Swift through the C ABI in `src/lib.rs` (`v2_init` / `v2_call` / `v2_free`, envelope `{ok, data | error}`).
 - `macos-app/Sources/` — SwiftUI app. Views call the core through `V2RPC.swift`; there is no business logic in views that is not also in Rust.
 - `macos-app/PacketTunnel/` — Network Extension.
+- `mobile/android/` — Kotlin + Jetpack Compose Android app; calls the same core over JNI (`native/core/src/android.rs`, `core/V2Core.kt`). See [mobile/android/README.md](mobile/android/README.md).
 - `binaries/macos/` — bundled engines (sing-box, xray, openvpn, …), tracked in git.
 - `docs/` — contributor and user docs. RPC reference: [docs/rpc.md](docs/rpc.md). Testing: [docs/testing.md](docs/testing.md).
 
@@ -23,6 +24,18 @@ V2Open is a macOS VPN/proxy client.
 (cd native && cargo test -p v2core <filter>)
 ./dev-macos.sh run           # build and run the app
 ```
+
+## Rule: every feature ships on every platform (mandatory)
+
+Every feature, setting, UI flow or behaviour change must land on **all platforms we ship** — today macOS (`macos-app/`) and Android (`mobile/android/`), and any platform added later (iOS, Windows, Linux, …) — in the **same branch/PR**.
+
+- Put the logic in the Rust core (`native/core`) and expose it as an RPC, so each platform only adds UI and platform glue. Do not implement business logic twice in Swift and Kotlin.
+- Add the UI on each platform, matching the existing design (Android mirrors the Mac screens 1:1; same locale keys from `macos-app/Resources/Locales`).
+- If something is genuinely impossible on a platform (e.g. no local SOCKS/HTTP listeners on the phone, macOS-only system proxy), say so in the PR, note it in [docs/user-guide.md](docs/user-guide.md) and the platform's README status table, and hide the control there instead of showing a broken one.
+- If a platform part can't be finished in the same PR, say so explicitly and add it to that platform's roadmap (e.g. [mobile/android/ROADMAP.md](mobile/android/ROADMAP.md)); never leave it silent.
+- Build and check each platform you touched (`./dev-macos.sh run`; `cd mobile/android && ./build-core.sh && ./gradlew assembleDebug`).
+
+> خلاصه (فارسی): هر قابلیتی که اضافه یا تغییر می‌دهیم باید در همان برنچ/PR برای **همهٔ پلتفرم‌ها** (الان مک و اندروید، و هر دیوایسی که بعداً اضافه شود) پیاده شود. منطق در هستهٔ Rust، و هر پلتفرم فقط UI خودش. اگر روی پلتفرمی ممکن نیست یا عقب افتاد، صریح بگو و در داک/رودمپ ثبت کن.
 
 ## Rule: every change ships with tests and docs (mandatory)
 

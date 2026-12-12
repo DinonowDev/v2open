@@ -32,10 +32,22 @@ fun UpdateBanner(model: Model, modifier: Modifier = Modifier) {
             Mix(model.t("later"), size = 12, color = C.muted, modifier = Modifier.clip(RoundedCornerShape(8.dp)).quietClick { model.dismissUpdate() }.padding(6.dp))
         }
         Mix(model.t("updateReady", mapOf("version" to "\u2066${release.version.display}\u2069")), size = 12, color = C.muted)
-        SheetActionButton(
-            model.t(if (release.apk != null) "downloadApk" else "viewRelease"),
-            primary = true,
-            icon = if (release.apk != null) Icons.Filled.Download else Icons.Filled.OpenInBrowser,
-        ) { model.openUpdate() }
+        val progress = model.updateProgress
+        if (model.updateError.isNotEmpty()) Mix(model.updateError, size = 12, color = C.danger)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetActionButton(
+                when {
+                    progress != null -> model.t("downloadingUpdate", mapOf("percent" to "${(progress * 100).toInt()}%"))
+                    release.apk != null -> model.t("downloadAndInstall")
+                    else -> model.t("viewRelease")
+                },
+                Modifier.weight(1f),
+                primary = true,
+                icon = if (release.apk != null) Icons.Filled.Download else Icons.Filled.OpenInBrowser,
+            ) { model.installUpdate() }
+            if (release.apk != null && release.page.isNotEmpty()) {
+                SheetActionButton(model.t("viewRelease"), Modifier.weight(1f), icon = Icons.Filled.OpenInBrowser) { model.openReleasePage() }
+            }
+        }
     }
 }

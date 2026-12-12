@@ -12,6 +12,8 @@ swiftc -parse-as-library -g -Onone -target "$SWIFT_TARGET" \
   -o "$OUT/v2open-swift-tests" \
   "$ROOT/macos-app/Tests/SwiftTests.swift" \
   "$ROOT/macos-app/Sources/Shared/ViewFormatting.swift" \
+  "$ROOT/macos-app/Sources/Shared/ProfileSort.swift" \
+  "$ROOT/macos-app/Sources/Shared/SubscriptionUsage.swift" \
   "$ROOT/macos-app/Sources/Core/LocaleStore.swift" \
   "$ROOT/macos-app/Sources/Core/Localization.swift" \
   "$ROOT/macos-app/Sources/Tools/TunnelAppList.swift" \

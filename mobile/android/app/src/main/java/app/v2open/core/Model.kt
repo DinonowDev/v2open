@@ -13,6 +13,7 @@ import app.v2open.vpn.AutoUpdate
 import app.v2open.vpn.Alerts
 import app.v2open.vpn.OnDemand
 import app.v2open.vpn.Tunnel
+import app.v2open.vpn.UpdateCheck
 import app.v2open.vpn.V2Widget
 import app.v2open.vpn.VpnState
 import app.v2open.vpn.VpnStatus
@@ -129,6 +130,7 @@ class Model(private val context: Context) {
             io { OnDemand.sync(context, settings) }
             refreshSubscriptionsOnLaunch()
             updateDismissed = updatePrefs.getString("dismissed", "").orEmpty()
+            UpdateCheck.sync(context, settings)
             if (settings.optBoolean("app_update_check", true)) { delay(5_000); checkForUpdates(interactive = false) }
         }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
@@ -165,6 +167,7 @@ class Model(private val context: Context) {
                 if (release.version.isNewer(currentVersion())) {
                     updateRelease = release
                     updateStatus = ""
+                    if (updateDismissed != release.version.display) UpdateCheck.notifyOnce(context, release)
                 } else {
                     updateRelease = null
                     updateStatus = t("upToDate")
@@ -184,11 +187,65 @@ class Model(private val context: Context) {
         updatePrefs.edit().putString("dismissed", updateDismissed).apply()
     }
 
-    /** Opens the `.apk` (the system installer takes over after the download) or the release page. */
-    fun openUpdate() {
+    /** Download progress 0…1 while "Download and install" runs, else null. */
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    /** Last download/verify failure, shown in the banner. */
+    var updateError by mutableStateOf("")
+        private set
+
+    /** Opens the release page in the browser. */
+    fun openReleasePage() {
+        val url = updateRelease?.page?.ifEmpty { null } ?: "https://github.com/${AppUpdate.REPO}/releases/latest"
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /**
+     * The Mac's "Download and Install": fetches the APK inside the app, checks GitHub's SHA-256 and the
+     * signing certificate, then opens the system installer (Android always asks the user to confirm).
+     * The first time, Android sends the user to "Install unknown apps" for V2Open; tapping again installs.
+     */
+    fun installUpdate() {
         val release = updateRelease ?: return
-        val url = release.apk ?: release.page.ifEmpty { "https://github.com/${AppUpdate.REPO}/releases/latest" }
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val url = release.apk ?: return openReleasePage()
+        if (updateProgress != null) return
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            showToast(t("updateAllowInstall"), ToastTone.Info)
+            runCatching {
+                context.startActivity(
+                    Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            return
+        }
+        updateError = ""
+        updateProgress = 0f
+        scope.launch {
+            val apk = java.io.File(context.cacheDir, "update/V2Open-${release.version.major}.${release.version.minor}.${release.version.patch}-${release.version.build}.apk")
+            val result = io {
+                runCatching {
+                    apk.parentFile?.listFiles()?.filter { it != apk }?.forEach { it.delete() }
+                    AppUpdate.download(url, apk) { value -> scope.launch { updateProgress = value } }
+                    val want = release.sha256
+                    if (want != null && AppUpdate.sha256(apk) != want) { apk.delete(); error(t("updateChecksum")) }
+                    if (!AppUpdate.sameSigner(context, apk)) { apk.delete(); error(t("updateSignatureAndroid")) }
+                }
+            }
+            updateProgress = null
+            result.onSuccess {
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.onFailure { updateError = it.message ?: "$it" }
+            }.onFailure {
+                updateError = it.message ?: "$it"
+                android.util.Log.w("V2Open", "update: $updateError")
+            }
+        }
     }
 
     /** As the Mac `refreshSubscriptionGroupsOnLaunch`: every group with an update URL, quietly. */
@@ -245,6 +302,7 @@ class Model(private val context: Context) {
             if (key in autoUpdateKeys) {
                 AutoUpdate.sync(context, saved)
             }
+            if (key == "app_update_check") UpdateCheck.sync(context, saved)
         }
     }
 
@@ -409,6 +467,8 @@ class Model(private val context: Context) {
         val selected = settings.optString("selected_id")
         val ordered = wanted.filter { it !in pingingIds }.sortedBy { if (it == selected) 0 else 1 }
         if (ordered.isEmpty()) return
+        // Ping all / ping group: show results fastest-first (same as the Mac app).
+        if (id == null && sortBy != "ping") set("sort_by", "ping")
         val throughput = settings.optBoolean("throughput_test")
         pingingIds.addAll(ordered)
         showToast(t("pinging"))
@@ -684,12 +744,13 @@ class Model(private val context: Context) {
     /** Settings → "Reset appearance" (the Mac row, minus the desktop-only keys). */
     /**
      * The fixed connect button (Settings → Appearance), as the Mac's `showFixedPower`. Hidden on
-     * Configs while its dock shows, since the dock has its own power button, and while a sheet is open.
+     * Home (it keeps its big button), on Configs while its dock shows, since the dock has its own power button, and while a sheet is open.
      */
     val showFixedPower: Boolean get() {
         val s = settings
         if (!s.optBoolean("fab_fixed") || sheet != null) return false
-        if (s.optBoolean("fab_home_only")) return current == "home"
+        // Home keeps its own big connect button, so the docked one is hidden there (as on the Mac).
+        if (current == "home" || s.optBoolean("fab_home_only")) return false
         return !(current == "configs" && selectedProfile != null)
     }
 

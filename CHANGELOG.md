@@ -9,6 +9,17 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: the fixed connect button (Settings → Fixed connect button) now sits in the tab bar's row, at its trailing end and as tall as the bar, as on macOS, instead of floating over the bottom-right of the page. Pages no longer reserve extra room above the tab bar for it. On Home it is hidden and the big connect button stays on the page; with **Connect button on Home only** the docked button does not show (both as on macOS).
+
+## [1.6.0] - 2026-12-12
+
+- Speed test: Ping no longer shows a fake 1 ms while connected. ICMP now leaves through the physical interface (inside the tunnel the TUN stack answered locally), only real echo replies count, and a ping without a parsable time shows "—" instead of 1 ms.
+- Default language is now English for new installs (was Persian). Existing installs keep their chosen language.
+- Configs: **Ping all** and a group's ping button switch the list to **Ping** sort, so servers reorder fastest-first as results come in. The menu-bar server list now follows the same sort as the Configs page (it was always in import order). Android: **Ping all** and group ping switch to **Ping** sort the same way.
+- Configs: subscription groups show a usage card under the group header: a ring with the data left (percent, "15 GB left", "5 GB / 20 GB used") and a ring with the days left plus the expiry date, read from the panel's `subscription-userinfo` header on add and update. Unlimited plans show ∞, plans without expiry show "No expiry", and the card turns orange/red when data or time runs low, is used up or has expired. The core adds a computed `usage` object to every group in `state`; `subscription-userinfo` values sent as floats now parse. Android: not shown yet (the core `usage` data is ready for it).
+- macOS window: drag the window wider (up to 1280 pt); today's width (418 pt) is the minimum and the height is unchanged. Pages stretch to the new width.
+- macOS: the fixed connect button (Settings → Fixed connect button) now sits in the tab bar's row, as tall as the bar, instead of floating over the bottom-right of every page. On Home it is hidden and the big connect button stays on the page. On the Speed page the download/upload cards no longer leave an empty gap under them. Android has no fixed connect button, so nothing changes there.
+- Speed test (macOS): after a test the page no longer overflows the window; the gauge shrinks so the location card and the download/upload cards stay above the tab bar.
 - Docs: **Android app in the README and docs.** Both READMEs (EN / FA) now cover macOS and Android: Android download steps (which APK to pick, unknown sources, Android 8.0+), Android screenshots, macOS / Android / downloads badges, Android build commands and repository layout. The download banner (`download-cta*.png`, `scripts/render-download-cta.py`) shows the Mac window and the phone with a button for each platform. User guide: new **Install** section for both platforms.
 - CI: new **Android** workflow (`.github/workflows/android.yml`): builds the APKs (per ABI + universal) and runs the Android unit tests on pull requests that touch the app or the core; every push to `production` and a manual **Run workflow** upload the **`V2Open-android`** artifact (14 days), signed with the release key on `production`.
 
@@ -303,7 +314,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/DinonowDev/v2open/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/DinonowDev/v2open/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/DinonowDev/v2open/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/DinonowDev/v2open/compare/v1.4.0...v1.5.0

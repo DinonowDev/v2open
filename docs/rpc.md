@@ -24,12 +24,24 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 
 | Method | Args | Result |
 | --- | --- | --- |
-| `state` | `{}` | Full snapshot. Each group has `families` (distinct config kinds: `v2ray`, `openvpn`, `wireguard`, `npv`, `ssh`, `dnstt`) and `source_file_count`; each profile has `family` and, when a file import added it, `source_file` (the file name) |
+| `state` | `{}` | Full snapshot. Each group has `families` (distinct config kinds: `v2ray`, `openvpn`, `wireguard`, `npv`, `ssh`, `dnstt`), `source_file_count` and `usage` (see below); each profile has `family` and, when a file import added it, `source_file` (the file name) |
 | `tick` | `{}` | Snapshot after traffic / due jobs |
 | `set` | `{key, value}` | Writes `settings[key]`, saves library |
 | `about` | `{}` | `app_version`, `sing_box`, `xray`, `engine`, `doq`, links |
 | `reset` | `{}` | Settings → defaults, keep profiles |
 | `erase` | `{}` | Wipe library |
+
+**Group `usage`** (computed on every snapshot from the stored `subscription-userinfo` numbers `upload`, `download`, `total`, `expire`):
+
+| Field | Meaning |
+| --- | --- |
+| `has_info` | `false` when the panel never sent any of the numbers (local groups too): hide the usage view |
+| `upload`, `download`, `used` | bytes; `used = upload + download` |
+| `total`, `remaining` | bytes; `total = 0` means unlimited (`remaining` is then 0) |
+| `unlimited`, `exhausted` | `total == 0`; `used >= total` on a limited plan |
+| `used_ratio` | `used / total`, clamped to 0…1 (0 when unlimited) |
+| `expire`, `no_expiry`, `expired` | unix seconds; `expire == 0` means no expiry; `expired` when it is in the past |
+| `seconds_left`, `days_left` | time to `expire`, never negative (0 with no expiry or when expired) |
 
 `about.app_version` is `env!("CARGO_PKG_VERSION")` (the `native/core/Cargo.toml` version), which **must** match [`VERSION`](../VERSION).
 

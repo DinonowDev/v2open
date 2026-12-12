@@ -76,6 +76,12 @@ object Tunnel {
         return V2Core.rpc("state").optJSONObject("data")?.optJSONObject("runtime")?.optString("profile_name").orEmpty()
     }
 
+    /** Unix seconds the tunnel came up (runtime `connected_at`), 0 if unknown. */
+    fun connectedAt(context: Context): Long {
+        ensureCore(context)
+        return V2Core.rpc("state").optJSONObject("data")?.optJSONObject("runtime")?.optLong("connected_at") ?: 0L
+    }
+
     /** Remark of the selected config, for the widget when nothing runs. */
     fun selectedName(context: Context): String {
         ensureCore(context)

@@ -2,7 +2,7 @@
 
 V2Open is a local catalog + engine runner. It does not provide VPN servers.
 
-Default language is Persian (`settings.language = fa`). Switch under **Settings → Language**.
+Default language is English (`settings.language = en`). Switch under **Settings → Language**.
 
 V2Open runs on **macOS** (13+) and **Android** (8.0+). Both apps use the same core, settings keys and library format, so this guide covers both; Android differences are marked **Android**.
 
@@ -23,7 +23,7 @@ V2Open runs on **macOS** (13+) and **Android** (8.0+). Both apps use the same co
 | Speed | `speedtest` | In-app latency / throughput test |
 | Settings | `settings` | Appearance, connection, routing, DNS, backup, about |
 
-Subpages are pushed on `Model.stack` (back button pops). A floating connect control can be pinned (`fab_fixed`, optionally `fab_home_only`).
+Subpages are pushed on `Model.stack` (back button pops). A fixed connect button can be pinned (`fab_fixed`, optionally `fab_home_only`); on macOS and Android it sits in the tab bar's row, at its trailing end, so it never covers page content. On Home the docked button is hidden and Home keeps its own big connect button.
 
 ---
 
@@ -57,9 +57,13 @@ Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename
 
 Group headers show a badge for each kind of config inside (**V2Ray**, **OpenVPN**, **WireGuard**, **NPV**, **SSH**, **DNSTT**); anything read from an `.npvt`/`.npvs` file counts as NPV. A profile imported from a file also has **Export original file: <name>** in its ⋯ menu, which saves the file it came from unchanged (`save_profile_file`).
 
+**Subscription usage.** When a panel sends the `subscription-userinfo` header (most Marzban, Hiddify, 3x-ui, … panels do), the group shows a card under its header with two rings: data left (percent of the plan, GB left, and used / total) and days left (with the expiry date; Persian uses the Persian calendar). It updates every time the group is added or refreshed (core: `usage` on each group in `state`). Unlimited plans show **∞ / Unlimited**, plans without an end date show **No expiry**, and the card turns orange when less than 25% data or 7 days are left and red under 10% / 3 days, when data is used up, or after expiry. Groups whose panel sends no such header show no card. macOS only for now; Android will show it in a later release.
+
+**Window size (macOS).** Drag the window edge to make it wider (up to 1280 pt); it never gets narrower than the default width (418 pt). The height is fixed. Pages stretch to the new width.
+
 Ping: per profile or **Ping all**. Optional throughput test (`throughput_test`) hits the configured hosts. Auto-ping every 60 seconds from `Model`.
 
-Sort: `sort_by` = `default` / `name` / ping / newest / download / upload.
+Sort: `sort_by` = `default` / `name` / ping / newest / download / upload. **Ping all** or a group ping switches it to `ping` (fastest first; failed and untested servers last). The menu-bar server list uses the same order.
 
 ### Protocols (manual editor)
 
@@ -96,7 +100,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 
 | Setting key | Default | Meaning |
 | --- | --- | --- |
-| `language` | `fa` | UI locale code |
+| `language` | `en` | UI locale code |
 | `mode` | `tun` | `tun` = VPN, `proxy` = local SOCKS/HTTP |
 | `loglevel` | `none` | `none` / `error` / `warning` / `info` / `debug` |
 | `theme` | `dark` | `dark` / `light` / `system` |
@@ -104,7 +108,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `connect_button_size` | `medium` | `small` / `medium` / `large` |
 | `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns`. Android: the launcher icon, applied when you leave the app |
 | `legacy_slider` | `false` | Slide-to-connect (Android too: Settings → Appearance) |
-| `fab_fixed` | `false` | Floating connect button (Android too); hides the big Home button |
+| `fab_fixed` | `false` | Fixed connect button in the tab bar's row (hidden on Home, which keeps its big button) |
 | `allow_automation` | `false` | Android: let other apps connect / disconnect (see **Automation apps**) |
 | `fab_home_only` | `false` | FAB only on Home; also hides the Configs connect dock (Android too) |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |

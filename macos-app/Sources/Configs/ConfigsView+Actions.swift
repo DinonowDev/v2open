@@ -39,6 +39,10 @@ extension ConfigsView {
 
     func runPing(profileIds: Set<String>, args: [String: Any]) {
         let throughput = args["throughput"] as? Bool == true
+        // Ping all / ping group: show the results fastest-first while they come in.
+        if args["id"] == nil, model.settings["sort_by"] as? String != "ping" {
+            model.set("sort_by", "ping")
+        }
         Task { await model.pingProfiles(profileIds, throughput: throughput, toast: true) }
     }
 
@@ -54,7 +58,7 @@ extension ConfigsView {
     }
 
     func cycleSort() {
-        let order = ["default", "name", "ping", "download", "upload", "time"]
+        let order = ProfileSort.modes
         let current = model.settings["sort_by"] as? String ?? "default"
         let index = order.firstIndex(of: current) ?? 0
         model.set("sort_by", order[(index + 1) % order.count])
@@ -79,25 +83,7 @@ extension ConfigsView {
     }
 
     func sortedProfiles(_ profiles: [[String: Any]]) -> [[String: Any]] {
-        var copy = profiles
-        switch model.settings["sort_by"] as? String ?? "default" {
-        case "name":
-            copy.sort { ($0["remark"] as? String ?? "").localizedCompare($1["remark"] as? String ?? "") == .orderedAscending }
-        case "ping":
-            copy.sort {
-                let av = jsonInt($0["ping"])
-                let bv = jsonInt($1["ping"])
-                return (av > 0 ? av : 99999) < (bv > 0 ? bv : 99999)
-            }
-        case "download":
-            copy.sort { jsonInt($0["download_bps"]) > jsonInt($1["download_bps"]) }
-        case "upload":
-            copy.sort { jsonInt($0["upload_bps"]) > jsonInt($1["upload_bps"]) }
-        case "time":
-            copy.sort { ($0["created_at"] as? Int ?? 0) > ($1["created_at"] as? Int ?? 0) }
-        default: break
-        }
-        return copy
+        ProfileSort.sorted(profiles, by: model.settings["sort_by"] as? String ?? "default")
     }
 
     func openManualEditor() {
@@ -295,7 +281,8 @@ extension ConfigsView {
         if url.isEmpty { return model.t("custom") }
         var parts = [model.t("remoteGroup")]
         let expire = jsonUInt(group["expire"])
-        if expire > 0 {
+        // The usage card already shows the days left.
+        if expire > 0, SubscriptionUsage(group: group) == nil {
             let left = Int64(expire) - Int64(Date().timeIntervalSince1970)
             if left <= 0 {
                 parts.append(model.t("expired"))

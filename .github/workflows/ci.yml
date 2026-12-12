@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, dev, stage, production]
+    branches: [dev, stage, production]
 
 jobs:
   check:
@@ -85,7 +85,7 @@ jobs:
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
       - name: Upload build artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/production'
         uses: actions/upload-artifact@v4
         with:
           name: V2Open-macos-${{ matrix.arch }}

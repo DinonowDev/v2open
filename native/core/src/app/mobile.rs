@@ -6,14 +6,24 @@ use serde_json::{json, Value};
 use super::Core;
 use crate::builder::build_config;
 
-/// Protocols that need a helper process (sidecar) or a Rust bridge the mobile apps do not run yet.
-const NEEDS_SIDECAR: [&str; 6] = ["openvpn", "dnstt", "masterdns", "ping", "naive", "shadowsocksr"];
+/// Protocols the Mac runs through a sidecar. On the phone OpenVPN and NaiveProxy run inside libbox
+/// (built `with_openvpn` / `with_naive_outbound`), SSR is the core's own Rust bridge, and DNSTT,
+/// MasterDNS and the ping tunnel are helpers shipped in the app's native library folder.
+const SIDECARS: [&str; 4] = ["dnstt", "masterdns", "ping", "shadowsocksr"];
 
 pub(crate) const ERR_UNSUPPORTED: &str = "this config type is not supported on mobile yet";
 
-fn mobile_ready(profile: &Value) -> bool {
+/// `tools`: the app's native library folder (`tools_dir`), where the sidecar helpers are.
+fn mobile_ready(profile: &Value, tools: Option<&std::path::Path>) -> bool {
     let protocol = profile["protocol"].as_str().unwrap_or("");
-    !NEEDS_SIDECAR.contains(&protocol)
+    if protocol == "subscription" {
+        return false;
+    }
+    !SIDECARS.contains(&protocol) || crate::sidecar::mobile_can_run(profile, tools)
+}
+
+fn is_sidecar(profile: &Value) -> bool {
+    SIDECARS.contains(&profile["protocol"].as_str().unwrap_or(""))
 }
 
 /// `per_app_mode` with the Android package list (`per_app_packages`) → the tun option to set.
@@ -91,18 +101,22 @@ const MAX_XRAY_FRONTS: usize = 8;
 
 const XRAY_PIDS: &str = "xray.pids";
 
+/// Helper processes the phone starts (xray and the sidecars), matched by command line.
+const HELPER_NAMES: [&str; 4] = ["xray", "libdnstt.so", "libmasterdns.so", "libpingtunnel.so"];
+
 fn remember_xray(dir: &std::path::Path, children: &[std::process::Child]) {
     let text: Vec<String> = children.iter().map(|c| c.id().to_string()).collect();
     let _ = std::fs::write(dir.join(XRAY_PIDS), text.join("\n"));
 }
 
-/// xray processes from a run the app did not stop (killed, crashed): same uid, so they would keep
-/// their ports. Only pids whose command line is still our xray are killed.
+/// xray and sidecar processes from a run the app did not stop (killed, crashed): same uid, so they
+/// would keep their ports. Only pids whose command line is still one of our helpers are killed.
 fn kill_stale_xray(dir: &std::path::Path) {
     let Ok(text) = std::fs::read_to_string(dir.join(XRAY_PIDS)) else { return };
     for pid in text.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
         let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-        if String::from_utf8_lossy(&cmdline).contains("xray") {
+        let cmdline = String::from_utf8_lossy(&cmdline);
+        if HELPER_NAMES.iter().any(|name| cmdline.contains(name)) {
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
     }
@@ -119,10 +133,12 @@ impl Core {
         json!({"enabled": enabled, "action": action})
     }
 
-    /// `mobile_config {id?, smart?, group_id?, xray_bin?}` → `{config, profile_name, id, smart, engine}`.
+    /// `mobile_config {id?, smart?, group_id?, xray_bin?, tools_dir?}` → `{config, profile_name, id, smart, engine}`.
     /// `config` is sing-box JSON (text) with a `tun-in` inbound and the Clash API for traffic stats;
     /// the app hands it to libbox, then reports `mark_connected` / `disconnect` like the Mac tunnel.
-    pub(super) fn mobile_config(&mut self, id: &str, smart: bool, group_id: &str, xray_bin: &str) -> Result<Value, String> {
+    pub(super) fn mobile_config(&mut self, id: &str, smart: bool, group_id: &str, xray_bin: &str, tools_dir: &str) -> Result<Value, String> {
+        let tools_dir = tools_dir.trim();
+        let tools = (!tools_dir.is_empty()).then(|| std::path::PathBuf::from(tools_dir));
         // A reconnect replaces the xray processes of the last one (and any an app crash left behind).
         crate::sidecar::stop(&mut self.bridges);
         let dir = self.data_dir();
@@ -132,11 +148,11 @@ impl Core {
             return Err("no profile".into());
         }
         if smart {
-            profiles.retain(mobile_ready);
+            profiles.retain(|p| mobile_ready(p, tools.as_deref()));
             if profiles.is_empty() {
                 return Err(ERR_UNSUPPORTED.into());
             }
-        } else if !mobile_ready(&profiles[0]) {
+        } else if !mobile_ready(&profiles[0], tools.as_deref()) {
             return Err(ERR_UNSUPPORTED.into());
         }
         self.ensure_warp(&mut profiles)?;
@@ -152,6 +168,8 @@ impl Core {
         // the VPN itself: the tun inbound gets the package list and the process-name rules are left out.
         let (site_rules, per_app) = package_site_rules(&settings, per_app_packages(&settings));
         settings["per_app_mode"] = json!("off");
+        // libbox carries the OpenVPN client: the builder emits an `openvpn-client` endpoint.
+        settings["_openvpn_endpoint"] = json!(true);
         // Like the Mac: xray dials every profile it can (and does the routing when it can do it all),
         // sing-box keeps the tun and reaches it on a local SOCKS port. Its server addresses leave the
         // VPN (`route_exclude_address`), since a child process's sockets cannot be `protect`ed.
@@ -165,6 +183,36 @@ impl Core {
             remember_xray(&dir, &children);
             self.bridges.children.extend(children);
             self.bridges.stops.extend(stops);
+        }
+        // Sidecars (after xray, which never fronts them): each becomes a local SOCKS profile, and the
+        // addresses its helper dials stay outside the VPN like xray's server.
+        if profiles.iter().any(is_sidecar) {
+            let work = dir.join("bridges");
+            let tools_path = tools.clone().unwrap_or_default();
+            let mut started: Vec<u32> = Vec::new();
+            for profile in profiles.iter_mut().filter(|p| is_sidecar(p)) {
+                let bypass = crate::sidecar::mobile_bypass(profile);
+                match crate::sidecar::adapt_mobile(profile, &tools_path, &work, &settings) {
+                    Ok((local, running)) => {
+                        started.extend(running.children.iter().map(|c| c.id()));
+                        self.bridges.children.extend(running.children);
+                        self.bridges.stops.extend(running.stops);
+                        self.bypass.extend(bypass);
+                        *profile = local;
+                    }
+                    Err(err) => {
+                        crate::sidecar::stop(&mut self.bridges);
+                        return Err(err);
+                    }
+                }
+            }
+            if !started.is_empty() {
+                let mut pids = std::fs::read_to_string(dir.join(XRAY_PIDS)).unwrap_or_default();
+                for pid in started {
+                    pids.push_str(&format!("\n{pid}"));
+                }
+                let _ = std::fs::write(dir.join(XRAY_PIDS), pids.trim());
+            }
         }
         let built = if routed {
             crate::builder::build_pipe(&settings, &profiles, &self.routes, &self.rules, "tun")
@@ -223,12 +271,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sidecar_protocols_are_not_mobile_ready() {
-        for protocol in NEEDS_SIDECAR {
-            assert!(!mobile_ready(&json!({"protocol": protocol})), "{protocol}");
+    fn helper_sidecars_need_their_file() {
+        for protocol in ["dnstt", "masterdns", "ping"] {
+            assert!(!mobile_ready(&json!({"protocol": protocol}), None), "{protocol}");
         }
-        for protocol in ["vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard"] {
-            assert!(mobile_ready(&json!({"protocol": protocol})), "{protocol}");
+        let dir = std::env::temp_dir().join(format!("v2-mobile-ready-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (protocol, file) in [("dnstt", "libdnstt.so"), ("masterdns", "libmasterdns.so"), ("ping", "libpingtunnel.so")] {
+            assert!(!mobile_ready(&json!({"protocol": protocol}), Some(&dir)), "{protocol} without its file");
+            std::fs::write(dir.join(file), b"").unwrap();
+            assert!(mobile_ready(&json!({"protocol": protocol}), Some(&dir)), "{protocol} with {file}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn libbox_and_bridge_protocols_are_mobile_ready() {
+        for protocol in ["vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "openvpn", "naive", "shadowsocksr"] {
+            assert!(mobile_ready(&json!({"protocol": protocol}), None), "{protocol}");
+        }
+        assert!(!mobile_ready(&json!({"protocol": "subscription"}), None));
     }
 }

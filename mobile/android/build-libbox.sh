@@ -12,8 +12,9 @@ VERSION="${SINGBOX_VERSION:-1.14.3-extended-2.7.3}"
 GOMOBILE_VERSION="v0.1.13"   # sagernet fork, as in sing-box's Makefile (lib_install)
 SRC="$HERE/.libbox/sing-box-$VERSION"
 OUT="$HERE/app/libs/libbox.aar"
-# Lean tag set for now; add with_naive_outbound / with_tailscale / with_openvpn when those phases land.
-TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
+# with_openvpn: OpenVPN profiles run as sing-box's userspace `openvpn-client` endpoint (no root, no
+# second tun); with_naive_outbound: NaiveProxy (cronet, as in sing-box's own libbox build for API 24+).
+TAGS="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_naive_outbound,badlinkname,tfogo_checklinkname0"
 TARGETS="${LIBBOX_TARGETS:-android/arm64,android/arm,android/amd64}"
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"

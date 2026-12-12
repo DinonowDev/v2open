@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.core.content.ContextCompat
 import app.v2open.core.Sheet
+import app.v2open.core.SubscriptionUsage
 import app.v2open.core.ToastTone
 import org.json.JSONArray
 import androidx.compose.foundation.background
@@ -263,7 +264,8 @@ private fun groupSubtitle(model: Model, group: JSONObject): String {
     if (group.optString("url").isBlank()) return model.t("custom")
     val parts = mutableListOf(model.t("remoteGroup"))
     val expire = group.optLong("expire")
-    if (expire > 0) {
+    // The usage card already shows the days left.
+    if (expire > 0 && SubscriptionUsage.from(group) == null) {
         val left = expire - System.currentTimeMillis() / 1000
         parts += if (left <= 0) model.t("expired") else "${left / 86_400} ${model.t("daysLeft")}"
     }
@@ -306,6 +308,9 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
                 }
                 Mix(subtitle, size = 12, color = C.muted, maxLines = 1)
             }
+        }
+        SubscriptionUsage.from(group)?.let { usage ->
+            SubscriptionUsageCard(model, usage, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
         }
         val gid = group.optString("id")
         val uri = LocalUriHandler.current

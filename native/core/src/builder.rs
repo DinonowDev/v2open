@@ -532,6 +532,10 @@ fn materialize(profile: &Value, prefix: &str, settings: &Value) -> Result<Vec<(S
 
 fn node(profile: &Value, tag: &str, settings: &Value) -> Result<(String, Value), String> {
     let protocol = s(profile, "protocol");
+    // Mobile (libbox built `with_openvpn`): OpenVPN runs inside sing-box as an endpoint.
+    if protocol == "openvpn" && settings["_openvpn_endpoint"].as_bool() == Some(true) {
+        return Ok(("endpoint".into(), crate::openvpn::singbox_client(profile, tag)?));
+    }
     if matches!(protocol.as_str(), "dnstt" | "masterdns" | "ping" | "openvpn" | "shadowsocksr" | "subscription") {
         return Err(format!("{protocol} is saved, and this core does not run it"));
     }

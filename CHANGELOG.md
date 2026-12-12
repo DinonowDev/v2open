@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-13
+
 - Android: **OpenVPN, NaiveProxy, ShadowsocksR, DNSTT, MasterDNS and Ping tunnel profiles connect on the phone** (they showed "not supported on mobile yet"). OpenVPN runs inside the app's sing-box as a userspace client (no root, no second VPN): TLS or static key, UDP or TCP, inline certificates, `tls-auth` / `tls-crypt`, user/password; TAP, PKCS#12 and configs that point to separate files show a clear error. DNSTT, MasterDNS and the ping tunnel ship in the APK as helpers (`build-helpers.sh`), SSR runs in the core; the servers and resolvers they dial stay outside the VPN. New loopback E2E tests run the phone's OpenVPN endpoint against a real OpenVPN server.
 - Android: subscription groups show the Mac's usage card (data left and days left rings, expiry date; Persian calendar in Persian).
 - Android: editing App tunnel apps or browser sites while connected now restarts the tunnel with the new list after a moment, instead of waiting for the next connect.
@@ -318,7 +320,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/DinonowDev/v2open/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/DinonowDev/v2open/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/DinonowDev/v2open/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/DinonowDev/v2open/compare/v1.5.0...v1.5.1

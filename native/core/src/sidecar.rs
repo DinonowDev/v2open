@@ -67,12 +67,7 @@ pub fn stop(running: &mut Running) {
 fn adapt_one(profile: &Value, singbox: &Path, work: &Path, settings: &Value) -> Result<(Value, Running), String> {
     let protocol = text(profile, "protocol");
     match protocol.as_str() {
-        "shadowsocksr" => {
-            let (port, stop_flag) = crate::ssr::start(profile)?;
-            let mut running = Running::new();
-            running.stops.push(stop_flag);
-            Ok((socks(profile, port), running))
-        }
+        "shadowsocksr" => ssr(profile),
         "masterdns" => masterdns(profile, singbox, work, settings),
         "dnstt" => dnstt(profile, singbox, work),
         "ping" => ping(profile, singbox, work),
@@ -80,6 +75,121 @@ fn adapt_one(profile: &Value, singbox: &Path, work: &Path, settings: &Value) -> 
         "openvpn" => openvpn(profile, singbox, work),
         _ => Ok((profile.clone(), Running::new())),
     }
+}
+
+fn ssr(profile: &Value) -> Result<(Value, Running), String> {
+    let (port, stop_flag) = crate::ssr::start(profile)?;
+    let mut running = Running::new();
+    running.stops.push(stop_flag);
+    Ok((socks(profile, port), running))
+}
+
+/// Sidecar protocols the mobile apps run, and the file each one's helper is shipped as in the
+/// app's native library folder (Android runs executables only from there). SSR is the core's own
+/// Rust bridge, so it needs no file.
+pub fn mobile_helper(protocol: &str) -> Option<&'static str> {
+    match protocol {
+        "dnstt" => Some("libdnstt.so"),
+        "masterdns" => Some("libmasterdns.so"),
+        "ping" => Some("libpingtunnel.so"),
+        _ => None,
+    }
+}
+
+/// True when the phone can run this sidecar profile: SSR always, the others when their helper is in `tools`.
+pub fn mobile_can_run(profile: &Value, tools: Option<&Path>) -> bool {
+    let protocol = text(profile, "protocol");
+    if protocol == "shadowsocksr" {
+        return true;
+    }
+    match (mobile_helper(&protocol), tools) {
+        (Some(name), Some(dir)) => dir.join(name).is_file(),
+        _ => false,
+    }
+}
+
+/// Mobile: start the sidecar for one profile and return the local SOCKS profile sing-box dials.
+/// The helpers run as the app's own child processes (no root); `mobile_bypass` lists the addresses
+/// they dial, which the caller keeps outside the VPN (`route_exclude_address`), since a child
+/// process's sockets cannot be `protect`ed.
+pub fn adapt_mobile(profile: &Value, tools: &Path, work: &Path, settings: &Value) -> Result<(Value, Running), String> {
+    let protocol = text(profile, "protocol");
+    let helper = |name: &str| -> Result<PathBuf, String> {
+        let path = tools.join(name);
+        if path.is_file() { Ok(path) } else { Err(format!("{protocol} helper was not found in the app")) }
+    };
+    match protocol.as_str() {
+        "shadowsocksr" => ssr(profile),
+        "dnstt" => dnstt_with(&helper("libdnstt.so")?, profile, work),
+        "masterdns" => masterdns_with(&helper("libmasterdns.so")?, profile, &work.join("masterdns"), settings),
+        "ping" => ping_unprivileged(&helper("libpingtunnel.so")?, profile, work),
+        _ => Ok((profile.clone(), Running::new())),
+    }
+}
+
+/// Addresses a mobile sidecar dials itself: the SSR / ping tunnel server, the DNS resolvers of
+/// DNSTT and MasterDNS. Hosts are resolved now; IP literals pass through.
+pub fn mobile_bypass(profile: &Value) -> Vec<String> {
+    let protocol = text(profile, "protocol");
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |host: &str, port: u16| {
+        for ip in crate::xray::dial_addresses(host, port) {
+            if !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    };
+    let dns = text(profile, "dns_server");
+    match protocol.as_str() {
+        "shadowsocksr" | "ping" => add(&text(profile, "address"), profile["port"].as_u64().unwrap_or(443).min(65535) as u16),
+        "dnstt" => {
+            if dns.is_empty() {
+                add("1.1.1.1", 443);
+            } else {
+                let (host, port) = resolver_host(&dns);
+                add(&host, port);
+            }
+        }
+        "masterdns" => {
+            if dns.is_empty() {
+                for ip in ["1.1.1.1", "8.8.8.8", "9.9.9.9"] {
+                    add(ip, 53);
+                }
+            } else {
+                for entry in dns.split([',', '\n', ' ']).map(str::trim).filter(|e| !e.is_empty()) {
+                    let (host, port) = resolver_host(entry);
+                    add(&host, port);
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Host and port of a resolver written as `https://host/path`, `tls://host:853`, `host:53`, `[v6]:53` or `host`.
+pub fn resolver_host(dns: &str) -> (String, u16) {
+    let dns = dns.trim();
+    let (rest, default_port) = if let Some(r) = dns.strip_prefix("https://") {
+        (r, 443)
+    } else if let Some(r) = dns.strip_prefix("tls://") {
+        (r, 853)
+    } else if let Some(r) = dns.strip_prefix("udp://") {
+        (r, 53)
+    } else {
+        (dns, 53)
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    if let Some(v6) = authority.strip_prefix('[') {
+        let (host, tail) = v6.split_once(']').unwrap_or((v6, ""));
+        let port = tail.strip_prefix(':').and_then(|p| p.parse().ok()).unwrap_or(default_port);
+        return (host.to_string(), port);
+    }
+    if authority.matches(':').count() == 1 {
+        let (host, port) = authority.split_once(':').unwrap();
+        return (host.to_string(), port.parse().unwrap_or(default_port));
+    }
+    (authority.to_string(), default_port)
 }
 
 pub fn naive_document(profile: &Value, port: u16) -> Value {
@@ -112,7 +222,10 @@ fn naive(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running
 }
 
 fn masterdns(profile: &Value, singbox: &Path, work: &Path, settings: &Value) -> Result<(Value, Running), String> {
-    let bin = tool(singbox, "masterdns")?;
+    masterdns_with(&tool(singbox, "masterdns")?, profile, work, settings)
+}
+
+fn masterdns_with(bin: &Path, profile: &Value, work: &Path, settings: &Value) -> Result<(Value, Running), String> {
     let _ = fs::create_dir_all(work);
     let port = free_port()?;
     let domain = {
@@ -177,7 +290,10 @@ fn masterdns(profile: &Value, singbox: &Path, work: &Path, settings: &Value) -> 
 }
 
 fn dnstt(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running), String> {
-    let bin = tool(singbox, "dnstt-client")?;
+    dnstt_with(&tool(singbox, "dnstt-client")?, profile, work)
+}
+
+fn dnstt_with(bin: &Path, profile: &Value, work: &Path) -> Result<(Value, Running), String> {
     let _ = fs::create_dir_all(work);
     let port = free_port()?;
     let domain = {
@@ -201,6 +317,38 @@ fn dnstt(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running
     }
     cmd.arg("-pubkey").arg(pubkey).arg(&domain).arg(format!("127.0.0.1:{port}"));
     let mut child = cmd.stdout(Stdio::from(log)).stderr(Stdio::from(err)).spawn().map_err(|e| e.to_string())?;
+    wait_port(port, &mut child)?;
+    let mut running = Running::new();
+    running.children.push(child);
+    Ok((socks(profile, port), running))
+}
+
+/// Arguments of the ping tunnel client, shared by the Mac (root) and the phone (no root).
+fn ping_args(profile: &Value, port: u16) -> Result<Vec<String>, String> {
+    let host = text(profile, "address");
+    if host.is_empty() {
+        return Err("ping tunnel needs a server address".into());
+    }
+    let password = {
+        let key = text(profile, "key");
+        if key.is_empty() { text(profile, "password") } else { key }
+    };
+    if password.len() < 8 {
+        return Err("ping tunnel password must be at least 8 characters".into());
+    }
+    Ok(["-type", "client", "-l", &format!("127.0.0.1:{port}"), "-s", &host, "-socks5", "-password", &password].iter().map(|s| s.to_string()).collect())
+}
+
+/// Phone: Android lets every app send ICMP echo over unprivileged datagram sockets
+/// (`ping_group_range`), so the helper runs as the app with `-nopriv` (patched build, `build-sidecars.sh`).
+fn ping_unprivileged(bin: &Path, profile: &Value, work: &Path) -> Result<(Value, Running), String> {
+    let _ = fs::create_dir_all(work);
+    let port = free_port()?;
+    let mut args = ping_args(profile, port)?;
+    args.push("-nopriv".into());
+    let log = File::create(work.join("ping.log")).map_err(|e| e.to_string())?;
+    let err = log.try_clone().map_err(|e| e.to_string())?;
+    let mut child = Command::new(bin).args(&args).stdout(Stdio::from(log)).stderr(Stdio::from(err)).spawn().map_err(|e| e.to_string())?;
     wait_port(port, &mut child)?;
     let mut running = Running::new();
     running.children.push(child);

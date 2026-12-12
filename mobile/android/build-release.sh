@@ -34,6 +34,7 @@ cd "$HERE"
 if [[ "${SKIP_NATIVE:-}" != 1 ]]; then
   ./build-core.sh release
   ./build-xray.sh
+  ./build-helpers.sh
   ./build-libbox.sh
 fi
 # shellcheck disable=SC2086  # GRADLE_ARGS is a list of arguments

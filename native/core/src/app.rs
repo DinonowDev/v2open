@@ -1229,6 +1229,7 @@ impl Core {
                 args["smart"].as_bool().unwrap_or(false),
                 args["group_id"].as_str().unwrap_or(""),
                 args["xray_bin"].as_str().unwrap_or(""),
+                args["tools_dir"].as_str().unwrap_or(""),
             ),
             "mark_connected" => {
                 self.runtime.connected = true;

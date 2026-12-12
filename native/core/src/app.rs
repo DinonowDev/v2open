@@ -2260,6 +2260,11 @@ impl Core {
         if let Some(link) = &last.warp_chain {
             build_settings["_warp_chain"] = link.clone();
         }
+        // The system resolver (Shecan, the router, …): excluded apps keep using it for their own DNS.
+        #[cfg(target_os = "macos")]
+        {
+            build_settings["_system_dns"] = json!(crate::diagnostics::parse_dns_nameservers(&cmd_text("scutil", &["--dns"])));
+        }
         let mut config = if last.routed {
             build_pipe(&build_settings, &last.profiles, &self.routes, &self.rules, &last.mode)
         } else {

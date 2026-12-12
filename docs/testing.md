@@ -10,7 +10,7 @@ cargo test -p v2core
 
 | File | What it covers | Network |
 | --- | --- | --- |
-| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules; `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
+| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules (an excluded browser with VPN sites hijacks its DNS and gets a `dns-system` server); `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
 | `tests/per_app_settings.rs` | `per_app_paths` / `per_app_domains` defaults and backup → restore / exported backup | No |
 | `tests/clash.rs` | Clash YAML (incl. tuic, anytls, AWG, shadow-tls, ECH) | No |
 | `tests/dns_balancers.rs` | DNS items and Xray balancer export | No |

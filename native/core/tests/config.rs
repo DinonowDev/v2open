@@ -75,13 +75,25 @@ fn per_app_modes_pass_sing_box_check() {
                     {"value": "ads", "match": "keyword", "action": "block"}
                 ],
                 "Safari": [{"value": "*.example.com", "action": "direct"}]
-            }
+            },
+            // Read from `scutil --dns` on connect: an excluded browser with VPN sites keeps it for its other lookups.
+            "_system_dns": ["178.22.122.101", "185.51.200.1"]
         });
         let config = build_config(&settings, &[node.clone()], &rules, &rules_dir, "tun").unwrap();
         let file = std::env::temp_dir().join(format!("v2open-per-app-{mode}.json"));
         std::fs::write(&file, serde_json::to_string(&config).unwrap()).unwrap();
         let check = Command::new(&core).args(["check", "-c"]).arg(&file).output().unwrap();
         assert!(check.status.success(), "{mode} {}", String::from_utf8_lossy(&check.stderr));
+        let servers = config["dns"]["servers"].as_array().unwrap();
+        let hijacks_app_dns = config["route"]["rules"].as_array().unwrap().iter().any(|r| r["action"] == "hijack-dns" && r.get("process_path_regex").is_some());
+        match mode {
+            "off" => assert!(!hijacks_app_dns && !servers.iter().any(|s| s["tag"] == "dns-system"), "per-app off leaves DNS alone"),
+            "exclude" => {
+                assert!(hijacks_app_dns, "an excluded browser with VPN sites hands its DNS to sing-box");
+                assert!(servers.iter().any(|s| s["tag"] == "dns-system" && s["server"] == "178.22.122.101"));
+            }
+            _ => assert!(!hijacks_app_dns, "included apps already use sing-box DNS"),
+        }
     }
 }
 

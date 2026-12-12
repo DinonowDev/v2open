@@ -1,0 +1,97 @@
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - "mobile/android/**"
+      - "native/**"
+      - "macos-app/Resources/Locales/**"
+      - "assets/fonts/**"
+      - ".github/workflows/android.yml"
+  # Every push to production builds the APKs (artifact V2Open-android, 14 days), like ci.yml for macOS.
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Android APKs
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK and NDK
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$MANAGER" --licenses > /dev/null || true
+          "$MANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      # Pushes to production are signed with the release key (so they install over a release);
+      # pull requests, other branches and forks without the secret get a debug-signed build.
+      - name: Signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [[ "$GITHUB_REF" == "refs/heads/production" && -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "V2OPEN_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "V2OPEN_ANDROID_ALLOW_DEBUG=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APKs and unit tests
+        env:
+          V2OPEN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          V2OPEN_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          V2OPEN_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./mobile/android/build-release.sh dist
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Android APKs"
+            echo
+            echo '```'
+            cat dist/signing-report-android.txt
+            echo '```'
+            echo
+            for apk in dist/*.apk; do
+              echo "- \`$(basename "$apk")\` ($(du -h "$apk" | cut -f1)) \`$(shasum -a 256 "$apk" | cut -d' ' -f1)\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APKs
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: V2Open-android
+          path: |
+            dist/*.apk
+            dist/signing-report-android.txt
+          retention-days: 14
+          if-no-files-found: error

@@ -43,8 +43,9 @@ Do not copy compiler flags into a new script; extend `macos-env.sh`.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PR + push to `main` | `check-docs.sh`, `cargo test -p v2core`, `test-swift.sh`, then `./build-macos.sh` for arm64 and x86_64. On `main`, uploads both zips (14 days). |
-| [`.github/workflows/release.yml`](../.github/workflows/release.yml) | Push tag `v*` | Tests, both architectures, GitHub Release with both zips. Tag must match [`VERSION`](../VERSION). Signs and notarizes when Apple secrets are set. |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PR + push to `dev` / `stage` / `production` | `check-docs.sh`, `cargo test -p v2core`, `test-swift.sh`, then `./build-macos.sh` for arm64 and x86_64. On `production`, uploads both zips (14 days). |
+| [`.github/workflows/android.yml`](../.github/workflows/android.yml) | PR touching `mobile/android`, `native`, locales or fonts; push to `production`; manual (**Run workflow**) | `mobile/android/build-release.sh`: native libraries, APKs per ABI + universal, `testReleaseUnitTest`; SHA-256 list in the run summary. Pushes and manual runs upload the **`V2Open-android`** artifact (14 days). Signed with the release key on `production` when `ANDROID_KEYSTORE_BASE64` is set, otherwise debug-signed (cannot be installed over a release build). |
+| [`.github/workflows/release.yml`](../.github/workflows/release.yml) | Push tag `v*` | Tests, both Mac architectures and the Android APKs, GitHub Release with the zips and APKs. Tag must match [`VERSION`](../VERSION). Signs and notarizes when Apple secrets are set; signs the APKs when the Android secrets are set. |
 
 Release process: [release.md](release.md).
 

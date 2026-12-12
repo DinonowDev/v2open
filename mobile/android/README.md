@@ -19,6 +19,9 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 Releases: the `Android` job in `.github/workflows/release.yml` runs `build-release.sh` on each `v*` tag and
 attaches `V2Open-<version>-build<N>-android-<abi>.apk` to the GitHub Release. The signing key comes from
 repository secrets ([docs/release.md](../../docs/release.md#android-signing-on-ci)).
+The `Android` workflow (`.github/workflows/android.yml`) runs the same script on pull requests that touch the app or the
+core, and uploads the APKs as the `V2Open-android` artifact on every push to `production` or a manual **Run workflow**.
+Download steps for users: [README.md#android](../../README.md#android).
 
 ## Status
 

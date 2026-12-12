@@ -10,7 +10,8 @@ cargo test -p v2core
 
 | File | What it covers | Network |
 | --- | --- | --- |
-| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules; `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
+| `src/geosite.rs` (unit) | `geosite.dat` reader: groups, entry types, regex case kept; picks the smallest service group, never an umbrella (`category-*`, `geolocation-*`, `private`) or a bare-TLD entry. Builder unit tests expand site rules with related domains (user entries win, a service pulled both ways adds nothing) and run `sing-box check` on chatgpt.com / x.com expanded from the bundled `geosite.dat` | No (the check needs bundled `sing-box` and `geosite.dat`) |
+| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules (an excluded browser with VPN sites hijacks its DNS and gets a `dns-system` server); `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
 | `tests/per_app_settings.rs` | `per_app_paths` / `per_app_domains` defaults and backup → restore / exported backup | No |
 | `tests/clash.rs` | Clash YAML (incl. tuic, anytls, AWG, shadow-tls, ECH) | No |
 | `tests/dns_balancers.rs` | DNS items and Xray balancer export | No |
@@ -195,7 +196,7 @@ Manual Android checks on the emulator (loopback, no real configs): run a local s
 - Background update / widget (phase 4b): serve a base64 subscription on the Mac (`python3 -m http.server 18399 --bind 127.0.0.1`) as a group's update URL `http://10.0.2.2:18399/…`, turn on Settings → Auto update groups, `dumpsys jobscheduler | grep app.v2open` shows job 4201; go Home, `am kill app.v2open`, set `sub_last_auto_update` to 0 in `library.json`, `cmd jobscheduler run -f app.v2open 4201`: the group has the served configs (`force-stop` clears the job until the app opens again). Add the V2Open widget from the launcher: it shows the config and state in Inter / Vazir (mirrored in Persian); its button connects and disconnects and the tile / app follow.
 - Backup / Logs (Settings → Data): Create backup, Rename, Restore (confirm sheet), Delete; Export library with password `test1234` to Downloads and check it on the Mac with `unzip -P test1234 -l`; Import library with a wrong and then the right password. Connect with log level Info, open Logs: the error tab shows `core.log` with **On disk**, level filter Error keeps only ERROR lines, Clear empties it.
 
-`./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
+`./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS; `.github/workflows/android.yml` builds the APKs and runs the Android JVM unit tests (`testReleaseUnitTest`) on pull requests that touch `mobile/android`, `native`, locales or fonts.
 
 ---
 

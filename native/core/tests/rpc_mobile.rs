@@ -98,6 +98,8 @@ fn start_on_boot_defaults_off() {
     let (mut core, dir) = open_core();
     let state = core.call("state", &json!({})).unwrap();
     assert_eq!(state["settings"]["start_on_boot"].as_bool(), Some(false));
+    // Other apps may not connect / disconnect until the user allows it.
+    assert_eq!(state["settings"]["allow_automation"].as_bool(), Some(false));
     assert_eq!(state["settings"]["per_app_packages"], json!([]));
     cleanup(&dir);
 }

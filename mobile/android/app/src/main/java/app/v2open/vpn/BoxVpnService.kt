@@ -161,6 +161,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun setState(status: VpnStatus) {
         VpnState.set(status)
         V2Widget.update(this)
+        // The Connect / Disconnect launcher shortcut follows the tunnel.
+        if (status == VpnStatus.Started || status == VpnStatus.Stopped) Thread({ runCatching { Control.publish(this) } }, "shortcuts").start()
     }
 
     private fun closeServer() {

@@ -9,6 +9,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: **launcher shortcuts** — long-press the app icon for **Connect** / **Disconnect** (follows the tunnel, works without opening the app), **Speed test** and **Configs**, in the app's language.
+- Android: **automation apps** (Tasker, MacroDroid, Automate, `adb`) can connect and disconnect: start the activity `app.v2open/.Automation` with action `app.v2open.action.CONNECT`, `DISCONNECT` or `TOGGLE` (optional boolean extra `smart`). Off by default: turn on **Settings → Allow automation apps** (`allow_automation`); otherwise V2Open shows a hint and does nothing. The tile, widget and shortcuts now show "No config selected" instead of the core's `no profile`.
+
 ## [1.5.0] - 2026-12-12
 
 First release with the **Android app** (signed APKs for arm64-v8a, armeabi-v7a, x86_64 and universal are attached next to the macOS zips).

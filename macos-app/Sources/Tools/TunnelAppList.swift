@@ -140,6 +140,14 @@ extension TunnelAppList {
         (mode == "include" || mode == "exclude") && !parse(text).isEmpty
     }
 
+    /// App tunnel settings that only change the running sing-box config. Edited while connected,
+    /// the app applies them at once (`reload_routing`) instead of waiting for the next connect.
+    static let liveRoutingKeys: Set<String> = ["per_app_mode", "per_app_text", "per_app_list", "per_app_domains", "per_app_paths"]
+
+    static func appliesLive(_ key: String) -> Bool {
+        liveRoutingKeys.contains(key)
+    }
+
     /// `per_app_paths`: process name → app bundle path, so the core can match helper processes inside the bundle.
     static func bundlePaths(for names: [String], resolve: (String) -> String?) -> [String: String] {
         var out: [String: String] = [:]

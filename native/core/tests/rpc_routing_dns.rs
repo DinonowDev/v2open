@@ -186,3 +186,10 @@ fn xray_balancers_validate_save_and_delete() {
     assert!(core.call("delete_xray_balancer", &json!({"id": "b2"})).unwrap_err().contains("not found"));
     cleanup(&dir);
 }
+
+#[test]
+fn reload_routing_needs_a_connection() {
+    let (mut core, dir) = open_core();
+    assert_eq!(core.call("reload_routing", &json!({})).unwrap_err(), "not connected");
+    cleanup(&dir);
+}

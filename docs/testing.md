@@ -57,10 +57,11 @@ Unit tests also cover `vault.rs` (seal / open / tamper / lock hash) and `xray_ba
 
 | File | Journey |
 | --- | --- |
-| `e2e_proxy_connect.rs` | import an `ss://` link for a local sing-box Shadowsocks server → connect in proxy mode → HTTP GET through **SOCKS** and **HTTP** inbounds reaches a local target and is seen by the server → Clash API status → `tick` → disconnect closes the inbound. Also: a `block` route rejects its domain; a wrong key delivers no traffic. |
+| `e2e_proxy_connect.rs` | import an `ss://` link for a local sing-box Shadowsocks server → connect in proxy mode → HTTP GET through **SOCKS** and **HTTP** inbounds reaches a local target and is seen by the server → Clash API status → `tick` → disconnect closes the inbound. Also: a `block` route rejects its domain; a wrong key delivers no traffic; `reload_routing` applies App tunnel site rules and LAN bypass to the running sing-box (same pid, SIGHUP) without a reconnect. |
 | `e2e_ffi_journey.rs` | the same calls the Swift app makes, through `v2_init` / `v2_call` / `v2_free`: "not ready" before init, error envelopes, import → rename group → select → preset → backup → erase → restore, `speed_progress`, then a real connect + traffic + disconnect. |
 | `ffi_lock_release.rs` | `update_group` waits on a slow local server while `state` and `set` are called through `v2_call`; they must answer within 1 s (the network wait runs without the core lock). |
 | `ffi_lock_release_clash.rs` | `clash_delay` waits on a slow fake Clash API while `state` is called through `v2_call`; `state` must answer within 1 s; `clash_status` while disconnected and the `missing proxy name` error. |
+| `ffi_lock_release_reload.rs` | `reload_routing` runs a slow `sing-box check` (a wrapper around the bundled binary) while `state` is called through `v2_call`; `state` must answer within 1 s. |
 | `ffi_mtu_lock_release.rs` | `optimize_mtu` searches against a slow local target (`tests/common/mtu_server.rs`) while `state` is called through `v2_call`; it must answer within 1 s. |
 
 Fixtures are in `tests/common/e2e.rs`. E2E tests take `serial()` so they never race for ports.

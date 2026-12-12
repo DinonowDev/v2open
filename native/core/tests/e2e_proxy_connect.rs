@@ -124,3 +124,57 @@ fn e2e_wrong_password_server_fails_traffic_not_connect() {
     core.call("disconnect", &json!({})).unwrap();
     cleanup(&dir);
 }
+
+/// Settings edited while connected apply without a reconnect (`reload_routing`): App tunnel site
+/// rules land in the running config, and turning on LAN bypass sends the loopback target direct
+/// in the same sing-box process. (sing-box cannot resolve the owner of a loopback SOCKS client, so
+/// the live traffic check uses LAN bypass; the per-app rule itself is covered by the builder tests.)
+#[test]
+fn e2e_reload_routing_applies_changes_live() {
+    if !singbox_available() {
+        return;
+    }
+    let _serial = serial();
+    let (mut core, dir) = open_core();
+    let server = SsServer::start(&dir);
+    let target = start_http_target();
+    let (socks, _http, _clash) = configure(&mut core);
+    assert_eq!(core.call("reload_routing", &json!({})).unwrap_err(), "not connected");
+
+    let ids = import_links(&mut core, &[&server.link("E2E Reload")]);
+    core.call("connect", &json!({"id": ids[0]})).expect("connect");
+    assert!(wait_port(socks, Duration::from_secs(10)));
+    let pid = state(&mut core)["runtime"]["pid"].as_u64();
+    let before = server.accepted();
+    let ok = retry(|| socks5_get(socks, "127.0.0.1", target)).expect("request before the change");
+    assert!(ok.contains(TARGET_BODY));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(server.accepted() > before, "loopback target goes through the server at first");
+
+    for (key, value) in [
+        ("bypass_lan", json!(true)),
+        ("per_app_mode", json!("exclude")),
+        ("per_app_text", json!("Google Chrome")),
+        ("per_app_domains", json!({"Google Chrome": [{"value": "example.com", "match": "suffix", "action": "proxy"}]})),
+    ] {
+        core.call("set", &json!({"key": key, "value": value})).unwrap();
+    }
+    let st = core.call("reload_routing", &json!({})).expect("reload");
+    assert_eq!(st["runtime"]["connected"].as_bool(), Some(true));
+    assert_eq!(st["runtime"]["pid"].as_u64(), pid, "reload keeps the same sing-box process");
+    let config = std::fs::read_to_string(dir.join("config.json")).unwrap();
+    assert!(config.contains("Google Chrome") && config.contains("example.com"), "site rule in the running config: {config}");
+
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(wait_port(socks, Duration::from_secs(10)), "inbound is back after the reload");
+    let after = server.accepted();
+    let direct = retry(|| socks5_get(socks, "127.0.0.1", target)).expect("request after the reload");
+    assert!(direct.contains(TARGET_BODY));
+    std::thread::sleep(Duration::from_millis(300));
+    let log = std::fs::read_to_string(dir.join("core.log")).unwrap_or_default();
+    assert_eq!(server.accepted(), after, "LAN bypass applied live: loopback now goes direct\n{log}");
+    assert!(log.contains("SIGHUP"), "sing-box reloaded in place");
+
+    core.call("disconnect", &json!({})).unwrap();
+    cleanup(&dir);
+}

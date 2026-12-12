@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-12
+
 - Mac: **App tunnel changes apply while connected.** Adding or editing a browser's site rules (for example: Chrome excluded, but chatgpt.com through the VPN), adding or removing apps, or changing the mode used to be saved only for the next connect, so the running tunnel kept the old rules and the sites seemed not to work. The app now rebuilds the running sing-box config and reloads it in place a moment after you stop editing: no reconnect and no admin prompt in TUN mode (the root supervisor started with the tunnel sends sing-box SIGHUP). When only a reconnect can apply the change (Packet Tunnel extension, or a tunnel started by an older build), the app reconnects by itself. New core RPC `reload_routing`, run outside the core lock.
 - CI: the legacy `main` branch is gone. CI no longer runs on pushes to `main`; macOS build artifacts upload on pushes to `production`, and the issue template links to `CONTRIBUTING.md` on `production`.
 - Android: **launcher shortcuts** — long-press the app icon for **Connect** / **Disconnect** (follows the tunnel, works without opening the app), **Speed test** and **Configs**, in the app's language.
@@ -293,7 +295,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/DinonowDev/v2open/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/DinonowDev/v2open/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/DinonowDev/v2open/compare/v1.3.5...v1.4.0
 [1.3.5]: https://github.com/DinonowDev/v2open/compare/v1.3.4...v1.3.5

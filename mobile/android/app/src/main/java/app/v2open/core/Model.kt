@@ -20,6 +20,8 @@ import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateListOf
@@ -63,6 +65,8 @@ sealed interface Sheet {
         val action: () -> Unit,
     ) : Sheet
     /** A sheet a settings page draws itself (route set name, presets, DNS server editor, …). */
+    /** Opened on launch when a newer release is out: install, remind me later, or skip this version. */
+    data object Update : Sheet
     data class Custom(val key: String, val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) : Sheet
 }
 
@@ -72,6 +76,11 @@ data class ImportPayload(val text: String? = null, val data: String? = null, val
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
 private const val AUTO_PING_MS = 60_000L
 
+/**
+ * Every field Compose reads is snapshot state, so screens that get the same Model can be skipped
+ * when nothing they read changed (without this the whole page recomposes on every state poll).
+ */
+@Stable
 class Model(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -112,14 +121,17 @@ class Model(private val context: Context) {
     val settings: JSONObject get() = state.optJSONObject("settings") ?: JSONObject()
     val runtime: JSONObject get() = state.optJSONObject("runtime") ?: JSONObject()
     val groups: List<JSONObject> get() = state.optJSONArray("groups").objects()
-    val language: String get() = settings.optString("language", "en").ifEmpty { "en" }
-    val rtl: Boolean get() = language == "fa" || language == "ar"
-    val themeLight: Boolean
-        get() = when (settings.optString("theme", "dark")) {
+    // Derived so readers (Root, every page) only recompose when the value changes, not on every
+    // state poll (once a second while connected).
+    val language: String by derivedStateOf { settings.optString("language", "en").ifEmpty { "en" } }
+    val rtl: Boolean by derivedStateOf { language == "fa" || language == "ar" }
+    val themeLight: Boolean by derivedStateOf {
+        when (settings.optString("theme", "dark")) {
             "light" -> true
             "system" -> systemLight
             else -> false
         }
+    }
     val current: String get() = stack.lastOrNull() ?: page
 
     fun boot() {
@@ -131,7 +143,8 @@ class Model(private val context: Context) {
             refreshSubscriptionsOnLaunch()
             updateDismissed = updatePrefs.getString("dismissed", "").orEmpty()
             UpdateCheck.sync(context, settings)
-            if (settings.optBoolean("app_update_check", true)) { delay(5_000); checkForUpdates(interactive = false) }
+            // Right after launch (a moment for the first screen), like the Mac.
+            if (settings.optBoolean("app_update_check", true)) { delay(1_500); checkForUpdates(interactive = false) }
         }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
         startAutoPing()
@@ -144,6 +157,9 @@ class Model(private val context: Context) {
     var updateStatus by mutableStateOf("")
     private val updatePrefs get() = context.getSharedPreferences("update", Context.MODE_PRIVATE)
     var updateDismissed by mutableStateOf("")
+        private set
+    /** "Remind me later": the prompt and the banner stay hidden until the app is started again. */
+    var updateSnoozed by mutableStateOf(false)
         private set
 
     /** Debug builds skip the automatic check, like the Mac's V2Open-Dev. */
@@ -168,6 +184,10 @@ class Model(private val context: Context) {
                     updateRelease = release
                     updateStatus = ""
                     if (updateDismissed != release.version.display) UpdateCheck.notifyOnce(context, release)
+                    // Never over a sheet the user is working in; the Home banner still shows it.
+                    if (!interactive && sheet == null && AppUpdate.shouldPrompt(release.version, currentVersion(), updateDismissed, updateSnoozed)) {
+                        sheet = Sheet.Update
+                    }
                 } else {
                     updateRelease = null
                     updateStatus = t("upToDate")
@@ -180,11 +200,23 @@ class Model(private val context: Context) {
         }
     }
 
-    /** "Not now": hides the banner for this version only. */
+    /** "Skip this version": no prompt or banner until a newer release than this one. */
     fun dismissUpdate() {
+        if (sheet == Sheet.Update) sheet = null
         val release = updateRelease ?: return
         updateDismissed = release.version.display
         updatePrefs.edit().putString("dismissed", updateDismissed).apply()
+    }
+
+    /** Back or a tap outside: closes the open sheet; for the update prompt that means "Remind me later". */
+    fun closeSheet() {
+        if (sheet == Sheet.Update) remindUpdateLater() else sheet = null
+    }
+
+    /** "Remind me later" (also the banner's "Not now"): hidden until the next start of the app. */
+    fun remindUpdateLater() {
+        if (sheet == Sheet.Update) sheet = null
+        updateSnoozed = true
     }
 
     /** Download progress 0…1 while "Download and install" runs, else null. */
@@ -280,9 +312,20 @@ class Model(private val context: Context) {
 
     fun refresh() {
         scope.launch {
-            val response = io { V2Core.rpc("state") }
+            val response = io { V2Core.rpc("state").also { keepSameGroups(it.optJSONObject("data")) } }
             response.optJSONObject("data")?.let { state = it }
         }
+    }
+
+    @Volatile private var lastGroups: Pair<String, JSONArray>? = null
+
+    /**
+     * Polls return a fresh `groups` array every second even when nothing in it changed; reuse the
+     * previous instance then (compared here, off the main thread) so pages that cache on it, such as
+     * the Configs list, skip their work.
+     */
+    private fun keepSameGroups(data: JSONObject?) {
+        lastGroups = reuseUnchangedGroups(data, lastGroups)
     }
 
     private fun merge(response: JSONObject) {
@@ -597,7 +640,7 @@ class Model(private val context: Context) {
         rpc("profile_json", JSONObject().put("id", id)) { copy(it.optJSONObject("data")?.optString(key).orEmpty()) }
     }
 
-    val glassy: Boolean get() = settings.optBoolean("glassy", false)
+    val glassy: Boolean by derivedStateOf { settings.optBoolean("glassy", false) }
 
     val routes: List<JSONObject> get() = state.optJSONArray("routes").objects()
     val routeSets: List<JSONObject> get() = state.optJSONArray("route_sets").objects()
@@ -955,6 +998,20 @@ class Model(private val context: Context) {
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+}
+
+/**
+ * Puts [last]'s `groups` array into [data] when the new one has the same content, so the
+ * instance stays the same across polls; returns what to remember for the next poll.
+ */
+internal fun reuseUnchangedGroups(data: JSONObject?, last: Pair<String, JSONArray>?): Pair<String, JSONArray>? {
+    val groups = data?.optJSONArray("groups") ?: return last
+    val text = groups.toString()
+    if (last != null && last.first == text) {
+        data.put("groups", last.second)
+        return last
+    }
+    return text to groups
 }
 
 private fun ByteArray.startsWith(prefix: ByteArray): Boolean =

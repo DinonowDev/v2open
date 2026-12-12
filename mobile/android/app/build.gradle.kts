@@ -84,7 +84,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: much faster Compose (optimized bytecode) and a smaller APK. Resources are not shrunk
+            // (locales, icons and widget layouts are looked up by name). Rules: proguard-rules.pro.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }

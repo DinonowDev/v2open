@@ -30,6 +30,10 @@ final class AppUpdater: ObservableObject {
     @Published private(set) var phase: UpdatePhase = .idle
     @Published private(set) var release: RemoteRelease?
     @Published private(set) var dismissedDisplay = ""
+    /// "Remind me later": the prompt and the banner stay hidden until the app is launched again.
+    @Published private(set) var snoozed = false
+    /// The update prompt over the window, opened by an automatic check that finds a new release.
+    @Published var promptVisible = false
 
     var onToast: ((String, ToastTone) -> Void)?
     private var autoCheck = true
@@ -50,7 +54,7 @@ final class AppUpdater: ObservableObject {
 
     var showsBanner: Bool {
         guard let release, phase == .available || isDownloading || isFailed else { return false }
-        return dismissedDisplay != release.display
+        return !snoozed && dismissedDisplay != release.display
     }
 
     private var isFailed: Bool {
@@ -62,7 +66,8 @@ final class AppUpdater: ObservableObject {
         autoCheck = auto
         guard loop == nil else { return }
         loop = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            // Check right after launch (a moment for the window to settle), then every 6 hours.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             while !Task.isCancelled {
                 if self.autoCheck {
                     await self.runCheck(interactive: false)
@@ -83,10 +88,27 @@ final class AppUpdater: ObservableObject {
         Task { await runCheck(interactive: interactive) }
     }
 
+    /// "Skip this version": no prompt or banner until a newer release than this one.
     func dismiss() {
+        promptVisible = false
         guard let release else { return }
         dismissedDisplay = release.display
         UserDefaults.standard.set(release.display, forKey: dismissedKey)
+    }
+
+    /// "Remind me later": hides the prompt and the banner until the next launch.
+    func remindLater() {
+        promptVisible = false
+        snoozed = true
+    }
+
+    /// UI snapshots only: shows the prompt for a made-up release, without the network.
+    func previewPrompt(_ show: Bool) {
+        if show {
+            release = RemoteRelease(version: AppVersion.parse("9.9.0", build: 99), notes: "", page: URL(string: "https://example.com"), assetURL: URL(string: "https://example.com/V2Open.zip"), sha256: nil)
+            phase = .available
+        }
+        promptVisible = show
     }
 
     func downloadAndInstall() {
@@ -144,6 +166,9 @@ final class AppUpdater: ObservableObject {
             phase = .available
             if dismissedDisplay != found.display {
                 notify(found)
+            }
+            if !interactive, v2openShouldPromptUpdate(found: found.version, current: current, skipped: dismissedDisplay, snoozed: snoozed) {
+                promptVisible = true
             }
             if found.assetURL == nil, interactive {
                 toast(text("updateNoAsset"), .warning)
@@ -445,7 +470,7 @@ struct UpdateBanner: View {
                             .foregroundStyle(C.cyan)
                         Mix(text: model.t("updateAvailable"), size: 14, weight: .semibold)
                         Spacer(minLength: 0)
-                        Button(model.t("later")) { updater.dismiss() }
+                        Button(model.t("later")) { updater.remindLater() }
                             .buttonStyle(.plain)
                             .foregroundStyle(C.muted)
                     }
@@ -485,5 +510,48 @@ struct UpdateBanner: View {
         }
         if updater.release?.assetURL == nil { return model.t("viewRelease") }
         return model.t("downloadAndInstall")
+    }
+}
+
+/// Opened on launch when a newer release is out: install now, remind me later (next launch), or
+/// skip this version (until a newer one). Tapping outside counts as "Remind me later".
+struct UpdatePromptSheet: View {
+    @ObservedObject private var updater = AppUpdater.shared
+    @EnvironmentObject private var model: Model
+
+    var body: some View {
+        if let release = updater.release {
+            SheetBackdrop(onDismiss: { updater.remindLater() }) {
+                SheetCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SheetHeader(
+                            title: model.t("updateAvailable"),
+                            subtitle: model.t("updateReady", vars: ["version": release.display]),
+                            close: { updater.remindLater() },
+                            closeLabel: model.t("remindLater")
+                        )
+                        Mix(text: model.t("updatePromptHint"), size: 13, color: C.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 6)
+                        if case .failed(let message) = updater.phase {
+                            Mix(text: message, size: 12, color: Color(red: 1, green: 0.36, blue: 0.45))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        SheetActionButton(title: installTitle(release), primary: true, icon: "arrow.down.circle") {
+                            updater.downloadAndInstall()
+                        }
+                        SheetActionButton(title: model.t("remindLater"), icon: "clock") { updater.remindLater() }
+                        SheetActionButton(title: model.t("skipThisVersion"), icon: "forward.end") { updater.dismiss() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func installTitle(_ release: RemoteRelease) -> String {
+        if case .downloading(let progress) = updater.phase {
+            return model.t("downloadingUpdate", vars: ["percent": "\(Int(progress * 100))%"])
+        }
+        return release.assetURL == nil ? model.t("viewRelease") : model.t("downloadAndInstall")
     }
 }

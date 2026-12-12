@@ -64,6 +64,8 @@ Repository secrets (Settings → Secrets and variables → Actions):
 
 Without `ANDROID_KEYSTORE_BASE64` the release has no APKs and the workflow logs a warning. The release notes show the certificate's SHA-256, which must stay the same from one release to the next. Debug builds (`./gradlew assembleDebug`) use the local debug key, so a release APK cannot be installed over a debug one without uninstalling it first.
 
+Release APKs are minified with R8 (`isMinifyEnabled = true`, rules in `mobile/android/app/proguard-rules.pro`; resources are not shrunk). Code called from native code by name must be kept there: the JNI class `app.v2open.core.V2Core` is, and `libbox.aar` brings its own rules for sing-box. Stack traces from a release build map back with `app/build/outputs/mapping/release/mapping.txt` of the same build. Before a release, install the release APK on the emulator and connect once: a missing keep rule shows up as a crash at launch or on connect, not in debug builds.
+
 A local release build with the same key: set `V2OPEN_ANDROID_KEYSTORE` (path), `V2OPEN_ANDROID_KEYSTORE_PASSWORD`, `V2OPEN_ANDROID_KEY_ALIAS` and `V2OPEN_ANDROID_KEY_PASSWORD`, then run `mobile/android/build-release.sh`.
 
 ---

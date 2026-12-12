@@ -519,7 +519,7 @@ let enText: [String: String] = [
     "autoCheckUpdates": "Check for updates",
     "autoCheckUpdatesHint": "Look on GitHub for a newer version and notify you.",
     "releaseNotes": "Release notes",
-    "later": "Not now",
+    "later": "Not now", "remindLater": "Remind me later", "skipThisVersion": "Skip this version", "updatePromptHint": "A new version of V2Open is out. Install it now, or choose when to be reminded.",
     "menuConnectedTo": "Connected to {name}",
     "menuDisconnected": "Not connected",
     "viewRelease": "View release",

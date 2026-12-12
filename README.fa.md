@@ -1,26 +1,32 @@
 # V2Open
 
-کلاینت محلی VPN / پروکسی برای macOS. کانفیگ‌ها، مسیرها، DNS و پشتیبان‌ها روی همین مک می‌مانند مگر خودتان خروجی بگیرید یا همگام‌سازی iCloud را روشن کنید.
+کلاینت محلی VPN / پروکسی برای **macOS** و **اندروید**. کانفیگ‌ها، مسیرها، DNS و پشتیبان‌ها روی همین دستگاه می‌مانند مگر خودتان خروجی بگیرید یا همگام‌سازی iCloud (مک) یا پوشهٔ ابری (اندروید) را روشن کنید.
 
-V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما را اداره نمی‌کند. اپ هسته‌های [sing-box](https://github.com/SagerNet/sing-box) یا [Xray](https://github.com/XTLS/Xray-core) را روی مک شما اجرا می‌کند.
+V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما را اداره نمی‌کند. اپ هسته‌های [sing-box](https://github.com/SagerNet/sing-box) یا [Xray](https://github.com/XTLS/Xray-core) را روی دستگاه شما اجرا می‌کند. هر دو اپ از یک هستهٔ Rust استفاده می‌کنند، پس کانفیگ، روتینگ و پشتیبان روی هر دو یکسان کار می‌کند.
 
 <p align="center">
   <a href="https://github.com/DinonowDev/v2open/releases/latest">
-    <img src="docs/screenshots/download-cta-fa.png" alt="دانلود V2Open برای macOS — آخرین نسخه در GitHub" width="640">
+    <img src="docs/screenshots/download-cta-fa.png" alt="دانلود V2Open برای macOS و اندروید — آخرین نسخه در GitHub" width="640">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/DinonowDev/v2open/releases/latest"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=دانلود%20آخرین%20نسخه&style=for-the-badge&color=0891b2&logo=apple&logoColor=white" alt="دانلود آخرین نسخه"></a>
+  <a href="#macos"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=macOS&style=for-the-badge&color=0891b2&logo=apple&logoColor=white" alt="دانلود برای macOS"></a>
+  &nbsp;
+  <a href="#اندروید"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Android&style=for-the-badge&color=16a34a&logo=android&logoColor=white" alt="دانلود برای اندروید"></a>
+  &nbsp;
+  <a href="https://github.com/DinonowDev/v2open/releases"><img src="https://img.shields.io/github/downloads/DinonowDev/v2open/total?label=دانلودها&style=for-the-badge&color=334155&logo=github" alt="تعداد دانلود"></a>
   &nbsp;
   <a href="#دانلود"><img src="https://img.shields.io/badge/راهنمای%20نصب-↓%20پایین-334155?style=for-the-badge" alt="پرش به راهنمای نصب"></a>
   &nbsp;
   <a href="README.md#download"><img src="https://img.shields.io/badge/English-README-0891b2?style=for-the-badge" alt="English README"></a>
 </p>
 
-## دانلود {#دانلود}
+## دانلود
 
-**[→ دریافت آخرین نسخه (zip مک)](https://github.com/DinonowDev/v2open/releases/latest)**
+**[→ دریافت آخرین نسخه (zip مک و APK اندروید)](https://github.com/DinonowDev/v2open/releases/latest)**
+
+### macOS
 
 1. از [GitHub Releases](https://github.com/DinonowDev/v2open/releases) فایل مناسب مک خود را بگیرید:
    - Apple Silicon: `V2Open-*-macos-arm64.zip`
@@ -28,14 +34,28 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 2. از zip خارج کنید و **V2Open.app** را به **Programs** بکشید.
 3. بیلد notarize شده عادی باز می‌شود. اگر Gatekeeper گفت توسعه‌دهنده تأیید نشده، آن zip امضا نشده است: یک بار **Right-click → Open**، یا `xattr -cr /Applications/V2Open.app`.
 
-نسخهٔ آزمایشی هر دو معماری در artifactهای **`V2Open-macos-arm64`** و **`V2Open-macos-x86_64`** داخل [Actions](https://github.com/DinonowDev/v2open/actions) است (۱۴ روز).
+### اندروید
+
+1. از [GitHub Releases](https://github.com/DinonowDev/v2open/releases/latest) فایل APK مناسب گوشی‌تان را بگیرید:
+   - بیشتر گوشی‌ها (۶۴ بیتی): `V2Open-*-android-arm64-v8a.apk`
+   - گوشی‌های قدیمی ۳۲ بیتی: `V2Open-*-android-armeabi-v7a.apk`
+   - اگر مطمئن نیستید: `V2Open-*-android-universal.apk` (روی همهٔ گوشی‌ها، حجم بیشتر)
+   - شبیه‌ساز / کروم‌بوک x86: `V2Open-*-android-x86_64.apk`
+2. APK را باز کنید و وقتی اندروید پرسید، **نصب برنامه‌های ناشناس** را برای مرورگر یا فایل‌منیجر مجاز کنید.
+3. V2Open را باز کنید، کانفیگ وارد کنید، **اتصال** را بزنید و درخواست VPN را تأیید کنید.
+
+نیاز به اندروید ۸ (API 26) یا بالاتر. نسخه‌های بعدی روی همین اپ نصب می‌شوند (کلید امضای یکسان) و خود اپ از GitHub Releases نسخهٔ جدید و APK مناسب گوشی را پیدا می‌کند. سورس و بیلد: [mobile/android/README.md](mobile/android/README.md).
+
+### نسخهٔ آزمایشی
+
+هر push روی `production` هر دو پلتفرم را در [Actions](https://github.com/DinonowDev/v2open/actions) می‌سازد: **`V2Open-macos-arm64`** و **`V2Open-macos-x86_64`** ([CI](https://github.com/DinonowDev/v2open/actions/workflows/ci.yml)) و **`V2Open-android`** با چهار APK ([Android](https://github.com/DinonowDev/v2open/actions/workflows/android.yml)). artifactها ۱۴ روز می‌مانند و برای دانلود باید وارد GitHub شده باشید.
 
 سند انگلیسی: [README.md](README.md)
 
 | | |
 | --- | --- |
 | **نسخه فعلی** | `1.5.1` (بیلد `12`) — فایل [`VERSION`](VERSION) |
-| **پلتفرم** | macOS ۱۳ به بالا |
+| **پلتفرم** | macOS ۱۳ به بالا (Apple Silicon و Intel) · اندروید ۸ به بالا (arm64، armv7، x86_64) |
 | **منبع** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
 | **توسعه‌دهنده** | امیرحسین رضایی |
 | **مشارکت** | [CONTRIBUTING.fa.md](CONTRIBUTING.fa.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -56,6 +76,12 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 | --- | --- |
 | ![تست سرعت — گیج و حالت HTTP](docs/screenshots/speed-test.png) | ![تنظیمات — روتینگ، DNS، تونل، پروکسی](docs/screenshots/settings.png) |
 
+### اندروید
+
+| صفحهٔ اصلی | کانفیگ‌ها | تست سرعت | تنظیمات |
+| --- | --- | --- | --- |
+| ![اندروید — صفحهٔ اصلی](docs/screenshots/android-home.png) | ![اندروید — کانفیگ‌ها](docs/screenshots/android-configs.png) | ![اندروید — تست سرعت](docs/screenshots/android-speed.png) | ![اندروید — تنظیمات](docs/screenshots/android-settings.png) |
+
 ---
 
 ## قابلیت‌ها
@@ -69,6 +95,7 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 - پشتیبان محلی، بسته قفل‌شده `.v2box`، همگام‌سازی اختیاری iCloud
 - آیکن نوار منو برای اتصال، قطع و عوض کردن سرور، حتی وقتی پنجره بسته است
 - بررسی نسخهٔ جدید از GitHub Releases و نصب از داخل اپ
+- اندروید: همان کانفیگ‌ها، روتینگ، DNS، WARP، Xray و پشتیبان مک، به‌علاوهٔ VPN per-app، کاشی Quick Settings، ویجت صفحهٔ اصلی، میان‌برهای آیکن، Always-on VPN، اجرا با روشن شدن گوشی و اکشن‌های اتوماسیون (Tasker، MacroDroid)
 - ده زبان رابط از جمله فارسی
 
 مسئولیت کانفیگ‌هایی که وارد می‌کنید و رعایت قوانین کشورتان با شماست.
@@ -83,6 +110,15 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 ./build-macos.sh            # باندل انتشار: V2Open.app
 ```
 
+اندروید:
+
+```bash
+cd mobile/android
+./build-core.sh && ./build-libbox.sh && ./build-xray.sh   # کتابخانه‌های native (یک بار برای هر نسخهٔ هسته)
+./gradlew assembleDebug                                    # app/build/outputs/apk/debug/app-debug.apk
+./build-release.sh                                         # APK انتشار برای هر ABI + universal در dist/
+```
+
 داده زمان اجرا در `~/Library/Application Support/V2Open/` ذخیره می‌شود.
 
 ---
@@ -91,10 +127,10 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 قبل از پول‌ریکوئست [CONTRIBUTING.fa.md](CONTRIBUTING.fa.md) را بخوانید. خلاصه:
 
-1. از `main` برنچ بزنید (`feature/`، `fix/`، `docs/` و …).
+1. از `dev` برنچ بزنید (`feature/`، `fix/`، `docs/` و …).
 2. داکیومنت، ترجمه‌ها، تست و `CHANGELOG.md` را در همان PR به‌روز کنید.
 3. اگر تغییر برای کاربر دیده می‌شود، نسخه را طبق SemVer بالا ببرید.
-4. PR را روی `main` باز کنید و چک‌لیست قالب را پر کنید.
+4. PR را روی `dev` باز کنید (`fix/*` روی `stage`) و چک‌لیست قالب را پر کنید.
 
 جزئیات کامل: **[CONTRIBUTING.fa.md](CONTRIBUTING.fa.md)**. فهرست اسناد: **[docs/README.md](docs/README.md)** · [user-guide.md](docs/user-guide.md).
 

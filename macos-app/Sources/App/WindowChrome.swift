@@ -158,9 +158,10 @@ struct WindowChrome: NSViewRepresentable, Equatable {
             window.backgroundColor = C.windowBackground
             window.hasShadow = true
             window.isMovableByWindowBackground = true
-            let fixed = NSSize(width: AppFrame.width, height: AppFrame.height)
-            window.minSize = fixed
-            window.maxSize = fixed
+            // Width: today's width is the minimum, the user may drag wider. Height stays fixed.
+            window.minSize = NSSize(width: AppFrame.width, height: AppFrame.height)
+            window.maxSize = NSSize(width: AppFrame.maxWidth, height: AppFrame.height)
+            window.styleMask.insert(.resizable)
             Self.roundCorners(window, radius: AppFrame.cornerRadius)
             if themeChanged || !context.coordinator.didConfigureWindow {
                 context.coordinator.didConfigureWindow = true

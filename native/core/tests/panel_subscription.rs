@@ -89,3 +89,49 @@ fn send_hwid_header_on_refresh() {
     );
     cleanup(&dir);
 }
+
+#[test]
+fn state_exposes_group_usage_summary() {
+    let gb: u64 = 1 << 30;
+    let header = format!("upload={}; download={}; total={}; expire=4102444800", gb, 4 * gb, 20 * gb);
+    let (url, _, handle) = common::http_mock::serve_once(
+        SAMPLE_VLESS,
+        common::http_mock::MockHeaders::default().push("subscription-userinfo", &header),
+    );
+    let (mut core, dir) = open_core();
+    core.call("subscribe", &json!({"name": "U", "url": url})).expect("subscribe");
+    common::http_mock::wait(handle);
+    let state = core.call("state", &json!({})).expect("state");
+    let groups = state["groups"].as_array().unwrap();
+    let remote = groups.iter().find(|g| g["kind"].as_str() == Some("remote")).expect("remote");
+    let usage = &remote["usage"];
+    assert_eq!(usage["has_info"].as_bool(), Some(true));
+    assert_eq!(usage["used"].as_u64(), Some(5 * gb));
+    assert_eq!(usage["remaining"].as_u64(), Some(15 * gb));
+    assert_eq!(usage["used_ratio"].as_f64(), Some(0.25));
+    assert_eq!(usage["unlimited"].as_bool(), Some(false));
+    assert_eq!(usage["expired"].as_bool(), Some(false));
+    assert!(usage["days_left"].as_i64().unwrap() > 0);
+    let local = groups.iter().find(|g| g["kind"].as_str() == Some("local")).expect("local");
+    assert_eq!(local["usage"]["has_info"].as_bool(), Some(false));
+    cleanup(&dir);
+}
+
+#[test]
+fn usage_unlimited_and_expired_from_header() {
+    let (url, _, handle) = common::http_mock::serve_once(
+        SAMPLE_VLESS,
+        common::http_mock::MockHeaders::default()
+            .push("subscription-userinfo", "upload=0; download=1000; total=0; expire=1000000000"),
+    );
+    let (mut core, dir) = open_core();
+    core.call("subscribe", &json!({"name": "X", "url": url})).expect("subscribe");
+    common::http_mock::wait(handle);
+    let state = core.call("state", &json!({})).expect("state");
+    let remote = state["groups"].as_array().unwrap().iter()
+        .find(|g| g["kind"].as_str() == Some("remote")).expect("remote").clone();
+    assert_eq!(remote["usage"]["unlimited"].as_bool(), Some(true));
+    assert_eq!(remote["usage"]["expired"].as_bool(), Some(true));
+    assert_eq!(remote["usage"]["used"].as_u64(), Some(1000));
+    cleanup(&dir);
+}

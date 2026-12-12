@@ -408,3 +408,92 @@ impl Core {
         Ok(())
     }
 }
+
+/// Usage summary of a subscription group, built from the `subscription-userinfo`
+/// numbers stored on it (`upload`, `download`, `total` bytes and `expire` unix time).
+/// `total = 0` means unlimited traffic and `expire = 0` means no expiry; `has_info` is
+/// false when the panel never sent any of them, so the UI can hide the usage view.
+pub(crate) fn group_usage(group: &Value, now: u64) -> Value {
+    let upload = group["upload"].as_u64().unwrap_or(0);
+    let download = group["download"].as_u64().unwrap_or(0);
+    let total = group["total"].as_u64().unwrap_or(0);
+    let expire = group["expire"].as_u64().unwrap_or(0);
+    let used = upload.saturating_add(download);
+    let unlimited = total == 0;
+    let remaining = if unlimited { 0 } else { total.saturating_sub(used) };
+    let used_ratio = if unlimited { 0.0 } else { (used as f64 / total as f64).clamp(0.0, 1.0) };
+    let no_expiry = expire == 0;
+    let seconds_left = if no_expiry { 0 } else { expire as i64 - now as i64 };
+    let expired = !no_expiry && seconds_left <= 0;
+    let days_left = if no_expiry || expired { 0 } else { seconds_left / 86_400 };
+    json!({
+        "has_info": upload > 0 || download > 0 || total > 0 || expire > 0,
+        "upload": upload,
+        "download": download,
+        "used": used,
+        "total": total,
+        "remaining": remaining,
+        "unlimited": unlimited,
+        "used_ratio": used_ratio,
+        "exhausted": !unlimited && used >= total,
+        "expire": expire,
+        "no_expiry": no_expiry,
+        "expired": expired,
+        "seconds_left": seconds_left.max(0),
+        "days_left": days_left,
+    })
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::group_usage;
+    use serde_json::json;
+
+    const GB: u64 = 1 << 30;
+    const NOW: u64 = 1_800_000_000;
+
+    #[test]
+    fn limited_with_expiry() {
+        let u = group_usage(&json!({"upload": GB, "download": 4 * GB, "total": 20 * GB, "expire": NOW + 10 * 86_400 + 60}), NOW);
+        assert_eq!(u["has_info"], true);
+        assert_eq!(u["used"].as_u64(), Some(5 * GB));
+        assert_eq!(u["remaining"].as_u64(), Some(15 * GB));
+        assert_eq!(u["used_ratio"].as_f64(), Some(0.25));
+        assert_eq!(u["unlimited"], false);
+        assert_eq!(u["exhausted"], false);
+        assert_eq!(u["days_left"].as_i64(), Some(10));
+        assert_eq!(u["expired"], false);
+        assert_eq!(u["no_expiry"], false);
+    }
+
+    #[test]
+    fn unlimited_and_no_expiry() {
+        let u = group_usage(&json!({"upload": 0, "download": 3 * GB, "total": 0, "expire": 0}), NOW);
+        assert_eq!(u["has_info"], true);
+        assert_eq!(u["unlimited"], true);
+        assert_eq!(u["remaining"].as_u64(), Some(0));
+        assert_eq!(u["used_ratio"].as_f64(), Some(0.0));
+        assert_eq!(u["exhausted"], false);
+        assert_eq!(u["no_expiry"], true);
+        assert_eq!(u["expired"], false);
+        assert_eq!(u["days_left"].as_i64(), Some(0));
+    }
+
+    #[test]
+    fn expired_and_over_quota() {
+        let u = group_usage(&json!({"upload": 0, "download": 30 * GB, "total": 20 * GB, "expire": NOW - 5}), NOW);
+        assert_eq!(u["expired"], true);
+        assert_eq!(u["seconds_left"].as_i64(), Some(0));
+        assert_eq!(u["exhausted"], true);
+        assert_eq!(u["remaining"].as_u64(), Some(0));
+        assert_eq!(u["used_ratio"].as_f64(), Some(1.0));
+    }
+
+    #[test]
+    fn no_info_and_missing_fields() {
+        let u = group_usage(&json!({"name": "Local"}), NOW);
+        assert_eq!(u["has_info"], false);
+        assert_eq!(u["unlimited"], true);
+        assert_eq!(u["no_expiry"], true);
+    }
+}

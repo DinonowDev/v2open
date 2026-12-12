@@ -1,7 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home background (Theme bgGradientTop → bgGradientBottom, dark) with the card hairline. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#FF0F172A" android:endColor="#FF1E293B" />
-    <corners android:radius="24dp" />
-    <stroke android:width="1dp" android:color="#29FFFFFF" />
-</shape>
+<!-- Widget card, idle: Home's dark gradient with a faint light behind the button. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#FF111A2E" android:endColor="#FF1B2537" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="60%p" android:centerY="0.52"
+                android:startColor="#1F94A3B8" android:endColor="#0094A3B8" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#00000000" />
+            <corners android:radius="28dp" />
+            <stroke android:width="1dp" android:color="#24FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

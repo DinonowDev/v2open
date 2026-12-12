@@ -94,6 +94,14 @@ pub(super) fn icmp_echo(addr: SocketAddr, echo_type: u8, reply_type: u8, timeout
         (Domain::IPV6, Protocol::ICMPV6)
     };
     let socket = Socket::new(domain, Type::DGRAM, Some(proto)).ok()?;
+    if !addr.ip().is_loopback() {
+        match physical_bind_index() {
+            // Leave the VPN tunnel: inside it the TUN stack answers ICMP locally (fake ~1 ms).
+            Some(idx) => bind_socket_iface(&socket, addr.is_ipv4(), idx).ok()?,
+            None if tunnel_active() => return None,
+            None => {}
+        }
+    }
     socket.set_read_timeout(Some(timeout)).ok()?;
     let mut packet = [0u8; 16];
     packet[0] = echo_type;
@@ -111,14 +119,16 @@ pub(super) fn icmp_echo(addr: SocketAddr, echo_type: u8, reply_type: u8, timeout
     let mut buf = [std::mem::MaybeUninit::<u8>::uninit(); 64];
     let (n, _) = socket.recv_from(&mut buf).ok()?;
     let bytes: Vec<u8> = buf[..n].iter().map(|b| unsafe { b.assume_init() }).collect();
-    let start = icmp_payload_offset(&bytes, addr.is_ipv4());
-    if bytes.len() >= start + 8 {
-        let kind = bytes[start];
-        if kind == reply_type || kind == echo_type {
-            return Some(started.elapsed().as_millis().max(1) as u64);
-        }
+    if icmp_is_reply(&bytes, addr.is_ipv4(), reply_type) {
+        return Some(started.elapsed().as_millis().max(1) as u64);
     }
     None
+}
+
+/// Only an echo reply counts; our own looped-back echo request is not an answer.
+pub(super) fn icmp_is_reply(bytes: &[u8], ipv4: bool, reply_type: u8) -> bool {
+    let start = icmp_payload_offset(bytes, ipv4);
+    bytes.len() >= start + 8 && bytes[start] == reply_type
 }
 
 pub(super) fn icmp_echo_v4(ip: std::net::Ipv4Addr, timeout: Duration) -> Option<u64> {
@@ -149,7 +159,18 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
     let output = if cfg!(target_os = "android") {
         Command::new("/system/bin/ping").args(["-c", "1", "-W", "2", host]).output()
     } else {
-        Command::new("/sbin/ping").args(["-c", "1", "-t", "2", host]).output()
+        if tunnel_active() && physical_bind_index().is_none() {
+            return -1;
+        }
+        let mut args: Vec<String> = vec!["-c".into(), "1".into(), "-t".into(), "2".into()];
+        if tunnel_active() {
+            if let Some(iface) = crate::platform::physical_iface() {
+                args.push("-b".into());
+                args.push(iface);
+            }
+        }
+        args.push(host.to_string());
+        Command::new("/sbin/ping").args(&args).output()
     };
     let Ok(output) = output else { return -1 };
     let text = String::from_utf8_lossy(&output.stdout);
@@ -161,7 +182,12 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
             }
         }
     }
-    if output.status.success() { 1 } else { -1 }
+    -1
+}
+
+/// True while the default route goes through a VPN tunnel interface.
+pub(super) fn tunnel_active() -> bool {
+    crate::platform::is_tunnel_iface(&crate::platform::status().iface)
 }
 
 pub(super) fn ping_race(targets: &[(String, String, u16)], prefer_ipv6: bool) -> Vec<(String, i64)> {
@@ -248,6 +274,19 @@ mod ping_measure_tests {
         assert_eq!(icmp_payload_offset(&[129, 0, 0, 0], false), 0, "IPv6 has no header");
         let opts = [0x46u8; 24];
         assert_eq!(icmp_payload_offset(&opts, true), 24);
+    }
+
+    #[test]
+    fn icmp_own_echo_request_is_not_a_reply() {
+        let mut request = vec![0x45u8; 20];
+        request.extend_from_slice(&[8, 0, 0, 0, 0x76, 0x32, 0, 1]);
+        assert!(!icmp_is_reply(&request, true, 0), "looped-back v4 request gave a fake 1 ms");
+        let mut reply = vec![0x45u8; 20];
+        reply.extend_from_slice(&[0, 0, 0, 0, 0x76, 0x32, 0, 1]);
+        assert!(icmp_is_reply(&reply, true, 0));
+        assert!(!icmp_is_reply(&[128, 0, 0, 0, 0x76, 0x32, 0, 1], false, 129));
+        assert!(icmp_is_reply(&[129, 0, 0, 0, 0x76, 0x32, 0, 1], false, 129));
+        assert!(!icmp_is_reply(&[0, 0, 0], false, 0), "short packet");
     }
 
     #[test]

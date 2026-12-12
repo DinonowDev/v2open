@@ -51,7 +51,7 @@ struct HomeViewBody: View {
                     )
                     .frame(height: 56)
                     .padding(.horizontal, 8)
-                } else if model.settings["fab_fixed"] as? Bool != true {
+                } else {
                     PowerConnectButton(
                         connected: connected,
                         connecting: connecting,
@@ -343,10 +343,13 @@ struct PowerConnectButton: View {
     var compact = false
     /// Inline power control for the configs floating dock (matches left column height).
     var dock = false
+    /// Fixed connect button docked next to the tab bar: as tall as the bar, no halo rings.
+    var tabBar = false
     var action: () -> Void
 
     private var diameter: CGFloat {
         if dock { return 34 }
+        if tabBar { return 60 }
         if compact { return 58 }
         switch model.settings["connect_button_size"] as? String ?? "medium" {
         case "small": return 86
@@ -356,15 +359,16 @@ struct PowerConnectButton: View {
     }
     private var iconSize: CGFloat {
         if dock { return 14 }
+        if tabBar { return 20 }
         if compact { return 22 }
         return 32
     }
-    private var ringCount: Int { dock ? 0 : 3 }
+    private var ringCount: Int { dock || tabBar ? 0 : 3 }
     private var ringStep: CGFloat { dock ? 0 : (compact ? 14 : 16) }
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: (compact || dock) ? 0 : 10) {
+            VStack(spacing: (compact || dock || tabBar) ? 0 : 10) {
                 ZStack {
                     ForEach(0..<ringCount, id: \.self) { ring in
                         Circle()
@@ -389,7 +393,8 @@ struct PowerConnectButton: View {
                             )
                         )
                         .frame(width: diameter, height: diameter)
-                        .shadow(color: connected ? C.lime.opacity(dock ? 0.35 : 0.55) : .clear, radius: dock ? 4 : (compact ? 8 : 22))
+                        .shadow(color: connected ? C.lime.opacity(dock ? 0.35 : 0.55) : .clear, radius: dock ? 4 : (compact || tabBar ? 8 : 22))
+                        .shadow(color: tabBar && !connected ? .black.opacity(C.light ? 0.10 : 0.28) : .clear, radius: 16, y: 6)
                         .overlay(
                             Circle()
                                 .stroke(
@@ -408,8 +413,8 @@ struct PowerConnectButton: View {
                             .foregroundStyle(connected || !themeLight ? .white : C.text)
                     }
                 }
-                .frame(width: dock ? diameter : nil, height: dock ? diameter : nil)
-                if !compact && !dock {
+                .frame(width: dock || tabBar ? diameter : nil, height: dock || tabBar ? diameter : nil)
+                if !compact && !dock && !tabBar {
                     Mix(
                         text: connecting
                             ? model.t("connecting")

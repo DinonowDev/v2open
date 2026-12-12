@@ -196,7 +196,7 @@ Manual Android checks on the emulator (loopback, no real configs): run a local s
 - Background update / widget (phase 4b): serve a base64 subscription on the Mac (`python3 -m http.server 18399 --bind 127.0.0.1`) as a group's update URL `http://10.0.2.2:18399/…`, turn on Settings → Auto update groups, `dumpsys jobscheduler | grep app.v2open` shows job 4201; go Home, `am kill app.v2open`, set `sub_last_auto_update` to 0 in `library.json`, `cmd jobscheduler run -f app.v2open 4201`: the group has the served configs (`force-stop` clears the job until the app opens again). Add the V2Open widget from the launcher: it shows the config and state in Inter / Vazir (mirrored in Persian); its button connects and disconnects and the tile / app follow.
 - Backup / Logs (Settings → Data): Create backup, Rename, Restore (confirm sheet), Delete; Export library with password `test1234` to Downloads and check it on the Mac with `unzip -P test1234 -l`; Import library with a wrong and then the right password. Connect with log level Info, open Logs: the error tab shows `core.log` with **On disk**, level filter Error keeps only ERROR lines, Clear empties it.
 
-`./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS.
+`./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS; `.github/workflows/android.yml` builds the APKs and runs the Android JVM unit tests (`testReleaseUnitTest`) on pull requests that touch `mobile/android`, `native`, locales or fonts.
 
 ---
 

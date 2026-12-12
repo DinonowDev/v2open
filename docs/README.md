@@ -11,6 +11,8 @@ Canonical process: [CONTRIBUTING.md](../CONTRIBUTING.md). Persian: [CONTRIBUTING
 | If you want to… | Read |
 | --- | --- |
 | Understand what the app is | [../README.md](../README.md) |
+| Install on macOS or Android | [../README.md#download](../README.md#download), [user-guide.md](user-guide.md#install) |
+| Build or work on the Android app | [../mobile/android/README.md](../mobile/android/README.md) |
 | Use the app (screens, settings, schemes) | [user-guide.md](user-guide.md) |
 | Learn how the pieces fit | [architecture.md](architecture.md) |
 | Build, run, debug | [development.md](development.md) |
@@ -48,6 +50,9 @@ Use this table when you touch code. Update **every** matching row in the same PR
 | `macos-app/Sources/App/AppUpdater.swift` | [user-guide.md](user-guide.md) § Home, [signing.md](signing.md) |
 | `scripts/fetch-macos-engines.sh`, `notarize-macos.sh`, `ci-import-certificate.sh` | [binaries.md](binaries.md), [signing.md](signing.md), [release.md](release.md) |
 | `scripts/encode-apple-secrets.sh`, `scripts/pre-release-check.sh` | [apple-ci-secrets.md](apple-ci-secrets.md), [release.md](release.md) |
+| `mobile/android/**` | [../mobile/android/README.md](../mobile/android/README.md), [user-guide.md](user-guide.md) (Android notes), [testing.md](testing.md) |
+| `.github/workflows/*.yml` | [development.md](development.md) § Continuous integration, [release.md](release.md) |
+| `docs/screenshots/*`, `scripts/render-download-cta.py` | [../README.md](../README.md), [../README.fa.md](../README.fa.md), [release.md](release.md) |
 | `macos-app/Resources/Locales/*.json` | [localization.md](localization.md) |
 | `macos-app/Sources/Core/Localization.swift` fallbacks | [localization.md](localization.md) |
 | `macos-app/Sources/Design/Theme.swift` | [user-guide.md](user-guide.md) § Appearance |

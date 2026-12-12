@@ -9,6 +9,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Docs: **Android app in the README and docs.** Both READMEs (EN / FA) now cover macOS and Android: Android download steps (which APK to pick, unknown sources, Android 8.0+), Android screenshots, macOS / Android / downloads badges, Android build commands and repository layout. The download banner (`download-cta*.png`, `scripts/render-download-cta.py`) shows the Mac window and the phone with a button for each platform. User guide: new **Install** section for both platforms.
+- CI: new **Android** workflow (`.github/workflows/android.yml`): builds the APKs (per ABI + universal) and runs the Android unit tests on pull requests that touch the app or the core; every push to `production` and a manual **Run workflow** upload the **`V2Open-android`** artifact (14 days), signed with the release key on `production`.
+
 ## [1.5.2] - 2026-12-12
 
 - Mac: **Browser site rules cover the whole service.** A site you add (chatgpt.com → VPN) now also covers the other domains that service loads from: its CDN, API, images and login (openai.com, oaistatic.com, oaiusercontent.com, …; for x.com: twimg.com, t.co, twitter.com, …). They come from the service's group in the bundled or updated `geosite.dat` (the smallest group that lists the site; umbrella lists such as `category-*`, `geolocation-*` and `private` are never used), follow the site's VPN/Direct/Block choice and resolve the same way. Your own entries always win, and a service you set both ways (chatgpt.com → VPN, openai.com → Direct) adds nothing.

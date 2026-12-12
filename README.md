@@ -1,26 +1,32 @@
 # V2Open
 
-Local macOS VPN / proxy client. Configs, routes, DNS items, and backups stay on this Mac unless you export them or turn on optional iCloud sync.
+Local VPN / proxy client for **macOS** and **Android**. Configs, routes, DNS items, and backups stay on your device unless you export them or turn on optional iCloud sync (Mac) or a cloud folder (Android).
 
-V2Open is **not** a VPN service. It does not sell bandwidth and does not operate the servers in your configs. It runs [sing-box](https://github.com/SagerNet/sing-box) or [Xray](https://github.com/XTLS/Xray-core) on your machine and lets you manage a local catalog of share links, subscriptions, and routing rules.
+V2Open is **not** a VPN service. It does not sell bandwidth and does not operate the servers in your configs. It runs [sing-box](https://github.com/SagerNet/sing-box) or [Xray](https://github.com/XTLS/Xray-core) on your device and lets you manage a local catalog of share links, subscriptions, and routing rules. Both apps share the same Rust core, so configs, routing and backups work the same on both.
 
 <p align="center">
   <a href="https://github.com/DinonowDev/v2open/releases/latest">
-    <img src="docs/screenshots/download-cta.png" alt="Download V2Open for macOS — latest release on GitHub" width="640">
+    <img src="docs/screenshots/download-cta.png" alt="Download V2Open for macOS and Android — latest release on GitHub" width="640">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/DinonowDev/v2open/releases/latest"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Download%20latest&style=for-the-badge&color=0891b2&logo=apple&logoColor=white" alt="Download latest release"></a>
+  <a href="#macos"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=macOS&style=for-the-badge&color=0891b2&logo=apple&logoColor=white" alt="Download for macOS"></a>
+  &nbsp;
+  <a href="#android"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Android&style=for-the-badge&color=16a34a&logo=android&logoColor=white" alt="Download for Android"></a>
+  &nbsp;
+  <a href="https://github.com/DinonowDev/v2open/releases"><img src="https://img.shields.io/github/downloads/DinonowDev/v2open/total?label=Downloads&style=for-the-badge&color=334155&logo=github" alt="Total downloads"></a>
   &nbsp;
   <a href="#download"><img src="https://img.shields.io/badge/Install%20guide-↓%20below-334155?style=for-the-badge" alt="Jump to install guide"></a>
   &nbsp;
   <a href="README.fa.md#دانلود"><img src="https://img.shields.io/badge/فارسی-README.fa-0891b2?style=for-the-badge" alt="Persian README"></a>
 </p>
 
-## Download {#download}
+## Download
 
-**[→ Get the latest release (macOS zip)](https://github.com/DinonowDev/v2open/releases/latest)**
+**[→ Get the latest release (macOS zip and Android APK)](https://github.com/DinonowDev/v2open/releases/latest)**
+
+### macOS
 
 1. From [GitHub Releases](https://github.com/DinonowDev/v2open/releases), download the zip for your Mac:
    - Apple Silicon: `V2Open-*-macos-arm64.zip`
@@ -28,17 +34,31 @@ V2Open is **not** a VPN service. It does not sell bandwidth and does not operate
 2. Unzip and drag **V2Open.app** to **Applications**.
 3. A notarized build opens normally. If Gatekeeper says the developer cannot be verified, that zip was not notarized: **Right-click → Open** once, or `xattr -cr /Applications/V2Open.app`.
 
-Pre-release zips for both architectures are the **`V2Open-macos-arm64`** and **`V2Open-macos-x86_64`** artifacts on [Actions](https://github.com/DinonowDev/v2open/actions) (14-day retention). Maintainers: [docs/release.md](docs/release.md).
+### Android
+
+1. From [GitHub Releases](https://github.com/DinonowDev/v2open/releases/latest), download the APK for your phone:
+   - Most phones (64-bit): `V2Open-*-android-arm64-v8a.apk`
+   - Older 32-bit phones: `V2Open-*-android-armeabi-v7a.apk`
+   - Not sure: `V2Open-*-android-universal.apk` (works on every phone, larger)
+   - Emulators / x86 Chromebooks: `V2Open-*-android-x86_64.apk`
+2. Open the APK and allow **Install unknown apps** for your browser or file manager when Android asks.
+3. Open V2Open, import a config, tap **Connect** and allow the VPN request.
+
+Needs Android 8.0 (API 26) or later. Later updates install over the old app (same signing key); the app checks GitHub Releases and downloads the right APK for your phone. Source and build steps: [mobile/android/README.md](mobile/android/README.md).
+
+### Pre-release builds
+
+Every push to `production` builds both platforms on [Actions](https://github.com/DinonowDev/v2open/actions): **`V2Open-macos-arm64`** and **`V2Open-macos-x86_64`** ([CI](https://github.com/DinonowDev/v2open/actions/workflows/ci.yml)), and **`V2Open-android`** with the four APKs ([Android](https://github.com/DinonowDev/v2open/actions/workflows/android.yml)). Artifacts are kept 14 days and need a GitHub login to download. Maintainers: [docs/release.md](docs/release.md).
 
 Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
 | **Current version** | `1.5.2` (build `13`) — see [`VERSION`](VERSION) |
-| **Platform** | macOS 13+ (Apple Silicon and Intel) |
-| **UI** | SwiftUI desktop client |
+| **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) |
+| **UI** | SwiftUI desktop client · Jetpack Compose Android app |
 | **Core** | Rust `v2core` static library |
-| **Engines** | Bundled `sing-box` and `xray` |
+| **Engines** | Bundled `sing-box` and `xray` (Android: sing-box `libbox` + `libxray`) |
 | **Source** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
 | **License** | MIT ([LICENSE](LICENSE); third-party: [NOTICE](NOTICE)) |
 | **Author** | Amirhossein Rezaei |
@@ -60,6 +80,12 @@ Persian overview: [README.fa.md](README.fa.md)
 | --- | --- |
 | ![Speed test — gauge and HTTP mode](docs/screenshots/speed-test.png) | ![Settings — routing, DNS, tunnel, proxy](docs/screenshots/settings.png) |
 
+### Android
+
+| Home | Configs | Speed | Settings |
+| --- | --- | --- | --- |
+| ![Android Home — connect, live speeds, Smart Connect](docs/screenshots/android-home.png) | ![Android Configs — groups, ping, share](docs/screenshots/android-configs.png) | ![Android Speed test](docs/screenshots/android-speed.png) | ![Android Settings](docs/screenshots/android-settings.png) |
+
 ---
 
 ## What it does
@@ -73,6 +99,7 @@ Persian overview: [README.fa.md](README.fa.md)
 - Local backups, password-locked `.v2box` packages, optional iCloud sync.
 - Menu bar icon to connect, disconnect, and switch servers without keeping the window open.
 - Update check against GitHub Releases, with download and install inside the app.
+- Android: the same configs, routing, DNS, WARP, Xray and backups as the Mac, plus per-app VPN, Quick Settings tile, home-screen widget, launcher shortcuts, always-on VPN, start on boot and automation intents (Tasker, MacroDroid). Status per screen: [mobile/android/README.md](mobile/android/README.md).
 - Ten UI languages: English, فارسی, العربية, Indonesia, Русский, Türkçe, Українська, Tiếng Việt, 中文, 简体中文.
 
 You are responsible for the configs you import and for complying with the laws of your country. See in-app Terms and Privacy under **Settings → About**.
@@ -81,11 +108,15 @@ You are responsible for the configs you import and for complying with the laws o
 
 ## Requirements
 
+Mac app:
+
 - macOS 13.0 or later
 - Xcode Command Line Tools (`xcrun`, `swiftc`)
 - [Rust](https://rustup.rs) / Cargo (stable)
 - Bundled engine binaries in `binaries/macos/` (`sing-box`, `sing-box-naive` for NaiveProxy, `xray`, `masterdns`, `dnstt-client`, `pingtunnel`, plus `geoip.dat` / `geosite.dat`)
 - For live reload: `fswatch` (`brew install fswatch`)
+
+Android app: Android SDK (API 36), NDK, JDK 17+, Go (for `libbox` / `libxray`) and Rust with the Android targets. See [mobile/android/README.md](mobile/android/README.md).
 
 VPN mode needs a signed Network Extension. Unsigned `V2Open-Dev.app` falls back to starting the core process directly (proxy / local engine, not a full system tunnel).
 
@@ -114,6 +145,15 @@ Useful debug commands:
 ./dev-macos.sh clean
 ```
 
+Android:
+
+```bash
+cd mobile/android
+./build-core.sh && ./build-libbox.sh && ./build-xray.sh   # native libraries (once per engine version)
+./gradlew assembleDebug                                    # app/build/outputs/apk/debug/app-debug.apk
+./build-release.sh                                         # release APKs per ABI + universal in dist/
+```
+
 Runtime data lives in `~/Library/Application Support/V2Open/` (`library.json`, `config.json`, `core.log`, rulesets). Dev UI logs also go to `dev-logs/runtime.log` in the repo.
 
 ---
@@ -122,6 +162,7 @@ Runtime data lives in `~/Library/Application Support/V2Open/` (`library.json`, `
 
 ```
 macos-app/          SwiftUI app, Packet Tunnel extension, locales, icons
+mobile/android/     Android app (Kotlin + Compose, VpnService, libbox)
 native/core/        Rust library v2core (parser, builder, RPC, sidecars)
 binaries/macos/     Bundled engines and geo databases
 assets/             Fonts, routing presets, rulesets
@@ -153,6 +194,7 @@ CHANGELOG.md        User-facing history
 | [docs/release.md](docs/release.md) | Cut a release |
 | [docs/binaries.md](docs/binaries.md) | Bundled engines and how to replace them |
 | [docs/signing.md](docs/signing.md) | Codesign and Packet Tunnel |
+| [mobile/android/README.md](mobile/android/README.md) | Android app: build, status, layout |
 | [docs/github.md](docs/github.md) | Protect `main` and repo settings |
 | [NOTICE](NOTICE) | Third-party licenses |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute (required reading) |
@@ -168,10 +210,10 @@ CHANGELOG.md        User-facing history
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Short version:
 
-1. Branch from `main` with the right prefix (`feature/`, `fix/`, `docs/`, …).
+1. Branch from `dev` with the right prefix (`feature/`, `fix/`, `docs/`, …).
 2. Keep the change focused. Update docs, locales, tests, and changelog in the same PR.
 3. If the change is user-facing, bump the version and build according to SemVer.
-4. Open a PR against `main` using the template. Do not merge your own PR without review when another reviewer is available.
+4. Open a PR against `dev` (`fix/*` against `stage`) using the template. Do not merge your own PR without review when another reviewer is available.
 
 Full workflow, branch naming, and review expectations: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Documentation index: **[docs/README.md](docs/README.md)**.
 

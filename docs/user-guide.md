@@ -4,6 +4,14 @@ V2Open is a local catalog + engine runner. It does not provide VPN servers.
 
 Default language is Persian (`settings.language = fa`). Switch under **Settings → Language**.
 
+V2Open runs on **macOS** (13+) and **Android** (8.0+). Both apps use the same core, settings keys and library format, so this guide covers both; Android differences are marked **Android**.
+
+## Install
+
+- **macOS** — download `V2Open-*-macos-arm64.zip` (Apple Silicon) or `…-x86_64.zip` (Intel) from [GitHub Releases](https://github.com/DinonowDev/v2open/releases/latest), unzip and move **V2Open.app** to Applications.
+- **Android** — download the APK from the same release: `V2Open-*-android-arm64-v8a.apk` for most phones, `…-armeabi-v7a.apk` for older 32-bit phones, `…-universal.apk` if unsure (`…-x86_64.apk` for emulators). Open it, allow **Install unknown apps** for the browser or file manager, then open V2Open and allow the VPN request on the first connect. Updates install over the old app because every release is signed with the same key; the app checks for them at launch (`app_update_check`) and offers the APK that matches the phone.
+- **Test builds** — every push to `production` uploads `V2Open-macos-arm64`, `V2Open-macos-x86_64` and `V2Open-android` artifacts on [Actions](https://github.com/DinonowDev/v2open/actions) (14 days, GitHub login needed).
+
 ---
 
 ## Tabs

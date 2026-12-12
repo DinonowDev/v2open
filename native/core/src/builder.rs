@@ -263,6 +263,125 @@ fn app_domain_rules(settings: &Value, names: &[String]) -> Vec<Value> {
     out
 }
 
+/// Adds each site rule's service to it: a site the user set (chatgpt.com → VPN) also covers the
+/// other domains of the smallest `geosite.dat` group that lists it (openai.com, oaistatic.com, …),
+/// so pages that load from a CDN or API domain work too. The added entries go after all of the
+/// user's own, so an explicit entry for one of them still wins. A group that the user's sites pull
+/// both ways (chatgpt.com → VPN, openai.com → Direct) is ambiguous and adds nothing.
+/// Returns `per_app_domains` as built.
+pub fn with_related_sites(per_app_domains: &Value, groups: &[crate::geosite::Group]) -> Value {
+    let Some(apps) = per_app_domains.as_object() else { return per_app_domains.clone() };
+    let mut out = serde_json::Map::new();
+    for (app, entries) in apps {
+        let Some(list) = entries.as_array() else {
+            out.insert(app.clone(), entries.clone());
+            continue;
+        };
+        let mut seen: std::collections::HashSet<String> = list
+            .iter()
+            .map(|e| normalize_domain(e["value"].as_str().unwrap_or("")))
+            .collect();
+        // Each service group the user's sites belong to, with the actions they give it.
+        let mut pulled: Vec<(&crate::geosite::Group, Vec<&str>)> = Vec::new();
+        for entry in list {
+            if entry["enabled"].as_bool() == Some(false) || !matches!(entry["match"].as_str().unwrap_or("suffix"), "suffix" | "domain" | "full") {
+                continue;
+            }
+            let action = match entry["action"].as_str().unwrap_or("proxy") {
+                "direct" => "direct",
+                "block" => "block",
+                _ => "proxy",
+            };
+            let host = normalize_domain(entry["value"].as_str().unwrap_or(""));
+            let Some(group) = crate::geosite::service_group(groups, &host) else { continue };
+            match pulled.iter_mut().find(|(g, _)| g.code == group.code) {
+                Some((_, actions)) if !actions.contains(&action) => actions.push(action),
+                Some(_) => {}
+                None => pulled.push((group, vec![action])),
+            }
+        }
+        let mut related = Vec::new();
+        for (group, actions) in pulled {
+            let [action] = actions.as_slice() else { continue };
+            for item in &group.entries {
+                if seen.insert(item.value.clone()) {
+                    related.push(json!({
+                        "value": item.value,
+                        "match": item.kind.as_setting(),
+                        "action": action,
+                        "related": group.code
+                    }));
+                }
+            }
+        }
+        let mut merged = list.clone();
+        merged.extend(related);
+        out.insert(app.clone(), Value::Array(merged));
+    }
+    Value::Object(out)
+}
+
+/// Apps in the list that send at least one site through the VPN (`per_app_domains` entry with
+/// action `proxy`).
+fn apps_with_vpn_sites(settings: &Value, names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| {
+            lookup_ci(&settings["per_app_domains"], name)
+                .and_then(|v| v.as_array())
+                .map(|entries| {
+                    entries.iter().any(|e| {
+                        e["enabled"].as_bool() != Some(false)
+                            && e["action"].as_str().unwrap_or("proxy") == "proxy"
+                            && !normalize_domain(e["value"].as_str().unwrap_or("")).is_empty()
+                    })
+                })
+                .unwrap_or(false)
+        })
+        .cloned()
+        .collect()
+}
+
+/// DNS rules for site rules: a site that goes through the VPN must also be resolved through it.
+/// An excluded browser asks the system's DNS itself, and a filtering resolver (Shecan and the
+/// like) answers a blocked or sanctioned site with its own server's IP. The connection then went
+/// through the VPN to that IP and failed: the router only uses the sniffed name to pick the
+/// rule, not to dial. Sites set to VPN resolve with `dns-remote`, sites set to Direct with
+/// `direct_server`.
+fn app_site_dns_rules(settings: &Value, names: &[String], direct_server: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    for name in names {
+        let Some(entries) = lookup_ci(&settings["per_app_domains"], name).and_then(|v| v.as_array()) else { continue };
+        for mut rule in site_rules(entries, "process_path_regex", json!(app_path_patterns(name, settings))) {
+            let server = match rule["outbound"].as_str() {
+                Some("proxy") => "dns-remote",
+                Some("direct") => direct_server,
+                _ => continue,
+            };
+            let obj = rule.as_object_mut().unwrap();
+            obj.remove("outbound");
+            obj.insert("server".into(), json!(server));
+            out.push(rule);
+        }
+    }
+    out
+}
+
+/// The system's own DNS (`_system_dns`, read with `scutil --dns` when connecting) as a direct
+/// `dns-system` server, so an excluded app keeps the resolver it would use without the VPN.
+/// Loopback and the tunnel's own addresses are skipped.
+fn system_dns_server(settings: &Value) -> Option<Value> {
+    let ip = settings["_system_dns"].as_array()?.iter().filter_map(|v| v.as_str()).find_map(|raw| {
+        let ip: std::net::IpAddr = raw.trim().parse().ok()?;
+        let tunnel = match ip {
+            std::net::IpAddr::V4(v4) => v4.octets()[..3] == [172, 19, 0],
+            std::net::IpAddr::V6(v6) => v6.segments()[0] == 0xfdfe,
+        };
+        (!ip.is_loopback() && !ip.is_unspecified() && !tunnel).then(|| ip.to_string())
+    })?;
+    Some(json!({"type":"udp","tag":"dns-system","server": ip,"server_port":53}))
+}
+
 /// One app's site rules (`per_app_domains` entries) as route rules matched by `key: matcher`:
 /// `process_path_regex` on the Mac, `package_name` on Android. Neighbouring entries with the same
 /// action share a rule; `block` becomes `reject`.
@@ -273,7 +392,9 @@ pub(crate) fn site_rules(entries: &[Value], key: &str, matcher: Value) -> Vec<Va
         if entry["enabled"].as_bool() == Some(false) {
             continue;
         }
-        let value = normalize_domain(entry["value"].as_str().unwrap_or(""));
+        let raw = entry["value"].as_str().unwrap_or("");
+        // Regex entries come from a service group (`with_related_sites`), not from what a user typed.
+        let value = if entry["match"].as_str() == Some("regex") { raw.trim().to_string() } else { normalize_domain(raw) };
         if value.is_empty() {
             continue;
         }
@@ -285,6 +406,7 @@ pub(crate) fn site_rules(entries: &[Value], key: &str, matcher: Value) -> Vec<Va
         let field = match entry["match"].as_str().unwrap_or("suffix") {
             "domain" | "full" => "domain",
             "keyword" => "domain_keyword",
+            "regex" => "domain_regex",
             _ => "domain_suffix",
         };
         if action != last_action {
@@ -917,9 +1039,12 @@ fn dns(settings: &Value, rules_dir: &Path) -> Value {
     let patterns = process_path_patterns(&settings, &names);
     let mut dns_final = if settings["final"].as_str() == Some("direct") { "dns-direct" } else { "dns-remote" };
     // On macOS most lookups arrive from mDNSResponder, so these only catch apps that resolve on their own.
+    let per_app_on = matches!(settings["per_app_mode"].as_str(), Some("exclude" | "include")) && !names.is_empty();
+    let system = if per_app_on { system_dns_server(&settings) } else { None };
+    let outside = if system.is_some() { "dns-system" } else { "dns-direct" };
     match settings["per_app_mode"].as_str().unwrap_or("off") {
         "exclude" if !names.is_empty() => {
-            rules.insert(app_slot, json!({"process_path_regex": patterns, "action":"route", "server":"dns-direct"}));
+            rules.insert(app_slot, json!({"process_path_regex": patterns, "action":"route", "server": outside}));
         }
         "include" if !names.is_empty() => {
             rules.insert(app_slot, json!({"process_path_regex": patterns, "action":"route", "server":"dns-remote"}));
@@ -927,7 +1052,16 @@ fn dns(settings: &Value, rules_dir: &Path) -> Value {
         }
         _ => {}
     }
+    if per_app_on {
+        // Site rules come before the app-wide rule so a site overrides its app.
+        for (offset, rule) in app_site_dns_rules(&settings, &names, outside).into_iter().enumerate() {
+            rules.insert(app_slot + offset, rule);
+        }
+    }
     let mut servers = vec![domestic, remote];
+    if let Some(system) = system {
+        servers.push(system);
+    }
     if settings["dns_disable_fallback"].as_bool().unwrap_or(false) {
         dns_final = if settings["final"].as_str() == Some("direct") { "dns-direct" } else { "dns-remote" };
     }
@@ -1023,6 +1157,14 @@ fn route(settings: &Value, rules: &[Value], rules_dir: &Path, mode: &str, pipe: 
     let names = if matches!(per_app, "include" | "exclude") { process_names(settings) } else { Vec::new() };
     let patterns = process_path_patterns(settings, &names);
     route_rules.extend(app_domain_rules(settings, &names));
+    if per_app == "exclude" && (mode == "tun" || settings["sniffing"].as_bool().unwrap_or(true)) {
+        // An excluded app's DNS normally skips sing-box. An app with VPN sites hands its lookups to
+        // sing-box instead, so those sites resolve through the VPN (see `app_site_dns_rules`).
+        let with_sites = apps_with_vpn_sites(settings, &names);
+        if !with_sites.is_empty() {
+            route_rules.push(json!({"action":"hijack-dns","protocol":"dns","process_path_regex": process_path_patterns(settings, &with_sites)}));
+        }
+    }
     if per_app == "exclude" && !names.is_empty() {
         route_rules.push(json!({"action":"route","outbound":"direct","process_path_regex": patterns.clone()}));
     }
@@ -1300,6 +1442,145 @@ mod tests {
 
     fn per_app_rules(settings: &Value) -> Vec<Value> {
         route(settings, &[], Path::new("/nonexistent-rules"), "tun", false).unwrap().0
+    }
+
+    /// Chrome excluded, two sites through the VPN, system DNS is a filtering resolver (Shecan).
+    fn excluded_chrome_with_vpn_sites() -> Value {
+        json!({
+            "per_app_mode": "exclude",
+            "per_app_text": "Google Chrome",
+            "per_app_paths": {"Google Chrome": "/Applications/Google Chrome.app"},
+            "per_app_domains": {"Google Chrome": [
+                {"value": "chatgpt.com", "match": "suffix", "action": "proxy"},
+                {"value": "x.com", "match": "suffix", "action": "proxy"},
+                {"value": "bank.example", "match": "suffix", "action": "direct"}
+            ]},
+            "_system_dns": ["127.0.0.1", "172.19.0.2", "178.22.122.101", "185.51.200.1"]
+        })
+    }
+
+    #[test]
+    fn related_sites_follow_their_site() {
+        let groups = crate::geosite::parse(&crate::geosite::tests::sample()).unwrap();
+        let domains = json!({"Google Chrome": [
+            {"value": "https://chatgpt.com/c/1", "action": "proxy"},
+            {"value": "x.com", "match": "suffix", "action": "proxy", "enabled": false},
+            {"value": "unknown.example", "action": "proxy"}
+        ]});
+        let built = with_related_sites(&domains, &groups);
+        let list = built["Google Chrome"].as_array().unwrap();
+        assert_eq!(&list[..3], domains["Google Chrome"].as_array().unwrap().as_slice(), "the user's entries stay first, unchanged");
+        let added: Vec<_> = list[3..].iter().map(|e| (e["value"].as_str().unwrap(), e["match"].as_str().unwrap(), e["action"].as_str().unwrap())).collect();
+        assert_eq!(added, vec![
+            ("openai.com", "suffix", "proxy"),
+            ("oaistatic.com", "suffix", "proxy"),
+            ("openaicom.imgix.net", "domain", "proxy"),
+            ("^chatgpt-async-\\S+\\.azure\\.com$", "regex", "proxy"),
+        ], "chatgpt.com brings the rest of OpenAI; a disabled x.com adds nothing");
+
+        let mut settings = excluded_chrome_with_vpn_sites();
+        settings["per_app_domains"] = built;
+        let rules = per_app_rules(&settings);
+        let vpn = rules.iter().find(|r| r["outbound"] == "proxy" && r["domain_suffix"].as_array().map_or(false, |d| d.contains(&json!("oaistatic.com")))).unwrap();
+        assert_eq!(vpn["domain"], json!(["openaicom.imgix.net"]));
+        assert_eq!(vpn["domain_regex"], json!(["^chatgpt-async-\\S+\\.azure\\.com$"]));
+        let doc = dns(&settings, Path::new("/nonexistent-rules"));
+        assert!(doc["rules"].as_array().unwrap().iter().any(|r| r["server"] == "dns-remote" && r["domain_suffix"].as_array().map_or(false, |d| d.contains(&json!("oaistatic.com")))), "related sites resolve through the VPN too");
+    }
+
+    /// The geosite.dat bundled with the app: chatgpt.com and x.com pull in OpenAI and Twitter, and the
+    /// built config (with the data's real regexes) passes `sing-box check`.
+    #[test]
+    fn bundled_geosite_expands_real_sites_and_passes_sing_box_check() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (Ok(bytes), singbox) = (std::fs::read(root.join("binaries/macos/geosite.dat")), root.join("binaries/macos/sing-box")) else {
+            eprintln!("skip: no bundled geosite.dat");
+            return;
+        };
+        let groups = crate::geosite::parse(&bytes).expect("bundled geosite.dat parses");
+        let mut settings = excluded_chrome_with_vpn_sites();
+        settings["per_app_domains"] = with_related_sites(&settings["per_app_domains"], &groups);
+        let chrome: Vec<_> = settings["per_app_domains"]["Google Chrome"].as_array().unwrap().iter().filter_map(|e| e["value"].as_str()).collect();
+        for related in ["openai.com", "oaistatic.com", "oaiusercontent.com", "twimg.com", "t.co"] {
+            assert!(chrome.contains(&related), "{related} missing from {chrome:?}");
+        }
+        assert!(chrome.len() < 120, "only the two services, not an umbrella list: {}", chrome.len());
+        if !singbox.exists() {
+            return;
+        }
+        let node = crate::parser::parse_link("vless://b1a2c3d4-1111-2222-3333-444455556666@example.com:443?encryption=none&security=tls&sni=example.com&type=tcp#Demo").unwrap();
+        let config = build_config(&settings, &[node], &[], Path::new("/nonexistent-rules"), "tun").unwrap();
+        let file = std::env::temp_dir().join(format!("v2open-related-{}.json", std::process::id()));
+        std::fs::write(&file, serde_json::to_string(&config).unwrap()).unwrap();
+        let check = std::process::Command::new(&singbox).args(["check", "-c"]).arg(&file).output().unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    }
+
+    #[test]
+    fn a_service_pulled_both_ways_adds_nothing() {
+        let groups = crate::geosite::parse(&crate::geosite::tests::sample()).unwrap();
+        let domains = json!({"Arc": [
+            {"value": "chatgpt.com", "action": "proxy"},
+            {"value": "openai.com", "action": "direct"},
+            {"value": "x.com", "action": "proxy"}
+        ]});
+        let built = with_related_sites(&domains, &groups);
+        let values: Vec<_> = built["Arc"].as_array().unwrap().iter().map(|e| e["value"].as_str().unwrap()).collect();
+        assert_eq!(values, vec!["chatgpt.com", "openai.com", "x.com", "twimg.com", "t.co"], "OpenAI is ambiguous, Twitter is not");
+        assert_eq!(with_related_sites(&json!({}), &groups), json!({}));
+    }
+
+    #[test]
+    fn excluded_app_with_vpn_sites_hands_its_dns_to_singbox() {
+        // Chrome resolves on its own; excluded, its lookups went straight to the system resolver,
+        // which answered chatgpt.com with its own proxy IP, and the VPN connection to it failed.
+        let rules = per_app_rules(&excluded_chrome_with_vpn_sites());
+        let hijack = rules.iter().position(|r| r["action"] == "hijack-dns" && r.get("process_path_regex").is_some()).expect("app DNS hijack");
+        let exclude = rules.iter().position(|r| r["outbound"] == "direct" && r.get("domain_suffix").is_none() && r.get("process_path_regex").is_some()).unwrap();
+        assert!(hijack < exclude, "the app's DNS is taken before the app-wide direct rule: {rules:#?}");
+        assert_eq!(rules[hijack]["protocol"], "dns");
+
+        // No VPN sites: an excluded app's DNS still skips sing-box.
+        let mut plain = excluded_chrome_with_vpn_sites();
+        plain["per_app_domains"] = json!({"Google Chrome": [{"value": "bank.example", "action": "direct"}]});
+        assert!(!per_app_rules(&plain).iter().any(|r| r["action"] == "hijack-dns" && r.get("process_path_regex").is_some()));
+    }
+
+    #[test]
+    fn vpn_sites_resolve_remotely_and_the_rest_of_the_app_keeps_system_dns() {
+        let doc = dns(&excluded_chrome_with_vpn_sites(), Path::new("/nonexistent-rules"));
+        let rules = doc["rules"].as_array().unwrap();
+        let vpn = rules.iter().position(|r| r["server"] == "dns-remote" && r["domain_suffix"] == json!(["chatgpt.com", "x.com"])).expect("VPN sites resolve through the VPN");
+        let direct = rules.iter().position(|r| r["server"] == "dns-system" && r["domain_suffix"] == json!(["bank.example"])).expect("direct site");
+        let app = rules.iter().position(|r| r["server"] == "dns-system" && r.get("domain_suffix").is_none()).expect("rest of the app");
+        assert!(vpn < app && direct < app, "site rules before the app-wide rule: {rules:#?}");
+        assert!(rules[vpn]["process_path_regex"].as_array().unwrap().iter().any(|p| p == "(?i)/Google Chrome\\.app/"));
+        let system = doc["servers"].as_array().unwrap().iter().find(|s| s["tag"] == "dns-system").expect("dns-system server");
+        assert_eq!(system["server"], "178.22.122.101", "loopback and tunnel addresses are skipped");
+        assert!(system.get("detour").is_none(), "system DNS goes direct");
+    }
+
+    #[test]
+    fn without_system_dns_sites_fall_back_to_the_direct_server() {
+        let mut settings = excluded_chrome_with_vpn_sites();
+        settings["_system_dns"] = json!(["127.0.0.1"]);
+        let doc = dns(&settings, Path::new("/nonexistent-rules"));
+        assert!(!doc["servers"].as_array().unwrap().iter().any(|s| s["tag"] == "dns-system"));
+        assert!(doc["rules"].as_array().unwrap().iter().any(|r| r["server"] == "dns-direct" && r["domain_suffix"] == json!(["bank.example"])));
+    }
+
+    #[test]
+    fn included_app_direct_sites_resolve_outside_the_vpn() {
+        let mut settings = excluded_chrome_with_vpn_sites();
+        settings["per_app_mode"] = json!("include");
+        let doc = dns(&settings, Path::new("/nonexistent-rules"));
+        let rules = doc["rules"].as_array().unwrap();
+        let direct = rules.iter().position(|r| r["server"] == "dns-system" && r["domain_suffix"] == json!(["bank.example"])).unwrap();
+        let app = rules.iter().position(|r| r["server"] == "dns-remote" && r.get("domain_suffix").is_none() && r.get("process_path_regex").is_some()).unwrap();
+        assert!(direct < app);
+        // Included apps already hand all DNS to sing-box; no extra per-app hijack.
+        assert!(!per_app_rules(&settings).iter().any(|r| r["action"] == "hijack-dns" && r.get("process_path_regex").is_some()));
     }
 
     #[test]

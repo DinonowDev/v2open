@@ -54,9 +54,14 @@ fn mobile_config_errors() {
     let (mut core, dir) = open_core();
     let err = core.call("mobile_config", &json!({})).unwrap_err();
     assert_eq!(err, "no profile");
-    let ids = import_links(&mut core, &["naive+https://user:pass@example.com:443#Naive"]);
-    assert_eq!(ids.len(), 1);
-    let err = core.call("mobile_config", &json!({"id": ids[0]})).unwrap_err();
+    // NaiveProxy runs in libbox (`with_naive_outbound`) now.
+    let ids = import_links(&mut core, &["naive+https://user:pass@example.com:443#Naive", "dnstt://0000000000000000000000000000000000000000000000000000000000000000@t.example.com#DNSTT"]);
+    assert_eq!(ids.len(), 2);
+    let naive = core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
+    let config: serde_json::Value = serde_json::from_str(naive["config"].as_str().unwrap()).unwrap();
+    assert!(config["outbounds"].as_array().unwrap().iter().any(|o| o["type"] == "naive"), "{config}");
+    // A helper sidecar without its helper (no `tools_dir`) is still unsupported.
+    let err = core.call("mobile_config", &json!({"id": ids[1]})).unwrap_err();
     assert_eq!(err, "this config type is not supported on mobile yet");
     cleanup(&dir);
 }

@@ -605,6 +605,269 @@ fn clean(line: &str) -> String {
     text.to_string()
 }
 
+/// The `openvpn-client` endpoint of sing-box (built with `with_openvpn`) for the same profile: the
+/// mobile apps run OpenVPN inside libbox (userspace, no root, no second tun) instead of the Mac's
+/// root `openvpn` sidecar. Only the allowlisted directives are read; routes stay with V2Open:
+/// pushed routes are ignored and every connection the router sends to the endpoint goes into it.
+pub fn singbox_client(profile: &Value, tag: &str) -> Result<Value, String> {
+    let text = config_text(profile);
+    if text.trim().is_empty() {
+        return Err("this OpenVPN profile has no config; import the .ovpn file again".into());
+    }
+    let p = parse(&text);
+    let tap = first(&p, "dev").and_then(|v| v.first()).map(|d| d.to_ascii_lowercase().starts_with("tap")).unwrap_or(false)
+        || first(&p, "dev-type").and_then(|v| v.first()).map(|v| v.eq_ignore_ascii_case("tap")).unwrap_or(false);
+    if tap {
+        return Err("OpenVPN TAP (layer 2) configs are not supported".into());
+    }
+    for directive in ["tls-auth", "tls-crypt", "tls-crypt-v2", "ca", "cert", "key", "secret"] {
+        if let Some(args) = first(&p, directive) {
+            let file = args.first().map(|s| s.as_str()).unwrap_or("");
+            if !file.is_empty() && !file.eq_ignore_ascii_case("[inline]") && !p.blocks.iter().any(|(t, _)| t == directive) {
+                return Err(format!("the OpenVPN config points to the file \"{file}\" for {directive}; import the .ovpn from its folder so V2Open can include it"));
+            }
+        }
+    }
+    if first(&p, "pkcs12").is_some() || p.blocks.iter().any(|(t, _)| t == "pkcs12") {
+        return Err("OpenVPN PKCS#12 (.p12) configs are not supported on mobile; use a config with inline <cert> and <key>".into());
+    }
+    let block = |tag: &str| p.blocks.iter().find(|(t, _)| t == tag).map(|(_, body)| body.trim().to_string());
+    let arg = |key: &str, index: usize| first(&p, key).and_then(|v| v.get(index)).cloned();
+    let static_key = block("secret");
+    if static_key.is_none() && block("ca").is_none() && !has(&p, "peer-fingerprint") {
+        return Err("the OpenVPN config has no CA certificate".into());
+    }
+    let mut remotes = remotes_of(&p);
+    // The editor can change the server of an imported profile: the stored address wins over the file's first remote.
+    let address = profile.get("address").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if !address.is_empty() && remotes.first().map(|r| r.host != address).unwrap_or(true) {
+        let port = profile.get("port").and_then(|v| v.as_u64()).unwrap_or(1194).min(65535) as u16;
+        let proto = profile.get("network").and_then(|v| v.as_str()).unwrap_or("udp").to_string();
+        remotes.insert(0, Remote { host: address, port, proto });
+    }
+    if remotes.is_empty() {
+        return Err("could not resolve the OpenVPN server address".into());
+    }
+    let network = |proto: &str| -> &'static str {
+        let proto = proto.to_ascii_lowercase();
+        let tcp = proto.starts_with("tcp");
+        match (tcp, proto.contains('6'), proto.contains('4')) {
+            (true, true, _) => "tcp6",
+            (true, _, true) => "tcp4",
+            (true, _, _) => "tcp",
+            (false, true, _) => "udp6",
+            (false, _, true) => "udp4",
+            _ => "udp",
+        }
+    };
+    let mut node = json!({
+        "type": "openvpn-client",
+        "tag": tag,
+        "auth_retry": "none",
+        // V2Open does the routing: ignore pushed routes, accept every destination sing-box hands over.
+        "route_no_pull": true,
+        "redirect_gateway": true,
+        "redirect_gateway_flags": ["def1"],
+    });
+    // sing-box takes either one `server` or a `servers` list, never both.
+    if remotes.len() == 1 {
+        node["server"] = json!(remotes[0].host);
+        node["server_port"] = json!(remotes[0].port);
+        node["network"] = json!(network(&remotes[0].proto));
+    } else {
+        let servers: Vec<Value> = remotes.iter().map(|r| json!({"server": r.host, "server_port": r.port, "network": network(&r.proto)})).collect();
+        node["servers"] = json!(servers);
+        if has(&p, "remote-random") {
+            node["remote_random"] = json!(true);
+        }
+    }
+    let user = profile.get("username").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let user = if user.is_empty() { p.user.clone() } else { user };
+    let pass = profile.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let pass = if pass.is_empty() { p.pass.clone() } else { pass };
+    if has(&p, "auth-user-pass") && user.is_empty() {
+        return Err("this OpenVPN server needs a username and password; add them in the profile editor".into());
+    }
+    if !user.is_empty() {
+        node["username"] = json!(user);
+        node["password"] = json!(pass);
+    }
+    let key_direction = arg("key-direction", 0).or_else(|| arg("tls-auth", 1)).or_else(|| arg("secret", 1));
+    let direction = key_direction.as_deref().and_then(|d| match d {
+        "0" => Some("server"),
+        "1" => Some("client"),
+        _ => None,
+    });
+    if let Some(secret) = static_key {
+        node["mode"] = json!("static_key");
+        node["static_key"] = json!([secret]);
+        // Static-key tunnels have no server push: `ifconfig <local> <remote>` gives the addresses.
+        let (Some(local), Some(peer)) = (arg("ifconfig", 0), arg("ifconfig", 1)) else {
+            return Err("this static-key OpenVPN config has no ifconfig line".into());
+        };
+        node["address"] = json!([format!("{local}/32")]);
+        node["peer_address"] = json!(peer);
+        // No server push in static-key mode, so none of the pull or user/password options apply.
+        if let Some(o) = node.as_object_mut() {
+            for key in ["username", "password", "auth_retry", "route_no_pull", "redirect_gateway", "redirect_gateway_flags"] {
+                o.remove(key);
+            }
+        }
+        if let Some(d) = direction {
+            node["key_direction"] = json!(d);
+        }
+    } else {
+        node["mode"] = json!("tls");
+        let mut tls = json!({});
+        if let Some(ca) = block("ca") {
+            tls["certificate"] = json!([ca]);
+        }
+        if let Some(cert) = block("cert") {
+            let mut chain = cert;
+            if let Some(extra) = block("extra-certs") {
+                chain = format!("{chain}\n{extra}");
+            }
+            tls["client_certificate"] = json!([chain]);
+        }
+        if let Some(key) = block("key") {
+            tls["client_key"] = json!([key]);
+        }
+        let fingerprints: Vec<String> = block("peer-fingerprint")
+            .map(|b| b.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+            .or_else(|| first(&p, "peer-fingerprint").map(|v| v.clone()))
+            .unwrap_or_default();
+        if !fingerprints.is_empty() {
+            tls["peer_fingerprint"] = json!(fingerprints);
+        }
+        if let Some(v) = arg("remote-cert-tls", 0).filter(|v| v == "server" || v == "client") {
+            tls["remote_certificate_tls"] = json!(v);
+        }
+        if let Some(v) = arg("ns-cert-type", 0).filter(|v| v == "server" || v == "client") {
+            tls["ns_certificate_type"] = json!(v);
+        }
+        if let Some(ku) = first(&p, "remote-cert-ku").filter(|v| !v.is_empty()) {
+            tls["remote_certificate_ku"] = json!(ku);
+        }
+        if let Some(eku) = arg("remote-cert-eku", 0) {
+            tls["remote_certificate_eku"] = json!(eku);
+        }
+        if let Some(name) = arg("verify-x509-name", 0) {
+            tls["server_name"] = json!(name);
+            let kind = arg("verify-x509-name", 1).unwrap_or_else(|| "subject".into());
+            if matches!(kind.as_str(), "subject" | "name" | "name-prefix") {
+                tls["server_name_type"] = json!(kind);
+            }
+        }
+        for (key, field) in [("tls-version-min", "version_min"), ("tls-version-max", "version_max")] {
+            if let Some(v) = arg(key, 0).filter(|v| matches!(v.as_str(), "1.0" | "1.1" | "1.2" | "1.3")) {
+                tls[field] = json!(v);
+            }
+        }
+        if let Some(v) = arg("tls-cert-profile", 0).filter(|v| matches!(v.as_str(), "legacy" | "preferred" | "insecure" | "suiteb")) {
+            tls["certificate_profile"] = json!(v);
+        }
+        if let Some(v) = arg("tls-cipher", 0) {
+            tls["cipher"] = json!(v);
+        }
+        if let Some(v) = arg("tls-groups", 0) {
+            tls["groups"] = json!(v);
+        }
+        for (directive, kind) in [("tls-auth", "tls_auth"), ("tls-crypt", "tls_crypt"), ("tls-crypt-v2", "tls_crypt_v2")] {
+            if let Some(key) = block(directive) {
+                let mut wrap = json!({"type": kind, "key": [key]});
+                if directive == "tls-auth" {
+                    if let Some(d) = direction {
+                        wrap["direction"] = json!(d);
+                    }
+                }
+                tls["control_wrap"] = wrap;
+                break;
+            }
+        }
+        node["tls"] = tls;
+    }
+    let static_mode = node["mode"] == "static_key";
+    if static_mode {
+        // sing-box takes `cipher` (and needs `address`) only in static-key mode, the data-cipher
+        // options only in TLS mode.
+        if let Some(v) = arg("cipher", 0) {
+            node["cipher"] = json!(v);
+        }
+    } else {
+        let data_ciphers = arg("data-ciphers", 0).or_else(|| arg("ncp-ciphers", 0));
+        if let Some(v) = data_ciphers {
+            node["data_ciphers"] = json!(v.split(':').filter(|c| !c.is_empty()).collect::<Vec<_>>());
+        }
+        // As in OpenVPN 2.5+, a TLS config's `cipher` is the fallback for servers that do not negotiate.
+        if let Some(v) = arg("data-ciphers-fallback", 0).or_else(|| arg("cipher", 0)) {
+            node["data_ciphers_fallback"] = json!(v);
+        }
+    }
+    if let Some(v) = arg("auth", 0) {
+        node["auth"] = json!(v);
+    }
+    if has(&p, "compress") {
+        let algo = arg("compress", 0).unwrap_or_else(|| "stub".into()).to_ascii_lowercase();
+        if matches!(algo.as_str(), "lz4" | "lz4-v2" | "stub" | "stub-v2") {
+            node["compression"] = json!(algo);
+        }
+    }
+    if has(&p, "comp-lzo") {
+        let mode = arg("comp-lzo", 0).unwrap_or_else(|| "adaptive".into()).to_ascii_lowercase();
+        if matches!(mode.as_str(), "yes" | "no" | "adaptive") {
+            node["compression_lzo"] = json!(mode);
+        }
+    }
+    if let Some(v) = arg("allow-compression", 0).filter(|v| matches!(v.as_str(), "no" | "asym" | "yes")) {
+        node["allow_compression"] = json!(v);
+    }
+    let number = |key: &str, index: usize| arg(key, index).and_then(|v| v.parse::<u64>().ok());
+    if let Some(v) = number("tun-mtu", 0).filter(|v| *v >= 576) {
+        node["mtu"] = json!(v);
+    }
+    if has(&p, "mssfix") {
+        match number("mssfix", 0) {
+            Some(0) => node["mss_fix_disabled"] = json!(true),
+            Some(v) => node["mss_fix"] = json!(v),
+            None => {}
+        }
+    }
+    if let Some(v) = number("fragment", 0).filter(|v| *v > 0) {
+        node["fragment"] = json!(v);
+    }
+    let (ping, restart) = match (number("keepalive", 0), number("keepalive", 1)) {
+        (Some(a), Some(b)) => (Some(a), Some(b)),
+        _ => (number("ping", 0), number("ping-restart", 0)),
+    };
+    if let Some(v) = ping.filter(|v| *v > 0) {
+        node["ping_interval"] = json!(format!("{v}s"));
+    }
+    if let Some(v) = restart.filter(|v| *v > 0) {
+        node["ping_restart"] = json!(format!("{v}s"));
+    }
+    match number("reneg-sec", 0) {
+        Some(0) => node["renegotiate_disabled"] = json!(true),
+        Some(v) => node["renegotiate_interval"] = json!(format!("{v}s")),
+        None => {}
+    }
+    if let Some(v) = number("reneg-bytes", 0).filter(|v| *v > 0) {
+        node["renegotiate_bytes"] = json!(v);
+    }
+    if let Some(v) = number("reneg-pkts", 0).filter(|v| *v > 0) {
+        node["renegotiate_packets"] = json!(v);
+    }
+    if let Some(v) = number("hand-window", 0).filter(|v| *v > 0) {
+        node["handshake_window"] = json!(format!("{v}s"));
+    }
+    if let Some(v) = number("replay-window", 0).filter(|v| *v > 0) {
+        node["replay_window"] = json!(v);
+    }
+    if has(&p, "explicit-exit-notify") {
+        node["explicit_exit_notify"] = json!(number("explicit-exit-notify", 0).unwrap_or(1));
+    }
+    Ok(node)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

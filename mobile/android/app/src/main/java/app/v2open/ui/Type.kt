@@ -2,6 +2,7 @@ package app.v2open.ui
 
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -56,7 +57,8 @@ fun Mix(
     align: TextAlign? = null,
 ) {
     BasicText(
-        text = mixed(text),
+        // The regex split is cached: pages recompose on every state poll.
+        text = remember(text) { mixed(text) },
         modifier = modifier,
         style = TextStyle(
             color = color ?: C.text,

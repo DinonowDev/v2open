@@ -78,8 +78,8 @@ enum UISnapshot {
         // Last two passes drag the window wider to check the layouts use the extra width.
         // Last pass turns on the fixed connect button, which docks next to the tab bar.
         let passes: [(String, String, [String], CGFloat, Bool)] = [
-            ("en", "dark", tabs + stacked, AppFrame.width, false),
-            ("fa", "dark", tabs + stacked, AppFrame.width, false),
+            ("en", "dark", tabs + stacked + ["update_prompt"], AppFrame.width, false),
+            ("fa", "dark", tabs + stacked + ["update_prompt"], AppFrame.width, false),
             ("en", "light", tabs, AppFrame.width, false),
             ("en", "dark", tabs, wideWidth, false),
             ("fa", "light", tabs, wideWidth, false),
@@ -97,7 +97,10 @@ enum UISnapshot {
             _ = model.call("set", ["key": "fab_fixed", "value": fab])
             model.refresh()
             for page in pages {
-                if tabs.contains(page) {
+                AppUpdater.shared.previewPrompt(page == "update_prompt")
+                if page == "update_prompt" {
+                    model.go("home")
+                } else if tabs.contains(page) {
                     model.go(page)
                 } else {
                     model.go("settings")
@@ -112,6 +115,7 @@ enum UISnapshot {
                 shots.append(shot)
             }
         }
+        AppUpdater.shared.previewPrompt(false)
         let failed = shots.filter { !$0.ok }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

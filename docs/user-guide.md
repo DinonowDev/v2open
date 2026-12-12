@@ -97,6 +97,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `app_icon` | `default` | Alternate icons from `Resources/AppIcons`; Dock uses `AppIcon.icns`. Android: the launcher icon, applied when you leave the app |
 | `legacy_slider` | `false` | Slide-to-connect (Android too: Settings → Appearance) |
 | `fab_fixed` | `false` | Floating connect button (Android too); hides the big Home button |
+| `allow_automation` | `false` | Android: let other apps connect / disconnect (see **Automation apps**) |
 | `fab_home_only` | `false` | FAB only on Home; also hides the Configs connect dock (Android too) |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
@@ -149,6 +150,16 @@ From Settings:
   - **Site rules for browsers** — Safari, Chrome, Firefox, Edge, Brave, Arc, Opera, Vivaldi and other browsers in the list get a globe button. Open it to add domains (or paste a link; only its host is kept), each set to **VPN** or **Direct** and matched as *domain + subdomains*, *exact domain* or *contains*. Site rules override the browser's own include/exclude, so you can exclude a browser but send one site through the VPN, or include it but keep your bank direct. HTTPS hides page paths, so rules work per domain, not per URL. Saved in `per_app_domains` as `{"<process name>": [{"value", "match": "suffix"|"domain"|"keyword", "action": "proxy"|"direct"}]}`; included in backups and exports with the other settings. They apply only while the mode is include or exclude and the browser is in the list.
   - **Android** — the list is package names in `per_app_packages` (Settings → Network → App tunnel), applied by Android's VPN itself, so an excluded app skips the VPN including its DNS. Browsers get the same **Sites** button (Android 10+), saved in `per_app_domains` under the package name (`com.android.chrome`); an excluded browser with VPN sites is kept in the VPN and the rest of it is sent direct by a `package_name` rule.
 - **Start on boot** (Android) — `start_on_boot`, default off: connect after the phone starts if VPN permission was given. Android's own **Always-on VPN** (Settings → Network → Always-on VPN opens it) also starts V2Open's tunnel.
+- **Launcher shortcuts** (Android) — long-press the V2Open icon: **Connect** / **Disconnect** (its label follows the tunnel; it connects without opening the app once VPN permission was given, else the app opens and asks), **Speed test** and **Configs**. Drag one to the home screen to pin it.
+- **Automation apps** (Android) — `allow_automation`, default off (Settings → Network → **Allow automation apps**). When on, Tasker, MacroDroid, Automate or any app can start the activity `app.v2open/.Automation` with one of these actions:
+
+  | Action | Does |
+  | --- | --- |
+  | `app.v2open.action.CONNECT` | Connects (nothing if already on) |
+  | `app.v2open.action.DISCONNECT` | Disconnects (nothing if already off) |
+  | `app.v2open.action.TOGGLE` | Connects when off, disconnects when on |
+
+  Optional boolean extra `smart`: `true` = Smart Connect, `false` = the selected config; without it the Smart Connect setting decides. VPN permission must have been given in the app once. With the setting off, V2Open shows a hint and does nothing. From a computer: `adb shell am start -n app.v2open/.Automation -a app.v2open.action.TOGGLE`.
 - **Apply system proxy** — `apply_system_proxy` (default true) when in proxy mode.
 
 ### WARP

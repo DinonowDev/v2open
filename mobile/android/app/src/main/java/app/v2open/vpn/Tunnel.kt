@@ -26,11 +26,14 @@ object Tunnel {
     fun localizeError(context: Context, message: String): String = when {
         message == PERMISSION_DENIED -> text(context, "vpnPermissionDenied")
         message == INTERFACE_FAILED -> text(context, "vpnInterfaceFailed")
+        message == NO_PROFILE -> text(context, "none")
         else -> message
     }
 
     const val PERMISSION_DENIED = "VPN permission was not granted"
     const val INTERFACE_FAILED = "android: the VPN interface could not be created"
+    /** `mobile_config` with no selected config (native/core/src/app/mobile.rs). */
+    const val NO_PROFILE = "no profile"
 
     data class Plan(val path: String, val title: String, val id: String)
 

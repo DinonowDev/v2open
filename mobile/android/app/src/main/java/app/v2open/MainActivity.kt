@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
             val context = applicationContext
             Thread({
                 app.v2open.core.AppIcon.apply(context, icon)
+                // Launcher shortcuts follow the app language.
+                runCatching { app.v2open.vpn.Control.publish(context) }
                 // Settings → Advanced → Cloud folder → Auto sync (the Mac's iCloud kick on leaving the app).
                 app.v2open.core.CloudFolder.syncIfDue(context)
             }, "leave-app").start()
@@ -85,6 +87,13 @@ class MainActivity : ComponentActivity() {
 
     /** Share links (vless://, v2open://import?text=…, …), config files and shared text or files import their payload, like the Mac app. */
     private fun handleLink(intent: Intent?) {
+        if (intent?.action == app.v2open.vpn.Control.ACTION_OPEN_PAGE) {
+            // Launcher shortcut (Speed test, Configs).
+            val page = intent.getStringExtra(app.v2open.vpn.Control.EXTRA_PAGE).orEmpty()
+            model.sheet = null
+            model.go(if (page in app.v2open.vpn.Control.pages) page else "home")
+            return
+        }
         if (intent?.action == ACTION_CONNECT) {
             model.go("home")
             model.connectWhenReady()

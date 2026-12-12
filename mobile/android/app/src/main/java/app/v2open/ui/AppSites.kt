@@ -5,7 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +30,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.v2open.core.Model
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.delay
 
 /**
  * Port of the Mac's browser "site rules" (`TunnelAppList` + `AppsTunnelView.domainBlock`): a browser
@@ -123,6 +128,7 @@ fun SitesChip(model: Model, count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 /** The opened site list under a browser: hint, one card per site, then the add field. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SitesBlock(model: Model, pkg: String, mode: String) {
     // Local copy saved on every change (quick taps must not act on the list from before the last save).
@@ -172,8 +178,16 @@ fun SitesBlock(model: Model, pkg: String, mode: String) {
                 }
             }
         }
+        // Typing a site: scroll the field, the VPN/Direct switch and Add above the keyboard (the page's
+        // viewport ends at the keyboard; retry while the keyboard is still opening).
+        val addBox = remember { BringIntoViewRequester() }
+        var typing by remember { mutableStateOf(false) }
+        LaunchedEffect(typing) {
+            if (typing) repeat(3) { delay(200); addBox.bringIntoView() }
+        }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.line.copy(alpha = C.line.alpha * 0.25f)).padding(10.dp),
+            Modifier.fillMaxWidth().bringIntoViewRequester(addBox).onFocusEvent { typing = it.hasFocus }
+                .clip(RoundedCornerShape(12.dp)).background(C.line.copy(alpha = C.line.alpha * 0.25f)).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             V2Field("", draft, { draft = it }, icon = Icons.Filled.Language, placeholder = model.t("appsDomainPlaceholder"))

@@ -26,6 +26,8 @@ enum SwiftTests {
         failed += check("tunnel canonicalize alias", TunnelAppList.canonicalize(["Chrome", "Safari"]) { $0 == "Chrome" ? "Google Chrome" : nil } == ["Google Chrome", "Safari"])
         failed += check("tunnel host ide includes process", TunnelAppList.hostIDE.contains(ProcessInfo.processInfo.processName))
         failed += check("tunnel browser by bundle id", TunnelAppList.isBrowser(processName: "Whatever", bundleID: "com.google.Chrome"))
+        failed += check("tunnel site rules apply live", TunnelAppList.appliesLive("per_app_domains") && TunnelAppList.appliesLive("per_app_mode") && TunnelAppList.appliesLive("per_app_text"))
+        failed += check("tunnel unrelated keys do not reload", !TunnelAppList.appliesLive("theme") && !TunnelAppList.appliesLive("mode"))
         failed += check("tunnel browser by name", TunnelAppList.isBrowser(processName: "firefox") && !TunnelAppList.isBrowser(processName: "Telegram"))
         failed += check("tunnel domain normalize url", TunnelAppList.normalizeDomain(" HTTPS://User@Www.Example.com:8443/a?b#c ") == "www.example.com")
         failed += check("tunnel domain normalize wildcard", TunnelAppList.normalizeDomain("*.example.com.") == "example.com")

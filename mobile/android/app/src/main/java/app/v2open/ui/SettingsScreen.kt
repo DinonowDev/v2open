@@ -142,6 +142,8 @@ fun SettingsScreen(model: Model) {
             SettingsCard {
                 SettingsToggleRow(model.t("startOnBoot"), model.t("startOnBootHint"), s.optBoolean("start_on_boot", false)) { model.set("start_on_boot", it) }
                 SettingsDivider()
+                SettingsToggleRow(model.t("automationApps"), model.t("automationAppsHint"), s.optBoolean("allow_automation", false)) { model.set("allow_automation", it) }
+                SettingsDivider()
                 val context = LocalContext.current
                 SettingsNavRow(Icons.Filled.VpnLock, model.t("alwaysOnVpn"), value = model.t("alwaysOnVpnHint")) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

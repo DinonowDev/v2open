@@ -32,6 +32,8 @@ pub(crate) enum Job {
     Mtu { probe: MtuProbe, on_connect: bool },
     /// `clash_*`: loopback HTTP to the running core's Clash API (`clash_delay` waits up to 4 s).
     Clash(super::clash::ClashCall),
+    /// `reload_routing`: `sing-box check`, then SIGHUP and (TUN) up to 3 s waiting for the supervisor.
+    Reload(ReloadJob),
 }
 
 pub(crate) enum Done {
@@ -41,6 +43,7 @@ pub(crate) enum Done {
     Scheduled { geo: Option<Result<(), String>>, groups: Option<Vec<(String, Result<GroupFetch, String>)>> },
     Mtu { best: Option<usize>, on_connect: bool },
     Clash(Result<Value, String>),
+    Reload(Result<(), String>),
 }
 
 /// At most this many TCP/ICMP probes run at once.
@@ -84,6 +87,7 @@ impl Job {
             },
             Job::Mtu { probe, on_connect } => Done::Mtu { best: run_mtu_probe(&probe), on_connect },
             Job::Clash(call) => Done::Clash(call.run()),
+            Job::Reload(job) => Done::Reload(job.run()),
         }
     }
 }
@@ -129,6 +133,7 @@ impl Core {
                 let items = self.catalog_geo().iter().filter_map(|a| a["name"].as_str()).map(|n| self.geo_download(n)).collect();
                 Ok(Plan::Job(Job::Geo(items)))
             }
+            "reload_routing" => Ok(Plan::Job(Job::Reload(self.reload_plan()?))),
             "optimize_mtu" => Ok(Plan::Job(Job::Mtu { probe: self.mtu_probe(), on_connect: false })),
             "clash_status" | "clash_select" | "clash_close" | "clash_delay" => Ok(Plan::Job(Job::Clash(self.clash_call(method, args)?))),
             "mark_connected" if self.mtu_on_connect() => {
@@ -166,6 +171,7 @@ impl Core {
                 }
             }
             Done::Geo(result) => result?,
+            Done::Reload(result) => result?,
             // After connect a failed search just keeps the MTU; the explicit test reports it.
             Done::Mtu { best: None, on_connect } => {
                 if !on_connect {

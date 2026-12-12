@@ -110,6 +110,62 @@ pub struct Core {
     scheduler_busy: bool,
     direct_bridge: u16,
     bypass: Vec<String>,
+    /// What the running sing-box config was built from, so `reload_routing` can rebuild it
+    /// with new settings without restarting Xray/bridge sidecars.
+    last_build: Option<LastBuild>,
+}
+
+/// A `reload_routing` call's slow half, copied out of `Core` (see `offlock.rs`).
+pub(crate) struct ReloadJob {
+    singbox: PathBuf,
+    dir: PathBuf,
+    next: PathBuf,
+    pid: u32,
+    elevated: bool,
+}
+
+impl ReloadJob {
+    /// Checks the new config, swaps it in and makes the running sing-box re-read it (SIGHUP):
+    /// no reconnect and, in TUN mode, no admin prompt, because the root supervisor started with
+    /// the tunnel sends the signal when `core.reload` appears.
+    pub(crate) fn run(self) -> Result<(), String> {
+        let check = Command::new(&self.singbox).args(["check", "-c"]).arg(&self.next).output().map_err(|e| e.to_string())?;
+        if !check.status.success() {
+            let _ = fs::remove_file(&self.next);
+            let err = String::from_utf8_lossy(&check.stderr);
+            return Err(err.lines().last().unwrap_or("invalid configuration").to_string());
+        }
+        fs::rename(&self.next, self.dir.join("config.json")).map_err(|e| e.to_string())?;
+        if self.elevated {
+            // The supervisor (platform::bash_supervised_script) polls for this file every 0.5 s.
+            // A tunnel started by an older build has no such loop: the flag stays and we ask for a reconnect.
+            let flag = self.dir.join("core.reload");
+            fs::write(&flag, b"1").map_err(|e| e.to_string())?;
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while flag.exists() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(100));
+            }
+            if flag.exists() {
+                let _ = fs::remove_file(&flag);
+                return Err("reload needs a reconnect".into());
+            }
+        } else {
+            let sent = Command::new("kill").args(["-HUP", &self.pid.to_string()]).stderr(Stdio::null()).status();
+            if !sent.map(|s| s.success()).unwrap_or(false) {
+                return Err("reload needs a reconnect".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The inputs of the last sing-box config `prepare_files` wrote (sidecar-adapted profiles).
+#[derive(Clone)]
+struct LastBuild {
+    profiles: Vec<Value>,
+    warp_chain: Option<Value>,
+    routed: bool,
+    mode: String,
 }
 
 fn now() -> u64 {
@@ -192,6 +248,7 @@ fn defaults() -> Value {
         "per_app_text": "",
         "per_app_packages": [],
         "start_on_boot": false,
+        "allow_automation": false,
         "per_app_paths": {},
         "per_app_domains": {},
         "fake_dns": false,
@@ -307,6 +364,7 @@ impl Core {
             scheduler_busy: false,
             direct_bridge: 0,
             bypass: Vec::new(),
+            last_build: None,
         };
         core.load();
         crate::migrate::migrate_settings(&mut core.settings);
@@ -2013,29 +2071,19 @@ impl Core {
             let port = profile["port"].as_u64().unwrap_or(443).min(65535) as u16;
             self.bypass.extend(crate::xray::dial_addresses(&host, port));
         }
-        let mut build_settings = self.settings.clone();
-        if let Some(link) = chain {
-            build_settings["_warp_chain"] = link;
-        }
         let (profiles, mut running) = crate::sidecar::adapt_all(&profiles, &self.singbox, &dir.join("bridges"), &self.settings)?;
         running.children.extend(extras);
         running.stops.extend(stops);
         self.bridges = running;
-        let built = if routed {
-            build_pipe(&build_settings, &profiles, &self.routes, &self.rules, mode)
-        } else {
-            build_config(&build_settings, &profiles, &self.routes, &self.rules, mode)
-        };
-        let mut config = match built {
+        let last = LastBuild { profiles: profiles.clone(), warp_chain: chain, routed, mode: mode.to_string() };
+        let config = match self.build_singbox(&last) {
             Ok(config) => config,
             Err(err) => {
                 crate::sidecar::stop(&mut self.bridges);
                 return Err(err);
             }
         };
-        if mode == "tun" {
-            exclude_tunnel_addresses(&mut config, &self.bypass);
-        }
+        self.last_build = Some(last);
         let cfg = dir.join("config.json");
         fs::write(&cfg, serde_json::to_string_pretty(&config).unwrap_or_else(|_| "{}".into())).map_err(|e| e.to_string())?;
         if let Some(profile) = profiles.first() {
@@ -2204,6 +2252,43 @@ impl Core {
         }
         self.watch_traffic();
         Ok(())
+    }
+
+    /// The sing-box config for `last`'s profiles with the current settings, routes and rule sets.
+    fn build_singbox(&self, last: &LastBuild) -> Result<Value, String> {
+        let mut build_settings = self.settings.clone();
+        if let Some(link) = &last.warp_chain {
+            build_settings["_warp_chain"] = link.clone();
+        }
+        let mut config = if last.routed {
+            build_pipe(&build_settings, &last.profiles, &self.routes, &self.rules, &last.mode)
+        } else {
+            build_config(&build_settings, &last.profiles, &self.routes, &self.rules, &last.mode)
+        }?;
+        if last.mode == "tun" {
+            exclude_tunnel_addresses(&mut config, &self.bypass);
+        }
+        Ok(config)
+    }
+
+    /// `reload_routing`, under the lock: rebuild the sing-box config for the running connection
+    /// with the current settings and write it next to `config.json`. The slow part (sing-box check,
+    /// signalling and waiting for the reload) runs without the lock: [`ReloadJob::run`].
+    /// Errors with "reload needs a reconnect" when only a reconnect can apply the change
+    /// (Packet Tunnel extension, or no config built by this core).
+    pub(crate) fn reload_plan(&mut self) -> Result<ReloadJob, String> {
+        if !self.runtime.connected {
+            return Err("not connected".into());
+        }
+        let last = match (&self.last_build, self.runtime.tunnel.as_str()) {
+            (Some(last), "admin" | "proxy") if self.runtime.pid > 0 => last.clone(),
+            _ => return Err("reload needs a reconnect".into()),
+        };
+        let config = self.build_singbox(&last)?;
+        let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let next = dir.join("config.next.json");
+        fs::write(&next, serde_json::to_string_pretty(&config).unwrap_or_else(|_| "{}".into())).map_err(|e| e.to_string())?;
+        Ok(ReloadJob { singbox: self.singbox.clone(), dir, next, pid: self.runtime.pid, elevated: self.runtime.elevated })
     }
 
     fn start_user(&mut self, cfg: &Path) -> Result<(), String> {

@@ -98,7 +98,9 @@ fun AppsScreen(model: Model) {
     Column(Modifier.fillMaxSize()) {
         BackTitle(model, model.t("apps"))
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            // imePadding before verticalScroll: the viewport ends at the keyboard, so a focused site
+            // field (SitesBlock) can be scrolled above it.
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = PageLayout.horizontal)
                 .padding(top = 8.dp, bottom = PageLayout.bottom + PageLayout.tabBarClearance),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -207,9 +209,21 @@ private fun SelectedRow(model: Model, app: PhoneApp?, pkg: String, sites: Int?, 
             Box(
                 Modifier.size(26.dp).clip(CircleShape).background(C.line.copy(alpha = C.line.alpha * 0.55f)),
                 contentAlignment = Alignment.Center,
-            ) { Glyph(Icons.Rounded.Close, 16.dp, C.muted, description = model.t("cancel")) }
+            ) { Glyph(Icons.Rounded.Close, 16.dp, C.muted, description = model.t("delete")) }
         }
     }
+}
+
+/**
+ * The picker's rows: apps picked when the sheet opened first (by name), then the rest; system apps
+ * only with [showSystem] or when they were picked. Taps while the sheet is open do not reorder or
+ * hide rows, so the next tap lands on the app under the finger.
+ */
+internal fun pickerApps(catalog: List<PhoneApp>, openPicks: Set<String>, query: String, showSystem: Boolean): List<PhoneApp> {
+    val base = catalog.filter { showSystem || !it.system || it.pkg in openPicks }
+    val q = query.trim()
+    return if (q.isEmpty()) base.sortedBy { it.pkg !in openPicks }
+    else base.filter { it.label.contains(q, ignoreCase = true) || it.pkg.contains(q, ignoreCase = true) }
 }
 
 /** Port of `AppPickerSheet`: search, picked apps first, tap to toggle. System apps are behind a switch. */
@@ -217,14 +231,10 @@ private fun SelectedRow(model: Model, app: PhoneApp?, pkg: String, sites: Int?, 
 private fun ColumnScope.AppPickerSheet(model: Model, catalog: List<PhoneApp>, picks: MutableList<String>) {
     var query by remember { mutableStateOf("") }
     var showSystem by remember { mutableStateOf(false) }
-    val selected = picks.toList()
-    val picked = selected.toSet()
-    val q = query.trim()
-    val filtered = remember(q, showSystem, catalog, picked.isEmpty()) {
-        val base = catalog.filter { showSystem || !it.system || it.pkg in picked }
-        if (q.isEmpty()) base.sortedBy { it.pkg !in picked }
-        else base.filter { it.label.contains(q, ignoreCase = true) || it.pkg.contains(q, ignoreCase = true) }
-    }
+    val picked = picks.toSet()
+    // Order fixed when the sheet opens: rows must not move under the finger while picking.
+    val openPicks = remember { picks.toSet() }
+    val filtered = remember(query, showSystem, catalog) { pickerApps(catalog, openPicks, query, showSystem) }
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Mix(model.t("appsChoose"), size = 20, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
         SheetActionButton(model.t("save"), Modifier.width(118.dp), primary = true, icon = Icons.Filled.Check) { model.sheet = null }

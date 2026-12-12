@@ -137,6 +137,27 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Launcher shortcuts and automation apps: connect / disconnect without opening the app. -->
+        <activity
+            android:name=".vpn.ControlActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Automation apps (Tasker, MacroDroid, …): works only with Settings → Allow automation apps on. -->
+        <activity-alias
+            android:name=".Automation"
+            android:exported="true"
+            android:targetActivity=".vpn.ControlActivity">
+            <intent-filter>
+                <action android:name="app.v2open.action.CONNECT" />
+                <action android:name="app.v2open.action.DISCONNECT" />
+                <action android:name="app.v2open.action.TOGGLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".vpn.BoxVpnService"
             android:exported="false"

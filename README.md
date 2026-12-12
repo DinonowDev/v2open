@@ -34,7 +34,7 @@ Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
-| **Current version** | `1.5.0` (build `11`) — see [`VERSION`](VERSION) |
+| **Current version** | `1.5.1` (build `12`) — see [`VERSION`](VERSION) |
 | **Platform** | macOS 13+ (Apple Silicon and Intel) |
 | **UI** | SwiftUI desktop client |
 | **Core** | Rust `v2core` static library |

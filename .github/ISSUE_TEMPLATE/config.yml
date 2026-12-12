@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/DinonowDev/v2open/security/advisories/new
     about: Private vulnerability reports only. Do not file a public issue.
   - name: Contributing guide
-    url: https://github.com/DinonowDev/v2open/blob/main/CONTRIBUTING.md
+    url: https://github.com/DinonowDev/v2open/blob/production/CONTRIBUTING.md
     about: Branching, PRs, docs, and versioning rules.

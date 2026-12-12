@@ -35,6 +35,7 @@ repository secrets ([docs/release.md](../../docs/release.md#android-signing-on-c
 | Backup/restore (`.v2box` export/import, restore, rename, delete), logs (tabs, filter, live, copy/export/clear) | done (phase 3d) |
 | App tunnel (per-app VPN), Quick Settings tile, start on boot, always-on VPN | done (phase 4a) |
 | Home-screen widget, background subscription and geo refresh (JobScheduler) | done (phase 4b) |
+| Launcher shortcuts (Connect / Disconnect, Speed test, Configs) and automation actions (`app.v2open/.Automation`, Settings → Allow automation apps) | done |
 | Speed tab (gauge, ping/jitter/latency, exit IP) and Speed test settings | done (phase 5a) |
 | Diagnostics (network, interfaces, proxy, DNS, routes, files, live config, copy report) | done (phase 5b) |
 | WARP page (create, WARP-on-WARP, license, WARP chain) | done (phase 5c) |

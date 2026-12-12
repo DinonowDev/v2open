@@ -140,7 +140,7 @@ class V2Widget : AppWidgetProvider() {
                 try {
                     Tunnel.toggle(context)?.let { error ->
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            android.widget.Toast.makeText(context.applicationContext, error, android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(context.applicationContext, Tunnel.localizeError(context, error), android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 } finally {

@@ -54,7 +54,7 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 | | |
 | --- | --- |
-| **نسخه فعلی** | `1.5.1` (بیلد `12`) — فایل [`VERSION`](VERSION) |
+| **نسخه فعلی** | `1.5.2` (بیلد `13`) — فایل [`VERSION`](VERSION) |
 | **پلتفرم** | macOS ۱۳ به بالا (Apple Silicon و Intel) · اندروید ۸ به بالا (arm64، armv7، x86_64) |
 | **منبع** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
 | **توسعه‌دهنده** | امیرحسین رضایی |

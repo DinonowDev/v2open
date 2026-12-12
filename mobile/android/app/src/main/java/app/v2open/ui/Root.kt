@@ -33,7 +33,7 @@ fun Root(model: Model) {
         val pages = rememberSaveableStateHolder()
         BackHandler(enabled = model.sheet != null || model.stack.isNotEmpty() || model.page != "home") {
             when {
-                model.sheet != null -> model.sheet = null
+                model.sheet != null -> model.closeSheet()
                 model.stack.isNotEmpty() -> model.pop()
                 else -> model.go("home")
             }

@@ -10,7 +10,8 @@ cargo test -p v2core
 
 | File | What it covers | Network |
 | --- | --- | --- |
-| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules; `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
+| `src/geosite.rs` (unit) | `geosite.dat` reader: groups, entry types, regex case kept; picks the smallest service group, never an umbrella (`category-*`, `geolocation-*`, `private`) or a bare-TLD entry. Builder unit tests expand site rules with related domains (user entries win, a service pulled both ways adds nothing) and run `sing-box check` on chatgpt.com / x.com expanded from the bundled `geosite.dat` | No (the check needs bundled `sing-box` and `geosite.dat`) |
+| `tests/config.rs` | Share links, TUIC/AnyTLS/ShadowTLS/ECH/AWG/WARP configs pass `sing-box check`; per-app modes and browser site rules (an excluded browser with VPN sites hijacks its DNS and gets a `dns-system` server); `per_app_rules_route_real_connections` runs `/usr/bin/curl` through a real sing-box and checks the per-app route decisions | No (needs bundled `sing-box`, loopback only) |
 | `tests/per_app_settings.rs` | `per_app_paths` / `per_app_domains` defaults and backup → restore / exported backup | No |
 | `tests/clash.rs` | Clash YAML (incl. tuic, anytls, AWG, shadow-tls, ECH) | No |
 | `tests/dns_balancers.rs` | DNS items and Xray balancer export | No |

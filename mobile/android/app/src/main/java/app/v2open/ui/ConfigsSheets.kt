@@ -45,7 +45,7 @@ fun ConfigsSheets(model: Model) {
     var shown by remember { mutableStateOf(sheet) }
     if (sheet != null) shown = sheet
     val close = { model.sheet = null }
-    SheetHost(visible = sheet != null, onDismiss = close) {
+    SheetHost(visible = sheet != null, onDismiss = { model.closeSheet() }) {
         when (val s = shown) {
             Sheet.Add -> AddSheet(model)
             Sheet.Scan -> ScanSheet(model)
@@ -56,6 +56,7 @@ fun ConfigsSheets(model: Model) {
             is Sheet.Input -> InputSheet(model, s)
             is Sheet.Confirm -> ConfirmSheet(model, s)
             is Sheet.Custom -> s.content(this)
+            Sheet.Update -> UpdatePromptSheet(model)
             is Sheet.Note -> {
                 SheetHeader(model.t("creatorMessage"), close = close)
                 Mix(s.text, size = 14, modifier = Modifier.padding(bottom = 14.dp))

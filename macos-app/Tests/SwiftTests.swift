@@ -49,6 +49,11 @@ enum SwiftTests {
         failed += check("version newer patch", AppVersion.parse("1.2.0").isNewer(than: AppVersion.parse("1.1.9")))
         failed += check("version not newer same", !AppVersion.parse("1.2.0", build: 3).isNewer(than: AppVersion.parse("1.2.0", build: 3)))
         failed += check("version newer build", AppVersion.parse("1.2.0", build: 4).isNewer(than: AppVersion.parse("1.2.0", build: 3)))
+        failed += check("update prompt for newer release", v2openShouldPromptUpdate(found: AppVersion.parse("1.7.0", build: 15), current: AppVersion.parse("1.6.0", build: 14), skipped: "", snoozed: false))
+        failed += check("update prompt not for same version", !v2openShouldPromptUpdate(found: AppVersion.parse("1.6.0", build: 14), current: AppVersion.parse("1.6.0", build: 14), skipped: "", snoozed: false))
+        failed += check("update prompt not after remind later", !v2openShouldPromptUpdate(found: AppVersion.parse("1.7.0", build: 15), current: AppVersion.parse("1.6.0", build: 14), skipped: "", snoozed: true))
+        failed += check("update prompt not for skipped version", !v2openShouldPromptUpdate(found: AppVersion.parse("1.7.0", build: 15), current: AppVersion.parse("1.6.0", build: 14), skipped: AppVersion.parse("1.7.0", build: 15).display, snoozed: false))
+        failed += check("update prompt again for release after skipped", v2openShouldPromptUpdate(found: AppVersion.parse("1.7.1", build: 16), current: AppVersion.parse("1.6.0", build: 14), skipped: AppVersion.parse("1.7.0", build: 15).display, snoozed: false))
         failed += check("asset build", v2openAssetBuild("V2Open-1.2.0-build12-macos-arm64.zip") == 12)
         failed += check(
             "pick arm64 asset",

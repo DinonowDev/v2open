@@ -78,7 +78,10 @@ private fun ConfigsList(model: Model, extraBottom: androidx.compose.ui.unit.Dp) 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.sheet = Sheet.Scan else model.showToast(model.t("cameraDenied"), ToastTone.Warning)
     }
-    val groups = filteredGroups(model, query)
+    // Recomputed only when the groups, the search or the sort change, not on every runtime poll.
+    val allGroups = model.state.optJSONArray("groups")
+    val sortBy = model.sortBy
+    val groups = remember(allGroups, query, sortBy) { filteredGroups(model, query) }
     // Back closes search before it leaves the page, like Esc on the Mac: first the text, then the field.
     BackHandler(enabled = searching) { if (query.isNotEmpty()) query = "" else searching = false }
     LazyColumn(
@@ -149,7 +152,8 @@ private fun filteredGroups(model: Model, query: String): List<JSONObject> {
             val name = group.optString("name").ifEmpty { model.t("local") }.lowercase()
             if (profiles.isEmpty() && !name.contains(q)) return@mapNotNull null
         }
-        JSONObject(group.toString()).put("profiles", JSONArray(profiles))
+        // Shallow copy: a toString/parse round trip of every group was the slowest part of opening this page.
+        JSONObject().also { copy -> group.keys().forEach { k -> copy.put(k, group.opt(k)) } }.put("profiles", JSONArray(profiles))
     }
 }
 

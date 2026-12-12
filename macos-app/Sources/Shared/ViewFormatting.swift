@@ -115,3 +115,11 @@ func v2openMacArch() -> String {
     return "arm64"
     #endif
 }
+
+/// Whether an automatic update check opens the update prompt: only for a newer release the user
+/// has not skipped ("Skip this version" stores its `display`) and has not put off for this run
+/// ("Remind me later").
+func v2openShouldPromptUpdate(found: AppVersion, current: AppVersion, skipped: String, snoozed: Bool) -> Bool {
+    guard found.isNewer(than: current), !snoozed else { return false }
+    return skipped != found.display
+}

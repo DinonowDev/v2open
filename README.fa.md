@@ -54,7 +54,7 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 | | |
 | --- | --- |
-| **نسخه فعلی** | `1.6.0` (بیلد `14`) — فایل [`VERSION`](VERSION) |
+| **نسخه فعلی** | `1.7.0` (بیلد `15`) — فایل [`VERSION`](VERSION) |
 | **پلتفرم** | macOS ۱۳ به بالا (Apple Silicon و Intel) · اندروید ۸ به بالا (arm64، armv7، x86_64) |
 | **منبع** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
 | **توسعه‌دهنده** | امیرحسین رضایی |
@@ -133,6 +133,41 @@ cd mobile/android
 4. PR را روی `dev` باز کنید (`fix/*` روی `stage`) و چک‌لیست قالب را پر کنید.
 
 جزئیات کامل: **[CONTRIBUTING.fa.md](CONTRIBUTING.fa.md)**. فهرست اسناد: **[docs/README.md](docs/README.md)** · [user-guide.md](docs/user-guide.md).
+
+---
+
+## آمار دانلود و ستاره‌ها
+
+تعداد دانلود از فایل‌های ریلیز گیت‌هاب و تاریخچهٔ ستاره‌ها از [star-history.com](https://star-history.com/#DinonowDev/v2open&Date) می‌آید.
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-light.svg" alt="دانلود هر ریلیز" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-light.svg" alt="مجموع دانلود در طول زمان" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://star-history.com/#DinonowDev/v2open&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date" alt="تاریخچهٔ ستاره‌های گیت‌هاب" width="760">
+  </picture>
+</a>
+</p>
+
+<sub>چارت‌های دانلود هر روز (و با هر ریلیز) توسط [`.github/workflows/stats.yml`](.github/workflows/stats.yml) ساخته و در برنچ `stats` نگه داشته می‌شوند؛ عددهای خام در [`history.csv`](https://github.com/DinonowDev/v2open/blob/stats/history.csv).</sub>
 
 ---
 

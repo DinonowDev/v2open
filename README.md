@@ -54,7 +54,7 @@ Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
-| **Current version** | `1.6.0` (build `14`) — see [`VERSION`](VERSION) |
+| **Current version** | `1.7.0` (build `15`) — see [`VERSION`](VERSION) |
 | **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) |
 | **UI** | SwiftUI desktop client · Jetpack Compose Android app |
 | **Core** | Rust `v2core` static library |
@@ -216,6 +216,41 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Short ver
 4. Open a PR against `dev` (`fix/*` against `stage`) using the template. Do not merge your own PR without review when another reviewer is available.
 
 Full workflow, branch naming, and review expectations: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Documentation index: **[docs/README.md](docs/README.md)**.
+
+---
+
+## Downloads and stars
+
+Download counts come from GitHub release assets; stars from [star-history.com](https://star-history.com/#DinonowDev/v2open&Date).
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-light.svg" alt="Downloads per release" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-light.svg" alt="Total downloads over time" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://star-history.com/#DinonowDev/v2open&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date" alt="GitHub star history" width="760">
+  </picture>
+</a>
+</p>
+
+<sub>Download charts are rebuilt daily (and on every release) by [`.github/workflows/stats.yml`](.github/workflows/stats.yml) and kept on the `stats` branch, with the raw numbers in [`history.csv`](https://github.com/DinonowDev/v2open/blob/stats/history.csv).</sub>
 
 ---
 

@@ -9,6 +9,15 @@ enum SwiftTests {
         failed += check("jsonInt int", jsonInt(8) == 8)
         failed += check("jsonInt nsnumber", jsonInt(NSNumber(value: 12)) == 12)
         failed += check("jsonUInt zero", jsonUInt(nil) == 0)
+        let pingRows: [[String: Any]] = [
+            ["id": "a", "ping": -1], ["id": "b", "ping": 120], ["id": "c", "ping": 0],
+            ["id": "d", "ping": NSNumber(value: 40)], ["id": "e"], ["id": "f", "ping": 120],
+        ]
+        let byPing = ProfileSort.sorted(pingRows, by: "ping").compactMap { $0["id"] as? String }
+        failed += check("profile sort ping fastest first, stable, failed last", byPing == ["d", "b", "f", "a", "c", "e"])
+        failed += check("profile sort default keeps order", ProfileSort.sorted(pingRows, by: "default").compactMap { $0["id"] as? String } == ["a", "b", "c", "d", "e", "f"])
+        let named: [[String: Any]] = [["id": "1", "remark": "b"], ["id": "2", "remark": "a"]]
+        failed += check("profile sort name", ProfileSort.sorted(named, by: "name").compactMap { $0["id"] as? String } == ["2", "1"])
         failed += check("jsonUInt uint", jsonUInt(UInt64(9)) == 9)
         failed += check("formatBytes zero", formatBytes(0) == "0 B")
         failed += check("formatBps idle", formatBps(0) == "—")
@@ -229,6 +238,53 @@ enum SwiftTests {
         failed += check("ui fingerprint size", gradient.count == 64)
         for x in 0..<64 { for y in 0..<64 { plain.setColor(NSColor(deviceRed: 0, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
         failed += check("ui fingerprint changes with content", UISnapshotCheck.fingerprint(plain, grid: 8) != gradient)
+        failed += subscriptionUsageChecks()
+        return failed
+    }
+
+    static func subscriptionUsageChecks() -> Int {
+        var failed = 0
+        let t: (String) -> String = { key in
+            ["usageUnlimited": "Unlimited", "usageExhausted": "Data used up", "usageLeft": "left", "usageUsed": "used",
+             "usageNoExpiry": "No expiry", "expired": "Expired", "expiresToday": "Expires today", "daysLeft": "days left"][key] ?? key
+        }
+        let gib = UInt64(1) << 30
+        failed += check("usage nil without info", SubscriptionUsage(group: ["name": "Local"]) == nil)
+        failed += check("usage nil when has_info false", SubscriptionUsage(group: ["usage": ["has_info": false]]) == nil)
+        let limited = SubscriptionUsage(group: ["usage": [
+            "has_info": true, "used": NSNumber(value: 5 * gib), "total": NSNumber(value: 20 * gib), "remaining": NSNumber(value: 15 * gib),
+            "unlimited": false, "exhausted": false, "no_expiry": false, "expired": false,
+            "seconds_left": 10 * 86_400, "days_left": 10, "expire": 2_000_000_000,
+        ] as [String: Any]])
+        failed += check("usage limited parses", limited != nil)
+        failed += check("usage remaining percent", limited?.remainingPercent == 75)
+        failed += check("usage data headline", limited?.dataHeadline(t) == "\(formatBytes(15 * gib)) left")
+        failed += check("usage data detail", limited?.dataDetail(t) == "\(formatBytes(5 * gib)) / \(formatBytes(20 * gib)) used")
+        failed += check("usage time headline", limited?.timeHeadline(t) == "10 days left")
+        failed += check("usage time badge", limited?.timeBadge == "10")
+        failed += check("usage level ok", limited?.level == .ok)
+        let unlimited = SubscriptionUsage(group: ["usage": [
+            "has_info": true, "used": 1000, "total": 0, "remaining": 0, "unlimited": true,
+            "no_expiry": true, "expired": false, "seconds_left": 0, "days_left": 0, "expire": 0,
+        ] as [String: Any]])
+        failed += check("usage unlimited headline", unlimited?.dataHeadline(t) == "Unlimited")
+        failed += check("usage unlimited ratio full", unlimited?.remainingRatio == 1)
+        failed += check("usage no expiry headline", unlimited?.timeHeadline(t) == "No expiry")
+        failed += check("usage no expiry badge", unlimited?.timeBadge == "∞")
+        let expired = SubscriptionUsage(group: ["usage": [
+            "has_info": true, "used": 30, "total": 20, "remaining": 0, "unlimited": false, "exhausted": true,
+            "no_expiry": false, "expired": true, "seconds_left": 0, "days_left": 0, "expire": 1,
+        ] as [String: Any]])
+        failed += check("usage exhausted headline", expired?.dataHeadline(t) == "Data used up")
+        failed += check("usage expired headline", expired?.timeHeadline(t) == "Expired")
+        failed += check("usage expired critical", expired?.level == .critical)
+        let soon = SubscriptionUsage(group: ["usage": [
+            "has_info": true, "used": 85, "total": 100, "remaining": 15, "unlimited": false,
+            "no_expiry": false, "expired": false, "seconds_left": 3_600, "days_left": 0, "expire": 5,
+        ] as [String: Any]])
+        failed += check("usage expires today", soon?.timeHeadline(t) == "Expires today")
+        failed += check("usage low data warns", soon?.dataLevel == .warn)
+        failed += check("usage last day critical", soon?.timeLevel == .critical)
         return failed
     }
 

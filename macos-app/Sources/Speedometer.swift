@@ -45,7 +45,9 @@ struct SpeedTestGoGauge: View {
                     .buttonStyle(.plain)
                 }
             }
-            .frame(height: 220)
+            // Flexible so the page fits the fixed window when the location
+            // card is shown after a test (the chart re-draws on resize).
+            .frame(minHeight: 150, maxHeight: 220)
             .frame(maxWidth: .infinity)
 
             Group {
@@ -73,7 +75,7 @@ struct SpeedTestGoGauge: View {
             .opacity(showGoButton || running || tested ? 1 : 0)
             .frame(height: 18)
         }
-        .frame(height: 260)
+        .frame(minHeight: 178, maxHeight: 260)
         .frame(maxWidth: .infinity)
         .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.46), value: idle)
         .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.46), value: showGoButton)

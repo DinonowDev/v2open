@@ -1699,7 +1699,11 @@ pub fn parse_userinfo(header: &str) -> (u64, u64, u64, u64) {
     let mut expire = 0;
     for part in header.split(';') {
         let Some((k, v)) = part.split_once('=') else { continue };
-        let n = v.trim().parse().unwrap_or(0);
+        // Some panels send floats ("1.5e+11", "123.0"); negative or junk values count as 0.
+        let raw = v.trim().trim_matches('"');
+        let n = raw.parse::<u64>().ok().or_else(|| {
+            raw.parse::<f64>().ok().filter(|f| f.is_finite() && *f > 0.0).map(|f| f as u64)
+        }).unwrap_or(0);
         match k.trim().to_ascii_lowercase().as_str() {
             "upload" => upload = n,
             "download" => download = n,
@@ -2129,6 +2133,15 @@ pub fn parse_clash_yaml(text: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn userinfo_header_variants() {
+        assert_eq!(parse_userinfo("upload=1; download=2; total=3; expire=4"), (1, 2, 3, 4));
+        assert_eq!(parse_userinfo("Upload=10;Download=20"), (10, 20, 0, 0));
+        assert_eq!(parse_userinfo("upload=0; download=1.5e+3; total=2000.0; expire="), (0, 1500, 2000, 0));
+        assert_eq!(parse_userinfo("upload=-5; total=abc; junk"), (0, 0, 0, 0));
+        assert_eq!(parse_userinfo(""), (0, 0, 0, 0));
+    }
 
     fn round_trip(link: &str) -> (Value, Value) {
         let first = parse_link(link).unwrap_or_else(|e| panic!("{link}: {e}"));

@@ -55,7 +55,7 @@ fun HomeScreen(model: Model) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (connected) ConnectionTimer(runtime.optLong("connected_at"))
             if (model.settings.optBoolean("legacy_slider")) ConnectSlider(model, connected, connecting) { model.toggleConnection() }
-            else if (!model.settings.optBoolean("fab_fixed")) PowerConnectButton(model, connected, connecting) { model.toggleConnection() }
+            else PowerConnectButton(model, connected, connecting) { model.toggleConnection() }
         }
         Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
 

@@ -102,6 +102,8 @@ struct SoftSelect: View {
 struct TabStrip: View {
     @EnvironmentObject var model: Model
     @Environment(\.themeLight) private var themeLight
+    /// Settings → Fixed connect button: a round power button at the bar's trailing end, as tall as the bar.
+    var power = false
 
     private var activeId: String? {
         model.stack.isEmpty ? model.page : nil
@@ -109,21 +111,27 @@ struct TabStrip: View {
 
     var body: some View {
         let _ = themeLight
-        HStack(spacing: 2) {
-            tab("home", "house.fill", model.t("home"))
-            tab("configs", "list.bullet", model.t("configs"))
-            tab("speedtest", "gauge.with.dots.needle.67percent", model.t("speedTab"))
-            tab("settings", "gearshape.fill", model.t("settings"))
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                tab("home", "house.fill", model.t("home"))
+                tab("configs", "list.bullet", model.t("configs"))
+                tab("speedtest", "gauge.with.dots.needle.67percent", model.t("speedTab"))
+                tab("settings", "gearshape.fill", model.t("settings"))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial)
+            .clipShape(Capsule(style: .continuous))
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(C.hairline, lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(C.light ? 0.10 : 0.28), radius: 16, y: 6)
+            if power {
+                RootFixedPowerButton()
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 6)
-        .background(.ultraThinMaterial)
-        .clipShape(Capsule(style: .continuous))
-        .overlay {
-            Capsule(style: .continuous)
-                .strokeBorder(C.hairline, lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(C.light ? 0.10 : 0.28), radius: 16, y: 6)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
         .padding(.top, 4)

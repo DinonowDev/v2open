@@ -248,7 +248,8 @@ final class MenuBarCenter: NSObject, NSMenuDelegate {
             return an.localizedCaseInsensitiveCompare(bn) == .orderedAscending
         }
         return sorted.compactMap { group in
-            let profiles = (group["profiles"] as? [[String: Any]] ?? []).compactMap { profile -> MenuServer? in
+            let raw = group["profiles"] as? [[String: Any]] ?? []
+            let profiles = ProfileSort.sorted(raw, by: model.settings["sort_by"] as? String ?? "default").compactMap { profile -> MenuServer? in
                 guard let id = profile["id"] as? String, !id.isEmpty else { return nil }
                 let remark = (profile["remark"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let address = profile["address"] as? String ?? ""

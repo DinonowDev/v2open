@@ -40,7 +40,7 @@ struct RootView: View {
             )
             .allowsHitTesting(false)
         }
-        .frame(width: AppFrame.width, height: AppFrame.height)
+        .frame(minWidth: AppFrame.width, maxWidth: AppFrame.maxWidth, minHeight: AppFrame.height, maxHeight: AppFrame.height)
         .scrollIndicators(.hidden)
         .clipped()
         .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
@@ -49,17 +49,13 @@ struct RootView: View {
         .preferredColorScheme(model.settings["theme"] as? String == "system" ? nil : (light ? .light : .dark))
         .overlay(alignment: .bottom) {
             if model.openSheets == 0 {
-                TabStrip().transition(.opacity)
+                // The fixed connect button sits in the tab bar's row instead of floating over the
+                // page's bottom-right corner, so page content never runs under it.
+                TabStrip(power: showFixedPower).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.18), value: model.openSheets == 0)
-        .overlay(alignment: .bottomTrailing) {
-            if showFixedPower && model.openSheets == 0 {
-                RootFixedPowerButton()
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 92)
-            }
-        }
+        .animation(.easeOut(duration: 0.18), value: showFixedPower)
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 AppToastView(item: toast, onAction: toast.actionTitle == nil ? nil : { model.runToastAction() })
@@ -143,10 +139,9 @@ struct RootView: View {
 
     var showFixedPower: Bool {
         guard model.settings["fab_fixed"] as? Bool == true else { return false }
-        if model.settings["fab_home_only"] as? Bool == true {
-            return model.current == "home"
-        }
-        return true
+        // Home keeps its own big connect button, so the docked one is hidden there.
+        if model.current == "home" { return false }
+        return model.settings["fab_home_only"] as? Bool != true
     }
 }
 
@@ -161,12 +156,13 @@ struct RootFixedPowerButton: View {
         PowerConnectButton(
             connected: connected,
             connecting: connecting,
-            compact: true,
+            tabBar: true,
             action: {
                 if connected { model.disconnectTunnel() }
                 else { model.connectTunnel() }
             }
         )
+        .accessibilityLabel(connected ? model.t("disconnect") : model.t("connect"))
     }
 }
 

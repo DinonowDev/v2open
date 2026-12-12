@@ -1,6 +1,15 @@
 package app.v2open.ui
 
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -46,6 +55,11 @@ fun Modifier.quietClick(enabled: Boolean = true, onClick: () -> Unit): Modifier 
         .alpha(if (pressed) 0.72f else 1f)
         .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
 }
+
+/** Flips a right-pointing glyph (chevron) so it points to the reading direction's end in RTL. */
+@Composable
+fun Modifier.rtlMirror(): Modifier =
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl) this.scale(scaleX = -1f, scaleY = 1f) else this
 
 @Composable
 fun Glyph(icon: ImageVector, size: Dp, tint: Color, modifier: Modifier = Modifier, description: String? = null) =
@@ -145,9 +159,12 @@ fun BackTitle(model: Model, title: String) {
     }
 }
 
-/** Floating capsule tab bar (`TabStrip`). */
+/**
+ * Floating capsule tab bar (`TabStrip`). With [power] (Settings → Fixed connect button) a round
+ * power button sits at the bar's trailing end, as tall as the bar, as on the Mac.
+ */
 @Composable
-fun TabStrip(model: Model, modifier: Modifier = Modifier) {
+fun TabStrip(model: Model, modifier: Modifier = Modifier, power: Boolean = false) {
     val active = if (model.stack.isEmpty()) model.page else null
     val shape = RoundedCornerShape(percent = 50)
     // The Mac tab strip keeps Home on the left in RTL languages too.
@@ -162,6 +179,13 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier) {
     Row(
         Modifier
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 4.dp)
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+    Row(
+        Modifier
+            .weight(1f)
             .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = if (LocalLight.current) 0.10f else 0.28f))
             .clip(shape)
             .background(C.material)
@@ -188,14 +212,58 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier) {
             }
         }
     }
+    AnimatedVisibility(
+        visible = power,
+        modifier = Modifier.fillMaxHeight(),
+        enter = scaleIn(initialScale = 0.6f) + fadeIn(),
+        exit = scaleOut(targetScale = 0.6f) + fadeOut(),
+    ) {
+        val runtime = model.runtime
+        val connected = runtime.optBoolean("connected")
+        PowerConnectButton(
+            model, connected, model.connecting || runtime.optString("phase") == "connecting",
+            tabBar = true, modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        ) { model.toggleConnection() }
+    }
+    }
     }
     }
 }
 
 /** Large round power control with three halo rings (`PowerConnectButton`). */
 @Composable
-fun PowerConnectButton(model: Model, connected: Boolean, connecting: Boolean, compact: Boolean = false, dock: Boolean = false, onClick: () -> Unit) {
+fun PowerConnectButton(
+    model: Model,
+    connected: Boolean,
+    connecting: Boolean,
+    compact: Boolean = false,
+    dock: Boolean = false,
+    /** Fixed connect button docked next to the tab bar: fills [modifier]'s size, no halo rings. */
+    tabBar: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val light = LocalLight.current
+    val glyphColor = if (connected || !light) Color.White else C.text
+    if (tabBar) {
+        Box(
+            modifier
+                .shadow(
+                    if (connected) 8.dp else 16.dp, CircleShape,
+                    ambientColor = if (connected) C.lime else Color.Black,
+                    spotColor = if (connected) C.lime else Color.Black.copy(alpha = if (light) 0.10f else 0.28f),
+                )
+                .clip(CircleShape)
+                .background(Brush.radialGradient(if (connected) listOf(C.accent, C.accentDeep) else listOf(C.powerOffTop, C.powerOffBottom)))
+                .border(1.dp, (if (connected) C.lime else C.overlay).copy(alpha = if (connected) 0.25f else 0.08f), CircleShape)
+                .quietClick(enabled = !connecting, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (connecting) CircularProgressIndicator(color = glyphColor, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            else Glyph(Icons.Filled.PowerSettingsNew, 26.dp, glyphColor, description = model.t(if (connected) "disconnect" else "connect"))
+        }
+        return
+    }
     val diameter = when {
         dock -> 34.dp
         compact -> 58.dp

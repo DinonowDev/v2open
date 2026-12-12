@@ -2265,6 +2265,12 @@ impl Core {
         {
             build_settings["_system_dns"] = json!(crate::diagnostics::parse_dns_nameservers(&cmd_text("scutil", &["--dns"])));
         }
+        // Browser site rules also cover their service's other domains (chatgpt.com → openai.com, …).
+        if build_settings["per_app_domains"].as_object().map_or(false, |m| !m.is_empty()) {
+            if let Some(groups) = self.geosite_groups() {
+                build_settings["per_app_domains"] = crate::builder::with_related_sites(&build_settings["per_app_domains"], &groups);
+            }
+        }
         let mut config = if last.routed {
             build_pipe(&build_settings, &last.profiles, &self.routes, &self.rules, &last.mode)
         } else {
@@ -2274,6 +2280,17 @@ impl Core {
             exclude_tunnel_addresses(&mut config, &self.bypass);
         }
         Ok(config)
+    }
+
+    /// The service groups of `geosite.dat`: the updated copy in `geo/`, then the support folder,
+    /// then the one bundled with the app. `None` when none can be read.
+    fn geosite_groups(&self) -> Option<Vec<crate::geosite::Group>> {
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        [Some(self.geo_dir().join("geosite.dat")), Some(dir.join("geosite.dat")), bundled_geo("geosite.dat", &self.singbox)]
+            .into_iter()
+            .flatten()
+            .filter_map(|path| fs::read(path).ok())
+            .find_map(|bytes| crate::geosite::parse(&bytes).filter(|groups| !groups.is_empty()))
     }
 
     /// `reload_routing`, under the lock: rebuild the sing-box config for the running connection

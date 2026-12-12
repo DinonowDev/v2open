@@ -8,6 +8,7 @@ mod app;
 mod android;
 mod builder;
 mod engines;
+pub(crate) mod geosite;
 mod diagnostics;
 mod dns_items;
 mod migrate;

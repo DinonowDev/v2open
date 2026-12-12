@@ -263,6 +263,64 @@ fn app_domain_rules(settings: &Value, names: &[String]) -> Vec<Value> {
     out
 }
 
+/// Adds each site rule's service to it: a site the user set (chatgpt.com → VPN) also covers the
+/// other domains of the smallest `geosite.dat` group that lists it (openai.com, oaistatic.com, …),
+/// so pages that load from a CDN or API domain work too. The added entries go after all of the
+/// user's own, so an explicit entry for one of them still wins. A group that the user's sites pull
+/// both ways (chatgpt.com → VPN, openai.com → Direct) is ambiguous and adds nothing.
+/// Returns `per_app_domains` as built.
+pub fn with_related_sites(per_app_domains: &Value, groups: &[crate::geosite::Group]) -> Value {
+    let Some(apps) = per_app_domains.as_object() else { return per_app_domains.clone() };
+    let mut out = serde_json::Map::new();
+    for (app, entries) in apps {
+        let Some(list) = entries.as_array() else {
+            out.insert(app.clone(), entries.clone());
+            continue;
+        };
+        let mut seen: std::collections::HashSet<String> = list
+            .iter()
+            .map(|e| normalize_domain(e["value"].as_str().unwrap_or("")))
+            .collect();
+        // Each service group the user's sites belong to, with the actions they give it.
+        let mut pulled: Vec<(&crate::geosite::Group, Vec<&str>)> = Vec::new();
+        for entry in list {
+            if entry["enabled"].as_bool() == Some(false) || !matches!(entry["match"].as_str().unwrap_or("suffix"), "suffix" | "domain" | "full") {
+                continue;
+            }
+            let action = match entry["action"].as_str().unwrap_or("proxy") {
+                "direct" => "direct",
+                "block" => "block",
+                _ => "proxy",
+            };
+            let host = normalize_domain(entry["value"].as_str().unwrap_or(""));
+            let Some(group) = crate::geosite::service_group(groups, &host) else { continue };
+            match pulled.iter_mut().find(|(g, _)| g.code == group.code) {
+                Some((_, actions)) if !actions.contains(&action) => actions.push(action),
+                Some(_) => {}
+                None => pulled.push((group, vec![action])),
+            }
+        }
+        let mut related = Vec::new();
+        for (group, actions) in pulled {
+            let [action] = actions.as_slice() else { continue };
+            for item in &group.entries {
+                if seen.insert(item.value.clone()) {
+                    related.push(json!({
+                        "value": item.value,
+                        "match": item.kind.as_setting(),
+                        "action": action,
+                        "related": group.code
+                    }));
+                }
+            }
+        }
+        let mut merged = list.clone();
+        merged.extend(related);
+        out.insert(app.clone(), Value::Array(merged));
+    }
+    Value::Object(out)
+}
+
 /// Apps in the list that send at least one site through the VPN (`per_app_domains` entry with
 /// action `proxy`).
 fn apps_with_vpn_sites(settings: &Value, names: &[String]) -> Vec<String> {
@@ -334,7 +392,9 @@ pub(crate) fn site_rules(entries: &[Value], key: &str, matcher: Value) -> Vec<Va
         if entry["enabled"].as_bool() == Some(false) {
             continue;
         }
-        let value = normalize_domain(entry["value"].as_str().unwrap_or(""));
+        let raw = entry["value"].as_str().unwrap_or("");
+        // Regex entries come from a service group (`with_related_sites`), not from what a user typed.
+        let value = if entry["match"].as_str() == Some("regex") { raw.trim().to_string() } else { normalize_domain(raw) };
         if value.is_empty() {
             continue;
         }
@@ -346,6 +406,7 @@ pub(crate) fn site_rules(entries: &[Value], key: &str, matcher: Value) -> Vec<Va
         let field = match entry["match"].as_str().unwrap_or("suffix") {
             "domain" | "full" => "domain",
             "keyword" => "domain_keyword",
+            "regex" => "domain_regex",
             _ => "domain_suffix",
         };
         if action != last_action {
@@ -1396,6 +1457,78 @@ mod tests {
             ]},
             "_system_dns": ["127.0.0.1", "172.19.0.2", "178.22.122.101", "185.51.200.1"]
         })
+    }
+
+    #[test]
+    fn related_sites_follow_their_site() {
+        let groups = crate::geosite::parse(&crate::geosite::tests::sample()).unwrap();
+        let domains = json!({"Google Chrome": [
+            {"value": "https://chatgpt.com/c/1", "action": "proxy"},
+            {"value": "x.com", "match": "suffix", "action": "proxy", "enabled": false},
+            {"value": "unknown.example", "action": "proxy"}
+        ]});
+        let built = with_related_sites(&domains, &groups);
+        let list = built["Google Chrome"].as_array().unwrap();
+        assert_eq!(&list[..3], domains["Google Chrome"].as_array().unwrap().as_slice(), "the user's entries stay first, unchanged");
+        let added: Vec<_> = list[3..].iter().map(|e| (e["value"].as_str().unwrap(), e["match"].as_str().unwrap(), e["action"].as_str().unwrap())).collect();
+        assert_eq!(added, vec![
+            ("openai.com", "suffix", "proxy"),
+            ("oaistatic.com", "suffix", "proxy"),
+            ("openaicom.imgix.net", "domain", "proxy"),
+            ("^chatgpt-async-\\S+\\.azure\\.com$", "regex", "proxy"),
+        ], "chatgpt.com brings the rest of OpenAI; a disabled x.com adds nothing");
+
+        let mut settings = excluded_chrome_with_vpn_sites();
+        settings["per_app_domains"] = built;
+        let rules = per_app_rules(&settings);
+        let vpn = rules.iter().find(|r| r["outbound"] == "proxy" && r["domain_suffix"].as_array().map_or(false, |d| d.contains(&json!("oaistatic.com")))).unwrap();
+        assert_eq!(vpn["domain"], json!(["openaicom.imgix.net"]));
+        assert_eq!(vpn["domain_regex"], json!(["^chatgpt-async-\\S+\\.azure\\.com$"]));
+        let doc = dns(&settings, Path::new("/nonexistent-rules"));
+        assert!(doc["rules"].as_array().unwrap().iter().any(|r| r["server"] == "dns-remote" && r["domain_suffix"].as_array().map_or(false, |d| d.contains(&json!("oaistatic.com")))), "related sites resolve through the VPN too");
+    }
+
+    /// The geosite.dat bundled with the app: chatgpt.com and x.com pull in OpenAI and Twitter, and the
+    /// built config (with the data's real regexes) passes `sing-box check`.
+    #[test]
+    fn bundled_geosite_expands_real_sites_and_passes_sing_box_check() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (Ok(bytes), singbox) = (std::fs::read(root.join("binaries/macos/geosite.dat")), root.join("binaries/macos/sing-box")) else {
+            eprintln!("skip: no bundled geosite.dat");
+            return;
+        };
+        let groups = crate::geosite::parse(&bytes).expect("bundled geosite.dat parses");
+        let mut settings = excluded_chrome_with_vpn_sites();
+        settings["per_app_domains"] = with_related_sites(&settings["per_app_domains"], &groups);
+        let chrome: Vec<_> = settings["per_app_domains"]["Google Chrome"].as_array().unwrap().iter().filter_map(|e| e["value"].as_str()).collect();
+        for related in ["openai.com", "oaistatic.com", "oaiusercontent.com", "twimg.com", "t.co"] {
+            assert!(chrome.contains(&related), "{related} missing from {chrome:?}");
+        }
+        assert!(chrome.len() < 120, "only the two services, not an umbrella list: {}", chrome.len());
+        if !singbox.exists() {
+            return;
+        }
+        let node = crate::parser::parse_link("vless://b1a2c3d4-1111-2222-3333-444455556666@example.com:443?encryption=none&security=tls&sni=example.com&type=tcp#Demo").unwrap();
+        let config = build_config(&settings, &[node], &[], Path::new("/nonexistent-rules"), "tun").unwrap();
+        let file = std::env::temp_dir().join(format!("v2open-related-{}.json", std::process::id()));
+        std::fs::write(&file, serde_json::to_string(&config).unwrap()).unwrap();
+        let check = std::process::Command::new(&singbox).args(["check", "-c"]).arg(&file).output().unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    }
+
+    #[test]
+    fn a_service_pulled_both_ways_adds_nothing() {
+        let groups = crate::geosite::parse(&crate::geosite::tests::sample()).unwrap();
+        let domains = json!({"Arc": [
+            {"value": "chatgpt.com", "action": "proxy"},
+            {"value": "openai.com", "action": "direct"},
+            {"value": "x.com", "action": "proxy"}
+        ]});
+        let built = with_related_sites(&domains, &groups);
+        let values: Vec<_> = built["Arc"].as_array().unwrap().iter().map(|e| e["value"].as_str().unwrap()).collect();
+        assert_eq!(values, vec!["chatgpt.com", "openai.com", "x.com", "twimg.com", "t.co"], "OpenAI is ambiguous, Twitter is not");
+        assert_eq!(with_related_sites(&json!({}), &groups), json!({}));
     }
 
     #[test]

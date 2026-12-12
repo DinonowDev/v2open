@@ -11,6 +11,11 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 - Android: **launcher shortcuts** — long-press the app icon for **Connect** / **Disconnect** (follows the tunnel, works without opening the app), **Speed test** and **Configs**, in the app's language.
 - Android: **automation apps** (Tasker, MacroDroid, Automate, `adb`) can connect and disconnect: start the activity `app.v2open/.Automation` with action `app.v2open.action.CONNECT`, `DISCONNECT` or `TOGGLE` (optional boolean extra `smart`). Off by default: turn on **Settings → Allow automation apps** (`allow_automation`); otherwise V2Open shows a hint and does nothing. The tile, widget and shortcuts now show "No config selected" instead of the core's `no profile`.
+
+## [1.5.0] - 2026-12-12
+
+First release with the **Android app** (signed APKs for arm64-v8a, armeabi-v7a, x86_64 and universal are attached next to the macOS zips).
+
 - Release: **Android APKs in GitHub Releases**. A new `Android` job in `release.yml` builds the native libraries and signed APKs on each `v*` tag (`mobile/android/build-release.sh`): `V2Open-<version>-build<N>-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`, with the signing certificate's SHA-256 and checksums in the release notes. The key comes from the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets; without them the release ships without APKs and says so. Local release builds sign with `V2OPEN_ANDROID_KEYSTORE` and friends, or with the debug key when those are unset.
 - Android: the update banner downloads the APK for the phone's ABI (then the universal one) instead of any APK in the release.
 - Android: **32-bit ARM phones** (`armeabi-v7a`). `build-core.sh`, `build-xray.sh` and `build-libbox.sh` now build arm64-v8a, armeabi-v7a and x86_64, and the APK carries all three, so older and low-end phones can install it.
@@ -284,7 +289,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/DinonowDev/v2open/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/DinonowDev/v2open/compare/v1.3.5...v1.4.0
 [1.3.5]: https://github.com/DinonowDev/v2open/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/DinonowDev/v2open/compare/v1.3.3...v1.3.4

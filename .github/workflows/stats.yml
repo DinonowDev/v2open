@@ -1,0 +1,51 @@
+name: Stats charts
+
+# Renders the README download charts (scripts/stats_chart.py) and pushes them,
+# with a daily history.csv, to the orphan `stats` branch. Nothing is committed
+# to production/stage/dev. Scheduled runs only fire from the default branch.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  charts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+
+      - name: Check out stats branch (create it on first run)
+        run: |
+          if git ls-remote --exit-code --heads "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" stats >/dev/null; then
+            git clone --depth 1 --branch stats "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" out
+          else
+            mkdir out && cd out && git init -b stats
+            git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+
+      - name: Render charts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 src/scripts/stats_chart.py --repo "${{ github.repository }}" --out out
+
+      - name: Push
+        working-directory: out
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "No changes"; exit 0; }
+          git commit -m "chore(stats): update charts $(date -u +%F)"
+          git push origin stats

@@ -219,6 +219,41 @@ Full workflow, branch naming, and review expectations: **[CONTRIBUTING.md](CONTR
 
 ---
 
+## Downloads and stars
+
+Download counts come from GitHub release assets; stars from [star-history.com](https://star-history.com/#DinonowDev/v2open&Date).
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-light.svg" alt="Downloads per release" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-light.svg" alt="Total downloads over time" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://star-history.com/#DinonowDev/v2open&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date" alt="GitHub star history" width="760">
+  </picture>
+</a>
+</p>
+
+<sub>Download charts are rebuilt daily (and on every release) by [`.github/workflows/stats.yml`](.github/workflows/stats.yml) and kept on the `stats` branch, with the raw numbers in [`history.csv`](https://github.com/DinonowDev/v2open/blob/stats/history.csv).</sub>
+
+---
+
 ## Support the project
 
 V2Open is free and open source. If you find it useful, consider supporting development (same wallets as other [DinonowDev](https://github.com/DinonowDev) projects):

@@ -12,6 +12,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 ./build-core.sh            # builds libv2core.so into app/src/main/jniLibs (arm64-v8a, armeabi-v7a, x86_64)
 ./build-libbox.sh          # builds app/libs/libbox.aar from sing-box extended (the Mac's engine), once per version
 ./build-xray.sh            # builds jniLibs/<abi>/libxray.so from Xray-core (the Mac's tag), once per version
+./build-helpers.sh         # builds jniLibs/<abi>/libdnstt.so, libmasterdns.so, libpingtunnel.so (the Mac's sidecars)
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 ./build-release.sh         # signed release APKs (per ABI + universal) in dist/, as the release workflow builds them
 ```
@@ -32,12 +33,12 @@ Download steps for users: [README.md#android](../../README.md#android).
 | VPN tunnel (`VpnService` + sing-box libbox via gomobile), timer, live traffic, notification | done (phase 1) |
 | Configs page: Add sheet (clipboard, QR camera/photo, files), share intent, search, sort, group actions (ping, update, rename, pin, update URL, copy/share, delete + undo), config menu (ping, copy link/JSON, QR, share, delete) | done (phase 2) |
 | Manual config editor (Add → Manual config, config menu → Edit): every protocol, chain hops, AmneziaWG, WARP license/re-register | done (phase 3b) |
-| OpenVPN import, Warp page | later |
 | Settings page: language, log level, theme, glassy cards, button size, reset appearance, insecure/IPv6, device ID, send HWID, Mux, throughput test, Smart Connect strategy, reset/erase, About | done (phase 3a) |
 | Routing (route sets, presets, Clash rules, rule editor), DNS (servers, hosts), geo files and rule sets | done (phase 3c) |
 | Backup/restore (`.v2box` export/import, restore, rename, delete), logs (tabs, filter, live, copy/export/clear) | done (phase 3d) |
 | App tunnel (per-app VPN), Quick Settings tile, start on boot, always-on VPN | done (phase 4a) |
 | Home-screen widget, background subscription and geo refresh (JobScheduler) | done (phase 4b) |
+| App update from GitHub Releases: check at launch and every 6 h in the background, notification, in-app APK download (SHA-256 + signing-key check) and system installer | done |
 | Launcher shortcuts (Connect / Disconnect, Speed test, Configs) and automation actions (`app.v2open/.Automation`, Settings → Allow automation apps) | done |
 | Speed tab (gauge, ping/jitter/latency, exit IP) and Speed test settings | done (phase 5a) |
 | Diagnostics (network, interfaces, proxy, DNS, routes, files, live config, copy report) | done (phase 5b) |
@@ -46,7 +47,9 @@ Download steps for users: [README.md#android](../../README.md#android).
 | Xray engine (`libxray.so` in front of sing-box, as on the Mac) and Xray advanced | done (phase 5e) |
 | Tools page (`ToolsScreen`, Settings → Tools): snapshot, shortcuts, lock backup / open locked file (`seal`/`unseal`), lock / unlock group, copy Xray JSON; config menu → Lock and Share (`share_locked` to a `.v2box` or the clipboard) | done (phase 5f) |
 | Network page (`NetworkScreen`, Settings → Network → Network): tunnel MTU, enforce routes, include local, XHTTP optimization, logging, MTU optimizer (on connect, last result, run). No SOCKS/HTTP/LAN/Clash port (no local listeners on the phone) | done (phase 5g) |
-| More protocols (sidecars: OpenVPN, DNSTT, naive, SSR, …) | later |
+| OpenVPN (libbox `openvpn-client`, userspace), NaiveProxy, SSR (core bridge), DNSTT / MasterDNS / Ping tunnel (`build-helpers.sh`); App tunnel edits restart the running tunnel | done |
+| Subscription usage card (data and days left) on Configs groups | done |
+| Engine updates and stock/extended sing-box choice | Mac only: the APK ships its engines |
 
 ## Layout
 

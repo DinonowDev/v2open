@@ -303,6 +303,29 @@ class Model(private val context: Context) {
                 AutoUpdate.sync(context, saved)
             }
             if (key == "app_update_check") UpdateCheck.sync(context, saved)
+            if (LiveRouting.applies(key)) scheduleRoutingReload()
+        }
+    }
+
+    private var routingReload: Job? = null
+
+    /**
+     * App tunnel edits made while connected used to wait for the next connect. Like the Mac's
+     * `scheduleRoutingReload`: once the edits settle, rebuild the config and restart the tunnel with it.
+     */
+    private fun scheduleRoutingReload() {
+        if (VpnState.status.value != VpnStatus.Started) return
+        routingReload?.cancel()
+        routingReload = scope.launch {
+            delay(LiveRouting.SETTLE_MS)
+            if (connecting || VpnState.status.value != VpnStatus.Started) return@launch
+            io { Tunnel.plan(context) }.fold(
+                onSuccess = {
+                    BoxVpnService.start(context, it)
+                    showToast(t("coreReloaded"), ToastTone.Success)
+                },
+                onFailure = { showToast(it.message?.let { m -> Tunnel.localizeError(context, m) } ?: t("failed"), ToastTone.Error) },
+            )
         }
     }
 

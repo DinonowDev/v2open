@@ -122,6 +122,8 @@ object Tunnel {
         val xray = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
         val args = JSONObject().put("smart", useSmart)
         if (xray.canExecute()) args.put("xray_bin", xray.path)
+        // DNSTT / MasterDNS / ping tunnel helpers ship next to it as lib<name>.so (build-helpers.sh).
+        args.put("tools_dir", context.applicationInfo.nativeLibraryDir)
         val reply = V2Core.rpc("mobile_config", args)
         if (!reply.optBoolean("ok", false)) return Result.failure(IllegalStateException(reply.optString("error", "failed")))
         val data = reply.getJSONObject("data")

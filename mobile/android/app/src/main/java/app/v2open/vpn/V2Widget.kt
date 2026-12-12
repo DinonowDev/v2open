@@ -35,14 +35,16 @@ class V2Widget : AppWidgetProvider() {
                 runCatching {
                     val content = Content.read(app)
                     for (id in ids) {
-                        val widthDp = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
-                        manager.updateAppWidget(id, views(app, content, widthDp))
+                        val options = manager.getAppWidgetOptions(id)
+                        val widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
+                        val heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
+                        manager.updateAppWidget(id, views(app, content, widthDp, heightDp))
                     }
                 }
             }, "widget-update").start()
         }
 
-        private class Content(val profile: String, val status: VpnStatus, val label: String, val rtl: Boolean) {
+        private class Content(val profile: String, val status: VpnStatus, val label: String, val rtl: Boolean, val connectedAt: Long) {
             companion object {
                 fun read(context: Context): Content {
                     val settings = Tunnel.settings(context)
@@ -57,26 +59,52 @@ class V2Widget : AppWidgetProvider() {
                     val label = when (status) {
                         VpnStatus.Started -> t("connected")
                         VpnStatus.Starting -> t("connecting")
-                        else -> t("connect")
+                        else -> t("disconnected")
                     }
-                    return Content(profile, status, label, language == "fa" || language == "ar")
+                    val connectedAt = if (status == VpnStatus.Started) Tunnel.connectedAt(context) else 0L
+                    return Content(profile, status, label, language == "fa" || language == "ar", connectedAt)
                 }
             }
         }
 
-        private fun views(context: Context, content: Content, widthDp: Int): RemoteViews {
+        private fun views(context: Context, content: Content, widthDp: Int, heightDp: Int): RemoteViews {
             val on = content.status == VpnStatus.Started
+            val waiting = content.status == VpnStatus.Starting
             val views = RemoteViews(context.packageName, if (content.rtl) R.layout.widget_connect_rtl else R.layout.widget_connect)
             val metrics = context.resources.displayMetrics
             val inner = ((widthDp - 28).coerceAtLeast(60) * metrics.density).toInt()
-            views.setImageViewBitmap(R.id.widget_title, label(context, "V2OPEN", bold = true, sp = 18f, color = WHITE, maxWidth = inner))
-            views.setImageViewBitmap(R.id.widget_profile, label(context, content.profile, bold = false, sp = 12f, color = MUTED, maxWidth = inner))
-            views.setImageViewBitmap(
-                R.id.widget_status,
-                label(context, content.label, bold = true, sp = 14f, color = if (on) CYAN else WHITE, maxWidth = inner - (64 * metrics.density).toInt()),
+            views.setImageViewBitmap(R.id.widget_title, label(context, "V2Open", bold = true, sp = 14f, color = WHITE, maxWidth = inner))
+            // Short widgets drop the logo row so the button keeps its size.
+            views.setViewVisibility(R.id.widget_header, if (heightDp < 150) android.view.View.GONE else android.view.View.VISIBLE)
+            views.setImageViewBitmap(R.id.widget_profile, label(context, content.profile, bold = true, sp = 13f, color = WHITE, maxWidth = inner))
+
+            views.setInt(R.id.widget_root, "setBackgroundResource", if (on) R.drawable.widget_bg_on else R.drawable.widget_bg)
+            views.setInt(R.id.widget_button, "setBackgroundResource", if (on) R.drawable.widget_halo_on else R.drawable.widget_halo_off)
+            views.setInt(
+                R.id.widget_core, "setBackgroundResource",
+                when { on -> R.drawable.widget_button_on; waiting -> R.drawable.widget_button_wait; else -> R.drawable.widget_button_off },
             )
-            views.setContentDescription(R.id.widget_status, content.label)
-            views.setInt(R.id.widget_button, "setBackgroundResource", if (on) R.drawable.widget_button_on else R.drawable.widget_button_off)
+            views.setInt(R.id.widget_icon, "setColorFilter", if (waiting) AMBER else WHITE)
+            views.setImageViewResource(
+                R.id.widget_dot,
+                when { on -> R.drawable.widget_dot_on; waiting -> R.drawable.widget_dot_wait; else -> R.drawable.widget_dot_off },
+            )
+            // Connected: live timer (Chronometer ticks on its own). Otherwise the status word.
+            if (on && content.connectedAt > 0) {
+                val elapsedMs = (System.currentTimeMillis() / 1000 - content.connectedAt).coerceAtLeast(0) * 1000
+                views.setChronometer(R.id.widget_timer, android.os.SystemClock.elapsedRealtime() - elapsedMs, null, true)
+                views.setViewVisibility(R.id.widget_timer, android.view.View.VISIBLE)
+                views.setViewVisibility(R.id.widget_status, android.view.View.GONE)
+            } else {
+                views.setChronometer(R.id.widget_timer, android.os.SystemClock.elapsedRealtime(), null, false)
+                views.setViewVisibility(R.id.widget_timer, android.view.View.GONE)
+                views.setViewVisibility(R.id.widget_status, android.view.View.VISIBLE)
+                views.setImageViewBitmap(
+                    R.id.widget_status,
+                    label(context, content.label, bold = true, sp = 12f, color = if (waiting) AMBER else if (on) CYAN else MUTED, maxWidth = inner - (16 * metrics.density).toInt()),
+                )
+            }
+            views.setContentDescription(R.id.widget_button, content.label)
 
             val open = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -103,6 +131,7 @@ class V2Widget : AppWidgetProvider() {
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val MUTED = 0xFF94A3B8.toInt()
         private const val CYAN = 0xFF3EE0F5.toInt()
+        private const val AMBER = 0xFFFABF38.toInt()
 
         /** One line of text in the app's fonts (Vazir for Persian / Arabic script, else Inter), ellipsized. */
         private fun label(context: Context, text: String, bold: Boolean, sp: Float, color: Int, maxWidth: Int): Bitmap {

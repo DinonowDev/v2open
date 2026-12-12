@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home-screen widget: title, current config, connect button and status, in the Home page style.
-     Text is drawn as bitmaps (V2Widget.label) because widgets cannot use the app's Inter / Vazir fonts. -->
+<!-- Home-screen widget in the Home page style: logo row, glowing power button, config name and status / live timer.
+     Text is drawn as bitmaps (V2Widget.label) because widgets cannot use the app's Inter / Vazir fonts.
+     widget_connect_rtl.xml is the same layout with layoutDirection="rtl"; keep them in step. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -8,48 +9,105 @@
     android:background="@drawable/widget_bg"
     android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp">
 
-    <ImageView
-        android:id="@+id/widget_title"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:id="@+id/widget_header"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:contentDescription="V2Open" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:background="@drawable/widget_logo">
+
+            <ImageView
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_shield" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/widget_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:contentDescription="V2Open" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <FrameLayout
+            android:id="@+id/widget_button"
+            android:layout_width="88dp"
+            android:layout_height="88dp"
+            android:layout_gravity="center"
+            android:background="@drawable/widget_halo_off">
+
+            <FrameLayout
+                android:id="@+id/widget_core"
+                android:layout_width="62dp"
+                android:layout_height="62dp"
+                android:layout_gravity="center"
+                android:background="@drawable/widget_button_off">
+
+                <ImageView
+                    android:id="@+id/widget_icon"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/widget_power" />
+            </FrameLayout>
+        </FrameLayout>
+    </FrameLayout>
 
     <ImageView
         android:id="@+id/widget_profile"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_gravity="center_horizontal"
         android:contentDescription="@null" />
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:id="@+id/widget_status_row"
+        android:layout_width="wrap_content"
+        android:layout_height="18dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="2dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <FrameLayout
-            android:id="@+id/widget_button"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:background="@drawable/widget_button_off">
-
-            <ImageView
-                android:id="@+id/widget_icon"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_stat_vpn" />
-        </FrameLayout>
+        <ImageView
+            android:id="@+id/widget_dot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:contentDescription="@null"
+            android:src="@drawable/widget_dot_off" />
 
         <ImageView
             android:id="@+id/widget_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="6dp"
             android:contentDescription="@null" />
+
+        <Chronometer
+            android:id="@+id/widget_timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:textColor="#FF3EE0F5"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

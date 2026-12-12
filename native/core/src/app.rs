@@ -197,7 +197,7 @@ fn cmd_text(bin: &str, args: &[&str]) -> String {
 
 fn defaults() -> Value {
     json!({
-        "language": "fa",
+        "language": "en",
         "loglevel": "none",
         "logging_enabled": true,
         "stop_on_sleep": true,
@@ -2565,6 +2565,7 @@ impl Core {
                 }
             }
             group["families"] = json!(families);
+            group["usage"] = group_usage(&group, now());
             if locked {
                 if let Some(arr) = group["profiles"].as_array_mut() {
                     for profile in arr {

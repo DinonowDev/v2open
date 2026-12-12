@@ -15,6 +15,7 @@ cargo test -p v2core
 | `tests/per_app_settings.rs` | `per_app_paths` / `per_app_domains` defaults and backup → restore / exported backup | No |
 | `tests/clash.rs` | Clash YAML (incl. tuic, anytls, AWG, shadow-tls, ECH) | No |
 | `tests/dns_balancers.rs` | DNS items and Xray balancer export | No |
+| `tests/settings_defaults.rs` | Fresh-install setting defaults (language = English) | No |
 | `tests/ping.rs` | ICMP/TCP ping to a real host | Yes (small) |
 | `tests/live_connect.rs` | SOCKS/TUN download using **saved** library | Yes, `#[ignore]` |
 | `tests/live_matrix.rs` | Site matrix (Telegram / YouTube / Instagram) | Yes, `#[ignore]` |
@@ -32,7 +33,7 @@ Integration tests in `native/core/tests/` (no GUI, loopback HTTP only):
 | File | Covers |
 | --- | --- |
 | `deeplink_import.rs` | `hiddify://import/…`, `sub://` → subscribe |
-| `panel_subscription.rs` | Panel headers, `X-HWID`, `moved-permanently-to` |
+| `panel_subscription.rs` | Panel headers, `X-HWID`, `moved-permanently-to`, group `usage` summary (limited, unlimited, expired) |
 | `routes_merge.rs` | `import_routes` replace vs `merge: true` |
 | `engines_rpc.rs` | `engines_status`, user `engines/` paths; `engines_update_live_xray` is `#[ignore]` unless `V2OPEN_LIVE_ENGINE_UPDATE=1` |
 
@@ -128,7 +129,7 @@ V2OPEN_UI_OUT=/tmp/v2open-ui ./scripts/test-ui.sh # keep screenshots in a known 
 V2OPEN_SKIP_UI=1 ./scripts/test.sh                # skip it (e.g. over SSH)
 ```
 
-The app starts with `V2OPEN_UI_SNAPSHOT=<dir>` and `V2OPEN_DATA_DIR=<temp>` (`macos-app/Sources/App/UISnapshot.swift`): it imports two sample profiles, opens every tab and pushed page in English and Persian (dark) and the tabs in the light theme, captures the real window and writes `<lang>-<theme>-<page>.png` plus `report.json`. A page fails when it is smaller than the app frame, nearly one colour (blank), identical to the previous page (stale: the main thread was blocked, or navigation did not happen), or Persian is not right-to-left. The rules are in `UISnapshotCheck.swift` and unit tested in `SwiftTests.swift`. Snapshot mode does not take the UI lock, start schedulers or updaters, or touch the real library. Needs a logged-in GUI session; it skips itself without one.
+The app starts with `V2OPEN_UI_SNAPSHOT=<dir>` and `V2OPEN_DATA_DIR=<temp>` (`macos-app/Sources/App/UISnapshot.swift`): it imports two sample profiles, subscribes to a loopback subscription that `test-ui.sh` serves with a fake `subscription-userinfo` header (`V2OPEN_UI_SUB_URL`, so Configs shows the usage card), opens every tab and pushed page in English and Persian (dark) and the tabs in the light theme, then drags the window wider (`wideWidth`, 860 pt) and shots the tabs again in English dark and Persian light (`<lang>-<theme>-wide-<page>.png`), then shots the tabs once more in English dark with the fixed connect button on (`fab_fixed`, `<lang>-<theme>-fab-<page>.png`), captures the real window and writes `<lang>-<theme>-<page>.png` plus `report.json`. A page fails when it is smaller than the app frame, nearly one colour (blank), identical to the previous page (stale: the main thread was blocked, or navigation did not happen), or Persian is not right-to-left. The rules are in `UISnapshotCheck.swift` and unit tested in `SwiftTests.swift`. Snapshot mode does not take the UI lock, start schedulers or updaters, or touch the real library. Needs a logged-in GUI session; it skips itself without one.
 
 Add a page to `UISnapshot.allStacked` when you add a pushed screen. Look at the PNGs when you change layout: the check catches blank, frozen and clipped-window pages, not every visual detail.
 

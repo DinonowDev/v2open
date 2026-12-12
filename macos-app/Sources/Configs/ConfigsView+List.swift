@@ -58,6 +58,12 @@ extension ConfigsView {
             }
             .buttonStyle(.plain)
 
+            if let usage = SubscriptionUsage(group: group) {
+                SubscriptionUsageView(usage: usage)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
+
             HStack(spacing: 8) {
                 ConfigRowIconButton(systemName: "dot.radiowaves.left.and.right", label: model.t("pingAll")) {
                     runPing(profileIds: profileIds(in: group), args: pingArgs(groupId: gid))

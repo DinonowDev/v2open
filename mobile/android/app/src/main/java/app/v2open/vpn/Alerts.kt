@@ -38,6 +38,11 @@ object Alerts {
         post(context, "demand", Tunnel.text(context, "demand"), Tunnel.text(context, "demandConnectBlocked"), connect)
     }
 
+    /** A newer V2Open release (see [UpdateCheck]); tap opens the app, whose banner installs it. */
+    fun update(context: Context, version: String) {
+        post(context, "update", Tunnel.text(context, "updateAvailable"), Tunnel.text(context, "updateReady", mapOf("version" to "\u2066$version\u2069")))
+    }
+
     /** [state] is the core's `state` data (settings and groups). */
     fun subscriptions(context: Context, state: JSONObject, nowSeconds: Long = System.currentTimeMillis() / 1000) {
         val settings = state.optJSONObject("settings") ?: return

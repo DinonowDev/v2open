@@ -3,7 +3,9 @@ import AppKit
 import CoreText
 
 enum AppFrame {
+    /// Minimum (and default) window width; the user can drag the window wider, up to `maxWidth`.
     static let width: CGFloat = 418
+    static let maxWidth: CGFloat = 1280
     static let height: CGFloat = 684
     static let cornerRadius: CGFloat = 28
 }

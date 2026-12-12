@@ -54,7 +54,7 @@ Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
-| **Current version** | `1.5.1` (build `12`) — see [`VERSION`](VERSION) |
+| **Current version** | `1.5.2` (build `13`) — see [`VERSION`](VERSION) |
 | **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) |
 | **UI** | SwiftUI desktop client · Jetpack Compose Android app |
 | **Core** | Rust `v2core` static library |

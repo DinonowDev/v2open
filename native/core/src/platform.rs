@@ -199,6 +199,8 @@ pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::p
         exec.push_str(&format!("{:?}", arg));
     }
     let support = hold.parent().unwrap_or(std::path::Path::new("."));
+    // `reload_routing` drops this file to make the running sing-box re-read its config (SIGHUP).
+    let reload = support.join("core.reload");
     format!(
         r#"#!/bin/bash
 export NO_COLOR=1 CLICOLOR=0 TERM=dumb
@@ -208,6 +210,7 @@ PIDFILE={pidfile:?}
 HOLD={hold:?}
 APP_PID={watch_pid}
 SUPPORT={support:?}
+RELOAD={reload:?}
 stop_one() {{
   local pid="$1"
   [ -n "$pid" ] || return 0
@@ -233,6 +236,10 @@ fi
   SB=$!
   echo "$SB" > "$PIDFILE"
   while kill -0 "$APP_PID" 2>/dev/null && kill -0 "$SB" 2>/dev/null && [ -f "$HOLD" ]; do
+    if [ -f "$RELOAD" ]; then
+      rm -f "$RELOAD"
+      kill -HUP "$SB" 2>/dev/null || true
+    fi
     sleep 0.5
   done
   stop_one "$SB"
@@ -278,5 +285,57 @@ mod tests {
         let status = Command::new("bash").arg("-n").arg(&path).status().unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(status.success(), "{script}");
+    }
+
+    fn listening(port: u16) -> bool {
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+    }
+
+    fn wait_until(mut ok: impl FnMut() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if ok() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    }
+
+    /// `reload_routing` in TUN mode relies on this: the supervisor sends SIGHUP when `core.reload`
+    /// appears, and sing-box (started with HUP ignored by the subshell) re-reads its config.
+    #[test]
+    fn supervised_script_reloads_singbox_when_flag_appears() {
+        let Some(singbox) = crate::app::locate_core() else {
+            eprintln!("skip: no bundled sing-box");
+            return;
+        };
+        let port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let (first, second) = (port(), port());
+        let dir = std::env::temp_dir().join(format!("v2open-reload-{}-{}", std::process::id(), first));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = |p: u16| format!(r#"{{"log":{{"level":"info"}},"inbounds":[{{"type":"mixed","listen":"127.0.0.1","listen_port":{p}}}]}}"#);
+        let cfg = dir.join("config.json");
+        std::fs::write(&cfg, config(first)).unwrap();
+        let hold = dir.join("core.hold");
+        std::fs::write(&hold, b"1").unwrap();
+        let cfg_s = cfg.display().to_string();
+        let script = bash_supervised_script(&singbox, &["run", "-c", &cfg_s], &dir.join("core.log"), &dir.join("core.pid"), std::process::id(), &hold);
+        let path = dir.join("tun.sh");
+        std::fs::write(&path, script).unwrap();
+        assert!(Command::new("bash").arg(&path).status().unwrap().success(), "supervisor started sing-box");
+        assert!(wait_until(|| listening(first)), "first config is live");
+        let pid = std::fs::read_to_string(dir.join("core.pid")).unwrap().trim().to_string();
+
+        std::fs::write(&cfg, config(second)).unwrap();
+        std::fs::write(dir.join("core.reload"), b"1").unwrap();
+        assert!(wait_until(|| !dir.join("core.reload").exists()), "supervisor consumed the reload flag");
+        assert!(wait_until(|| listening(second)), "reloaded config is live");
+        assert!(wait_until(|| !listening(first)), "old inbound closed");
+        assert_eq!(std::fs::read_to_string(dir.join("core.pid")).unwrap().trim(), pid, "same process, no restart");
+
+        std::fs::remove_file(&hold).unwrap();
+        assert!(wait_until(|| !listening(second)), "removing the hold stops sing-box");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

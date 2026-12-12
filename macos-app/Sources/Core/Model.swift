@@ -23,6 +23,8 @@ final class Model: ObservableObject {
     @Published var pendingNote: String?
     @Published var pendingLock: PendingLock?
     @Published private(set) var connectBusy = false
+    /// Debounced `reload_routing` after App tunnel edits while connected.
+    private var routingReloadTask: Task<Void, Never>?
 
     private var booted = false
     private var pingLoopTask: Task<Void, Never>?
@@ -358,6 +360,46 @@ final class Model: ObservableObject {
         if ["geo_auto_update", "on_demand", "persist_tunnel", "reconnect_after_wake", "on_demand_text", "sub_auto_update"].contains(key) {
             syncBackgroundScheduler()
             armSystemOnDemand()
+        }
+        if TunnelAppList.appliesLive(key) {
+            scheduleRoutingReload()
+        }
+    }
+
+    /// App tunnel edits (apps, browser site rules, mode) made while connected used to wait for the
+    /// next connect. Apply them to the running tunnel instead: one `reload_routing` after the edits
+    /// settle, off the main thread. When only a reconnect can apply them (Packet Tunnel extension,
+    /// a tunnel started by an older build), reconnect.
+    private func scheduleRoutingReload() {
+        guard runtime["connected"] as? Bool == true else { return }
+        routingReloadTask?.cancel()
+        routingReloadTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard let self, !Task.isCancelled, !self.connectBusy, self.runtime["connected"] as? Bool == true else { return }
+            let response = await self.callAsync("reload_routing")
+            guard !Task.isCancelled else { return }
+            if response["ok"] as? Bool == true {
+                self.mergeState(from: response)
+                self.showToast(self.t("coreReloaded"), tone: .success)
+                return
+            }
+            let err = response["error"] as? String ?? self.t("failed")
+            if err == "reload needs a reconnect" {
+                self.reconnectTunnel()
+            } else if err != "not connected" {
+                DevLog.error("reload", err)
+                self.showToast(err, tone: .error)
+            }
+        }
+    }
+
+    /// Connect again to the same config (or the same Smart group); `connect` replaces the running tunnel.
+    private func reconnectTunnel() {
+        let smart = runtime["smart"] as? Bool == true
+        if smart {
+            connectTunnel(id: "", groupId: settings["smart_group_id"] as? String ?? "", smart: true)
+        } else {
+            connectTunnel(smart: false)
         }
     }
 

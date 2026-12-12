@@ -30,11 +30,23 @@ if [[ ! -d "$SRC" ]]; then
   git clone --depth 1 --branch "v$VERSION" "$REPO" "$SRC"
 fi
 cd "$SRC"
-if ! "$GOBIN/gomobile" version >/dev/null 2>&1 || [[ ! -x "$GOBIN/gobind" ]]; then
-  go install "github.com/sagernet/gomobile/cmd/gomobile@$GOMOBILE_VERSION"
-  go install "github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION"
+# CRONET_DIR: a checkout of github.com/sagernet/cronet-go at the commit go.mod pins for lib/android_*
+# (with_naive_outbound). Use it where the module proxy's storage is unreachable and a full git fetch
+# of cronet-go is too slow: a partial, sparse fetch of lib/android_* is enough, e.g.
+#   git clone --depth 1 --filter=blob:none --no-checkout https://github.com/sagernet/cronet-go.git DIR
+#   git -C DIR fetch --depth 1 --filter=blob:none origin <commit> && git -C DIR sparse-checkout set --no-cone '/lib/android_*/' && git -C DIR checkout FETCH_HEAD
+if [[ -n "${CRONET_DIR:-}" ]]; then
+  for abi in android_arm64 android_arm android_amd64 android_386; do
+    go mod edit -replace "github.com/sagernet/cronet-go/lib/$abi=$CRONET_DIR/lib/$abi"
+  done
 fi
+# Always the pinned version (a no-op when installed): an older gomobile hid cgo errors behind a bare "exit status 1".
+go install "github.com/sagernet/gomobile/cmd/gomobile@$GOMOBILE_VERSION"
+go install "github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION"
 mkdir -p "$(dirname "$OUT")"
+# cronet-go (with_naive_outbound) links its static library with `-l:libcronet.a`, which Go 1.27's cgo
+# flag allowlist rejects unless allowed explicitly.
+export CGO_LDFLAGS_ALLOW='-l:libcronet\.a|-Wl,-wrap,[a-z_]+'
 "$GOBIN/gomobile" bind -v -o "$OUT" -target "$TARGETS" -androidapi 26 \
   -javapkg=io.nekohasekai -libname=box -trimpath -buildvcs=false \
   -ldflags "-X github.com/sagernet/sing-box/constant.Version=$VERSION -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=" \

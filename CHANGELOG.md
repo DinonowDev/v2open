@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- CI: the **PR merge labels** workflow sets a git identity before promoting merge tags after a `stage` / `production` merge; the step failed with "empty ident name" and left the `on-stage/*` / `on-production/*` / `sync/*` tags to be pushed by hand.
+
 ## [1.7.0] - 2026-12-13
 
 - README (EN and FA): **Downloads and stars** section with charts for downloads per release, total downloads over time and GitHub star history. A daily workflow (`.github/workflows/stats.yml`, `scripts/stats_chart.py`) renders the download charts in light and dark and keeps them, with `history.csv`, on the `stats` branch.

@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AppPickerTest {
-    private fun app(label: String, pkg: String, system: Boolean = false) = PhoneApp(label, pkg, null, system)
+    private fun app(label: String, pkg: String, system: Boolean = false) = PhoneApp(label, pkg, system)
 
     private val catalog = listOf(
         app("Android System WebView", "com.google.android.webview", system = true),

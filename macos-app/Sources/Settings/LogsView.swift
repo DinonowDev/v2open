@@ -13,6 +13,11 @@ struct LogsView: View {
     @State private var size: UInt64 = 0
     @State private var lines = 0
     @State private var exists = false
+    // Filtered, classified and highlighted once per change of the text or the filters (every
+    // `body` used to split, filter, classify and run eight regexes over the log again).
+    @State private var shown = ""
+    @State private var classified = "—"
+    @State private var styled = AttributedString()
 
     private let tabs: [(id: String, titleKey: String, icon: String)] = [
         ("error", "logErrorTab", "exclamationmark.triangle.fill"),
@@ -37,15 +42,22 @@ struct LogsView: View {
             .padding(.top, 4)
             .padding(.bottom, PageLayout.bottom + PageLayout.tabBarClearance)
             .onAppear { reload() }
+            .onChange(of: query) { _, _ in recompute() }
+            .onChange(of: level) { _, _ in recompute() }
             .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
                 if live { reload() }
             }
         }
     }
 
-    private var shown: String { filtered }
     private var empty: Bool { shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var classified: String { empty ? "—" : LogClassifier.shared.classify(shown) }
+
+    private func recompute() {
+        shown = filtered
+        let blank = shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        classified = blank ? "—" : LogClassifier.shared.classify(shown)
+        styled = blank ? AttributedString() : highlight(shown)
+    }
     private var loggingOn: Bool { model.settings["logging_enabled"] as? Bool ?? true }
 
     private var heroTint: Color {
@@ -233,7 +245,7 @@ struct LogsView: View {
                 .padding(24)
             } else {
                 ScrollView {
-                    Text(highlight(shown))
+                    Text(styled)
                         .font(.custom("Inter", size: 12))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -340,9 +352,19 @@ struct LogsView: View {
         }
     }
 
+    /// Off the main thread (the core lock can be busy for seconds while connecting).
     func reload() {
-        let data = model.call("logs", ["kind": kind])["data"] as? [String: Any] ?? [:]
-        text = data["text"] as? String ?? ""
+        let kind = kind
+        Task { @MainActor in
+            let data = await model.callAsync("logs", ["kind": kind])["data"] as? [String: Any] ?? [:]
+            apply(data)
+        }
+    }
+
+    private func apply(_ data: [String: Any]) {
+        let newText = data["text"] as? String ?? ""
+        let changed = newText != text
+        text = newText
         path = data["path"] as? String ?? ""
         size = jsonUInt(data["size"])
         exists = data["exists"] as? Bool ?? false
@@ -353,5 +375,6 @@ struct LogsView: View {
         } else {
             lines = text.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
         }
+        if changed || shown.isEmpty { recompute() }
     }
 }

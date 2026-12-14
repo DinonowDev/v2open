@@ -1,5 +1,6 @@
 package app.v2open.ui
 
+import kotlinx.coroutines.flow.first
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -57,6 +58,8 @@ fun DiagnosticsScreen(model: Model) {
     // `diagnostics` every 2 s like the Mac; Android's network facts are read off the main thread.
     LaunchedEffect(tick) {
         while (true) {
+            // Paused while the app is off screen (it kept probing the network every 2 s).
+            androidx.compose.runtime.snapshotFlow { model.foreground }.first { it }
             val device = withContext(Dispatchers.IO) { DeviceNet.collect(context) }
             wifi = withContext(Dispatchers.IO) { DeviceNet.wifi(context) }
             data = model.rpcNow("diagnostics", JSONObject().put("device", device)).optJSONObject("data") ?: JSONObject()

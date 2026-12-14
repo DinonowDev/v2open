@@ -119,7 +119,8 @@ extension ConfigsView {
         var args: [String: Any] = ["text": text]
         if !password.isEmpty { args["password"] = password }
         if !fileName.isEmpty { args["file_name"] = fileName }
-        let response = model.call("import", args)
+        Task { @MainActor in
+        let response = await model.importConfirmingLibrary(args)
         if response["ok"] as? Bool == false {
             let err = response["error"] as? String ?? ""
             if err == "password required" {
@@ -134,7 +135,8 @@ extension ConfigsView {
         model.mergeState(from: response)
         clearLockedImport()
         addStep = .none
-        model.showToast(model.t("imported"), tone: .success)
+        model.showImportedToast(response)
+        }
     }
 
     func finishNpv(data: Data, password: String, fileName: String = "") {
@@ -145,7 +147,9 @@ extension ConfigsView {
         } else {
             args["data"] = data.base64EncodedString()
         }
-        let response = model.call("import", args)
+        // NPV passphrases run PBKDF2 (600k rounds) in the core: off the main thread.
+        Task { @MainActor in
+        let response = await model.callAsync("import", args)
         if response["ok"] as? Bool == false {
             let err = response["error"] as? String ?? ""
             if err == "password required" {
@@ -160,7 +164,8 @@ extension ConfigsView {
         model.mergeState(from: response)
         clearLockedImport()
         addStep = .none
-        model.showToast(model.t("imported"), tone: .success)
+        model.showImportedToast(response)
+        }
     }
 
     func clearLockedImport() {
@@ -241,14 +246,16 @@ extension ConfigsView {
             model.showToast(model.t("wrong"), tone: .warning)
             return
         }
-        for (index, text) in texts.enumerated() {
-            if index == texts.count - 1 {
-                finishImport(text: text, fileName: files[index].name)
-            } else {
-                let response = model.call("import", ["text": text, "file_name": files[index].name])
-                if response["ok"] as? Bool == false {
-                    model.showToast(model.importFailure(response["error"] as? String ?? ""), tone: .error)
-                    return
+        Task { @MainActor in
+            for (index, text) in texts.enumerated() {
+                if index == texts.count - 1 {
+                    finishImport(text: text, fileName: files[index].name)
+                } else {
+                    let response = await model.importConfirmingLibrary(["text": text, "file_name": files[index].name])
+                    if response["ok"] as? Bool == false {
+                        model.showToast(model.importFailure(response["error"] as? String ?? ""), tone: .error)
+                        return
+                    }
                 }
             }
         }

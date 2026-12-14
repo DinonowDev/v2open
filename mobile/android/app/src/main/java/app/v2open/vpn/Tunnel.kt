@@ -45,7 +45,8 @@ object Tunnel {
         val support = File(app.filesDir, "V2Open").apply { mkdirs() }
         seedGeo(app, File(support, "geo"))
         val engine = File(app.applicationInfo.nativeLibraryDir, "libsingbox.so").path
-        V2Core.init(support.path, engine, File(support, "rulesets").path)
+        // -1: the core could not open (a panic, caught in Rust); try again on the next call.
+        if (V2Core.init(support.path, engine, File(support, "rulesets").path) != 0) return
         opened = true
     }
 
@@ -82,10 +83,21 @@ object Tunnel {
         return V2Core.rpc("state").optJSONObject("data")?.optJSONObject("runtime")?.optLong("connected_at") ?: 0L
     }
 
+    /** The whole `state` once (the widget used to make three or four `state` calls per redraw). */
+    fun snapshot(context: Context): JSONObject {
+        ensureCore(context)
+        val state = V2Core.rpc("state").optJSONObject("data") ?: JSONObject()
+        state.optJSONObject("settings")?.let { language = it.optString("language", "en").ifEmpty { "en" } }
+        return state
+    }
+
     /** Remark of the selected config, for the widget when nothing runs. */
     fun selectedName(context: Context): String {
         ensureCore(context)
-        val state = V2Core.rpc("state").optJSONObject("data") ?: return ""
+        return selectedName(V2Core.rpc("state").optJSONObject("data") ?: return "")
+    }
+
+    fun selectedName(state: JSONObject): String {
         val id = state.optJSONObject("settings")?.optString("selected_id").orEmpty()
         if (id.isEmpty()) return ""
         val groups = state.optJSONArray("groups") ?: return ""

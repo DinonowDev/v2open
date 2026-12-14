@@ -142,9 +142,17 @@ pub fn write(entries: &[(String, Vec<u8>)], password: &str) -> Vec<u8> {
 
 /// Every file in the archive as `(path, body)`. Encrypted entries need `password`; a wrong one,
 /// or bytes that are not a zip, give `Err`.
+/// Most one archive may unpack to, and most entries: a small hostile `.v2box` can't fill memory.
+pub const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
+pub const MAX_ENTRIES: usize = 4096;
+
 pub fn read(bytes: &[u8], password: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    if archive.len() > MAX_ENTRIES {
+        return Err("archive is too large".into());
+    }
     let mut files = Vec::new();
+    let mut total: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = if archive.by_index_raw(i).map(|e| e.encrypted()).unwrap_or(false) {
             archive.by_index_decrypt(i, password.as_bytes()).map_err(|e| e.to_string())?
@@ -156,7 +164,11 @@ pub fn read(bytes: &[u8], password: &str) -> Result<Vec<(String, Vec<u8>)>, Stri
         }
         let name = entry.name().to_string();
         let mut body = Vec::new();
-        entry.read_to_end(&mut body).map_err(|e| e.to_string())?;
+        (&mut entry).take(MAX_UNPACKED - total + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
+        total += body.len() as u64;
+        if total > MAX_UNPACKED {
+            return Err("archive is too large".into());
+        }
         files.push((name, body));
     }
     Ok(files)
@@ -165,6 +177,14 @@ pub fn read(bytes: &[u8], password: &str) -> Result<Vec<(String, Vec<u8>)>, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zip_bomb_is_refused() {
+        let big = vec![0u8; (MAX_UNPACKED + 1) as usize];
+        let packed = write(&[("bomb.txt".to_string(), big)], "");
+        assert!(packed.len() < 1024 * 1024, "zeros compress well: {}", packed.len());
+        assert_eq!(read(&packed, "").unwrap_err(), "archive is too large");
+    }
 
     fn sample() -> Vec<(String, Vec<u8>)> {
         vec![

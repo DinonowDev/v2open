@@ -7,6 +7,7 @@ mod logs;
 mod mobile;
 mod offlock;
 mod ping;
+mod recover;
 mod speed;
 pub(crate) use offlock::Plan;
 pub use speed::{run_speed_probe, speed_progress_value, speed_start_probe};
@@ -108,6 +109,10 @@ pub struct Core {
     hold_routes: bool,
     /// A background scheduler job (geo/group auto update) is running outside the lock.
     scheduler_busy: bool,
+    /// When the library was last written, and whether ping results still wait for a write
+    /// (see [`Core::save_soon`]).
+    last_save: std::cell::Cell<Option<Instant>>,
+    save_pending: std::cell::Cell<bool>,
     direct_bridge: u16,
     bypass: Vec<String>,
     /// What the running sing-box config was built from, so `reload_routing` can rebuild it
@@ -341,6 +346,7 @@ fn defaults() -> Value {
 impl Core {
     pub fn open(data_dir: PathBuf, singbox: PathBuf, rules: PathBuf) -> Self {
         let _ = fs::create_dir_all(&data_dir);
+        crate::local_auth::init(&data_dir);
         let bundled_singbox = singbox.clone();
         install_rules(&rules);
         seed_geo_files(&data_dir, &singbox);
@@ -362,6 +368,8 @@ impl Core {
             unlocked: HashSet::new(),
             hold_routes: false,
             scheduler_busy: false,
+            last_save: std::cell::Cell::new(None),
+            save_pending: std::cell::Cell::new(false),
             direct_bridge: 0,
             bypass: Vec::new(),
             last_build: None,
@@ -504,6 +512,8 @@ impl Core {
     }
 
     fn save(&self) {
+        self.last_save.set(Some(Instant::now()));
+        self.save_pending.set(false);
         if let Some(parent) = self.path.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -523,9 +533,25 @@ impl Core {
         }
     }
 
+    /// Writes the library unless it was written in the last [`SAVE_DEBOUNCE`]; then the write
+    /// waits for the next `state` / `runtime` poll. Ping results use it: "Ping all" over 200
+    /// configs rewrote the whole library (backups included) 200 times.
+    pub(super) fn save_soon(&self) {
+        match self.last_save.get() {
+            Some(at) if at.elapsed() < SAVE_DEBOUNCE => self.save_pending.set(true),
+            _ => self.save(),
+        }
+    }
+
+    /// The write [`Core::save_soon`] put off, once it is due.
+    fn flush_pending_save(&self) {
+        if self.save_pending.get() && self.last_save.get().map_or(true, |at| at.elapsed() >= SAVE_DEBOUNCE) {
+            self.save();
+        }
+    }
+
     pub fn state(&mut self) -> Value {
-        self.pull_traffic();
-        self.refresh_net();
+        let runtime = self.runtime_json();
         json!({
             "settings": self.settings,
             "groups": self.public_groups(),
@@ -533,28 +559,37 @@ impl Core {
             "route_sets": self.public_route_sets(),
             "geo_assets": self.list_geo_assets(),
             "backups": self.backups.iter().map(|b| json!({"id": b["id"], "name": b["name"]})).collect::<Vec<_>>(),
-            "runtime": {
-                "connected": self.runtime.connected,
-                "phase": self.runtime.phase,
-                "error": self.runtime.error,
-                "upload_speed": self.runtime.upload_speed,
-                "download_speed": self.runtime.download_speed,
-                "upload_total": self.runtime.upload_total,
-                "download_total": self.runtime.download_total,
-                "memory": self.runtime_memory_bytes(),
-                "core": self.runtime.core,
-                "profile_name": self.runtime.profile_name,
-                "smart": self.runtime.smart,
-                "ssid": self.runtime.ssid,
-                "network": self.runtime.net_kind,
-                "interface": self.runtime.net_iface,
-                "kill_switch": self.runtime.blackhole,
-                "tunnel": self.runtime.tunnel,
-                "engine": self.runtime.engine,
-                "connected_at": self.runtime.connected_at,
-                "config_path": self.path.parent().unwrap_or(Path::new(".")).join("config.json"),
-                "log_path": self.path.parent().unwrap_or(Path::new(".")).join("core.log")
-            }
+            "runtime": runtime
+        })
+    }
+
+    /// The `runtime` part of [`Core::state`] alone (speeds, phase, timer): what a poll while
+    /// connected needs, without serializing every group, route and geo file each second.
+    pub fn runtime_json(&mut self) -> Value {
+        self.flush_pending_save();
+        self.pull_traffic();
+        self.refresh_net();
+        json!({
+            "connected": self.runtime.connected,
+            "phase": self.runtime.phase,
+            "error": self.runtime.error,
+            "upload_speed": self.runtime.upload_speed,
+            "download_speed": self.runtime.download_speed,
+            "upload_total": self.runtime.upload_total,
+            "download_total": self.runtime.download_total,
+            "memory": self.runtime_memory_bytes(),
+            "core": self.runtime.core,
+            "profile_name": self.runtime.profile_name,
+            "smart": self.runtime.smart,
+            "ssid": self.runtime.ssid,
+            "network": self.runtime.net_kind,
+            "interface": self.runtime.net_iface,
+            "kill_switch": self.runtime.blackhole,
+            "tunnel": self.runtime.tunnel,
+            "engine": self.runtime.engine,
+            "connected_at": self.runtime.connected_at,
+            "config_path": self.path.parent().unwrap_or(Path::new(".")).join("config.json"),
+            "log_path": self.path.parent().unwrap_or(Path::new(".")).join("core.log")
         })
     }
 
@@ -574,6 +609,16 @@ impl Core {
     pub(crate) fn dispatch(&mut self, method: &str, args: &Value) -> Result<Value, String> {
         match method {
             "state" => Ok(self.state()),
+            "runtime" => Ok(self.runtime_json()),
+            // Several settings in one write (Settings → Reset appearance wrote the library 7 times).
+            "set_many" => {
+                let values = args["values"].as_object().ok_or("missing values")?;
+                for (key, value) in values {
+                    self.settings[key] = value.clone();
+                }
+                self.save();
+                Ok(self.state())
+            }
             "set" => {
                 let key = args["key"].as_str().ok_or("missing key")?;
                 self.settings[key] = args["value"].clone();
@@ -594,6 +639,11 @@ impl Core {
                     if crate::npv::is_npv_text(text) {
                         self.import_npv(text.as_bytes(), group, password)?
                     } else {
+                        // A whole library replaces every config, setting and route. It can arrive
+                        // from a link or another app (deep link, share), so the user confirms first.
+                        if library_payload(text).is_some() && !args["replace"].as_bool().unwrap_or(false) {
+                            return Err(LIBRARY_CONFIRM.into());
+                        }
                         self.import_text(text, group)?;
                         String::new()
                     }
@@ -610,6 +660,8 @@ impl Core {
                 let mut state = self.state();
                 if let Some(obj) = state.as_object_mut() {
                     obj.insert("import_note".into(), json!(notice));
+                    // A subscription over plain http can be changed by anyone on the network path.
+                    obj.insert("insecure_url".into(), json!(has_plain_http_url(args["text"].as_str().unwrap_or(""))));
                 }
                 Ok(state)
             }
@@ -1231,6 +1283,7 @@ impl Core {
                 args["xray_bin"].as_str().unwrap_or(""),
                 args["tools_dir"].as_str().unwrap_or(""),
             ),
+            "recover" => Ok(self.recover_after_crash()),
             "mark_connected" => {
                 self.runtime.connected = true;
                 self.runtime.phase = "connected".into();
@@ -1238,7 +1291,9 @@ impl Core {
                 self.runtime.tunnel = "system".into();
                 self.runtime.error.clear();
                 let id = args["id"].as_str().unwrap_or("");
-                if let Some(profile) = self.find_profile(if id.is_empty() { self.settings["selected_id"].as_str().unwrap_or("") } else { id }) {
+                if id.is_empty() && self.runtime.smart {
+                    self.runtime.profile_name = "Smart".into();
+                } else if let Some(profile) = self.find_profile(if id.is_empty() { self.settings["selected_id"].as_str().unwrap_or("") } else { id }) {
                     self.runtime.profile_name = profile["remark"].as_str().unwrap_or("").to_string();
                 }
                 self.watch_traffic();
@@ -1409,17 +1464,10 @@ impl Core {
             let name = crate::parser::subscribe_name_from_url(url);
             return self.subscribe(&name, url);
         }
-        if trimmed.starts_with('{') {
-            if let Ok(payload) = serde_json::from_str::<Value>(trimmed) {
-                if payload.get("format").and_then(|v| v.as_str()) == Some("v2open")
-                    || payload.get("format").and_then(|v| v.as_str()) == Some("v2box")
-                    || payload.get("groups").is_some()
-                {
-                    let inner = payload.get("payload").unwrap_or(&payload);
-                    self.restore_payload(inner);
-                    return Ok(());
-                }
-            }
+        if let Some(payload) = library_payload(trimmed) {
+            let inner = payload.get("payload").unwrap_or(&payload);
+            self.restore_payload(inner);
+            return Ok(());
         }
         self.import_nodes(trimmed, group_id)
     }
@@ -2434,7 +2482,8 @@ impl Core {
             }
             let Ok(mut stream) = stream.ok_or(()) else { return };
             let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-            let _ = stream.write_all(b"GET /traffic HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n");
+            let request = format!("GET /traffic HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nConnection: keep-alive\r\n\r\n", crate::local_auth::secret());
+            let _ = stream.write_all(request.as_bytes());
             let mut reader = BufReader::new(stream);
             let mut line = String::new();
             let mut upload_total: u64 = 0;
@@ -2924,6 +2973,8 @@ impl Core {
             let osa = format!("do shell script \"{script}\" with administrator privileges with prompt \"V2Open kill switch needs permission to block traffic.\"");
             if Command::new("osascript").arg("-e").arg(osa).status().map(|s| s.success()).unwrap_or(false) {
                 self.runtime.blackhole = true;
+                // A crash leaves the routes in place; `recover` removes them at the next launch.
+                let _ = fs::write(self.support_dir().join(recover::KILL_SWITCH_MARKER), std::process::id().to_string());
             }
         }
     }
@@ -2938,6 +2989,7 @@ impl Core {
             let osa = format!("do shell script \"{script}\" with administrator privileges with prompt \"V2Open needs permission to remove the kill switch.\"");
             let _ = Command::new("osascript").arg("-e").arg(osa).status();
         }
+        let _ = fs::remove_file(self.support_dir().join(recover::KILL_SWITCH_MARKER));
         self.runtime.blackhole = false;
     }
 }
@@ -2954,7 +3006,7 @@ fn xray_capable(profile: &Value) -> bool {
 }
 
 fn socks_profile(origin: &Value, port: u16) -> Value {
-    json!({"protocol":"socks","address":"127.0.0.1","port": port, "remark": origin["remark"], "username":"", "password":"", "tls":"none", "network":"tcp"})
+    json!({"protocol":"socks","address":"127.0.0.1","port": port, "remark": origin["remark"], "username": crate::local_auth::SOCKS_USER, "password": crate::local_auth::secret(), "tls":"none", "network":"tcp"})
 }
 
 fn seed_geo_files(data_dir: &Path, singbox: &Path) {
@@ -3326,5 +3378,41 @@ mod disconnect_kill_tests {
         assert!(!needs_kill(42, None, dead), "the process is already gone");
         assert!(needs_kill(42, None, alive), "a detached core is still running");
         assert!(needs_kill(42, Some(7), alive), "a different child was reaped");
+    }
+}
+
+/// How long ping results may wait before the library is written (see `Core::save_soon`).
+const SAVE_DEBOUNCE: Duration = Duration::from_secs(2);
+
+/// `import` error until the args carry `replace: true` (the app asks the user first).
+pub const LIBRARY_CONFIRM: &str = "library import needs confirmation";
+
+/// A V2Open library or backup as JSON text (`format` v2open / v2box, or a `groups` key): importing
+/// it replaces the whole library instead of adding configs.
+pub(crate) fn library_payload(text: &str) -> Option<Value> {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let payload = serde_json::from_str::<Value>(trimmed).ok()?;
+    let format = payload.get("format").and_then(|v| v.as_str());
+    (format == Some("v2open") || format == Some("v2box") || payload.get("groups").is_some()).then_some(payload)
+}
+
+/// True when the imported text is (or lists) a subscription URL over plain `http://`.
+pub(crate) fn has_plain_http_url(text: &str) -> bool {
+    text.lines().any(|line| line.trim().to_ascii_lowercase().starts_with("http://"))
+}
+
+#[cfg(test)]
+mod plain_http_tests {
+    use super::has_plain_http_url;
+
+    #[test]
+    fn flags_only_plain_http_lines() {
+        assert!(has_plain_http_url("http://example.com/sub"));
+        assert!(has_plain_http_url("vless://x@example.com:443\n  HTTP://example.com/sub  "));
+        assert!(!has_plain_http_url("https://example.com/sub"));
+        assert!(!has_plain_http_url("vless://x@example.com:443?path=http://a"));
     }
 }

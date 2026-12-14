@@ -58,7 +58,8 @@ fun AdvancedScreen(model: Model) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusTile(Icons.Filled.WifiProtectedSetup, model.t("demand"), if (demandOn) "$rules" else model.t("diagNone"), if (demandOn) C.cyan else C.muted)
                 StatusTile(Icons.Filled.Dns, model.t("fake"), if (fakeOn) model.t("enabled") else model.t("diagNone"), if (fakeOn) C.green else C.muted)
-                val cloud = remember(model.foreground) { CloudFolder.folder(context) != null }
+                // The grant check is a binder call: off the main thread.
+                val cloud by produceState(false, model.foreground) { value = withContext(Dispatchers.IO) { CloudFolder.folder(context) != null } }
                 StatusTile(Icons.Filled.Cloud, model.t("cloudFolderTitle"), if (cloud) model.t("enabled") else model.t("diagNone"), if (cloud) C.speedUp else C.muted)
             }
 
@@ -146,7 +147,8 @@ private fun CloudSection(model: Model) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
-    val folder = remember(tick, model.foreground) { CloudFolder.folder(context) }
+    val folderState = produceState<android.net.Uri?>(null, tick, model.foreground) { value = withContext(Dispatchers.IO) { CloudFolder.folder(context) } }
+    val folder = folderState.value
     var folderName by remember { mutableStateOf("") }
     var items by remember { mutableStateOf(emptyList<CloudFolder.Item>()) }
     var auto by remember { mutableStateOf(CloudFolder.autoSync(context)) }
@@ -182,7 +184,7 @@ private fun CloudSection(model: Model) {
         ) { pick.launch(null) }
         if (folder != null) {
             SettingsDivider()
-            SettingsToggleRow(model.t("icloudAutoSync"), model.t("cloudAutoSyncHint"), auto) {
+            SettingsToggleRow(model.t("icloudAutoSync"), model.t("cloudAutoSyncHint") + " " + model.t("cloudPlainHint"), auto) {
                 auto = it
                 CloudFolder.setAutoSync(context, it)
             }

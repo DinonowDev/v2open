@@ -169,6 +169,9 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
                 args.push(iface);
             }
         }
+        if host.starts_with('-') {
+            return -1;
+        }
         args.push(host.to_string());
         Command::new("/sbin/ping").args(&args).output()
     };
@@ -412,7 +415,7 @@ impl Core {
                 }
             }
         }
-        self.save();
+        self.save_soon();
     }
 
     pub(super) fn measure_profile(&mut self, id: &str, bench: bool) -> Result<(), String> {
@@ -503,6 +506,15 @@ impl Core {
         }
         let secs = duration_secs.max(1) as f64;
         (((down_bytes as f64) / secs) as u64, ((up_bytes as f64) / secs) as u64)
+    }
+
+    /// Configs `pick_best` chooses from (subscription placeholders left out).
+    pub(super) fn pick_best_ids(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .flat_map(|g| g["profiles"].as_array().cloned().unwrap_or_default())
+            .filter_map(|p| if p["protocol"].as_str() == Some("subscription") { None } else { p["id"].as_str().map(|s| s.to_string()) })
+            .collect()
     }
 
     pub(super) fn pick_best_profile(&mut self, measure: bool) -> Result<String, String> {

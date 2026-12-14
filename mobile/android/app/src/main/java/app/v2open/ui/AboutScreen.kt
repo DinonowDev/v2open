@@ -43,7 +43,9 @@ fun AboutScreen(model: Model) {
     val (version, build, singBox) = info
     // `libxray.so version` (the Xray the core runs in front of sing-box), read once off the main thread.
     val xray by produceState("…") { value = withContext(Dispatchers.IO) { xrayVersion(context) } }
-    val icon = remember { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }
+    val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+        value = withContext(Dispatchers.IO) { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }
+    }
     val android = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
     val report = listOf("V2Open v$version ($build)", "sing-box $singBox", "Xray $xray", android, REPO).joinToString("\n")
     fun open(url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -62,7 +64,7 @@ fun AboutScreen(model: Model) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Image(icon, null, Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)))
+                    icon?.let { Image(it, null, Modifier.size(76.dp).clip(RoundedCornerShape(18.dp))) } ?: Spacer(Modifier.size(76.dp))
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Mix(model.t("app"), size = 22, weight = FontWeight.Bold)
                         Mix(model.t("aboutTaglineMobile"), size = 12, color = C.muted, align = TextAlign.Center)

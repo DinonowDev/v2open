@@ -41,6 +41,17 @@ struct Tables {
     tbl_v1: Vec<u8>,
 }
 
+/// The file picks its own PBKDF2 rounds; a hostile one could ask for billions and hang the core.
+/// Real NPV files use 600k.
+const MAX_KDF_ROUNDS: u64 = 5_000_000;
+
+fn kdf_rounds(rounds: u64) -> Result<u32, String> {
+    if rounds == 0 || rounds > MAX_KDF_ROUNDS {
+        return Err("could not read that config".into());
+    }
+    Ok(rounds as u32)
+}
+
 pub fn is_npv_text(text: &str) -> bool {
     let trimmed = text.trim();
     trimmed.starts_with("NPVT1")
@@ -146,7 +157,7 @@ fn open_v1(data: &[u8], password: &str) -> Result<NpvOpened, String> {
             }
             let salt = b64_any(pass["salt"].as_str().unwrap_or(""))?;
             let wrap = b64_any(pass["wrap"].as_str().unwrap_or(""))?;
-            let iters = pass["iters"].as_u64().unwrap_or(600_000) as u32;
+            let iters = kdf_rounds(pass["iters"].as_u64().unwrap_or(600_000))?;
             let mut derived = [0u8; 32];
             pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, iters, &mut derived);
             dek = Some(aead_open(&derived, &wrap[..12], &salt, &wrap[12..]).map_err(|_| "wrong password".to_string())?);
@@ -193,7 +204,7 @@ fn open_gen2(data: &[u8], password: &str) -> Result<NpvOpened, String> {
         if h.len() < off + 80 {
             return Err("could not read that config".into());
         }
-        let iters = u32be(h, off)?;
+        let iters = kdf_rounds(u32be(h, off)? as u64)?;
         let salt = h[off + 4..off + 20].to_vec();
         let wrap = h[off + 20..off + 80].to_vec();
         off += 80;
@@ -1204,5 +1215,17 @@ mod tests {
         if std::path::Path::new("/Users/amirhossein/Downloads/Telegram Desktop/@XpnTeam-176.npvt").exists() {
             assert_eq!(seen, 2, "both local NPV samples should decode");
         }
+    }
+}
+
+#[cfg(test)]
+mod kdf_round_tests {
+    use super::kdf_rounds;
+
+    #[test]
+    fn hostile_round_counts_are_refused() {
+        assert_eq!(kdf_rounds(600_000), Ok(600_000));
+        assert!(kdf_rounds(0).is_err());
+        assert!(kdf_rounds(u32::MAX as u64).is_err());
     }
 }

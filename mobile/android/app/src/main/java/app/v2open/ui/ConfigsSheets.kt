@@ -264,11 +264,14 @@ private fun GroupShareSheet(model: Model, s: Sheet.GroupShare) {
 
 @Composable
 private fun ColumnScope.QrSheet(model: Model, s: Sheet.Qr) {
-    val image = remember(s.link) { QrCodec.image(s.link) }
+    // Encoded off the main thread (a 640 px QR took a visible moment when the sheet opened).
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, s.link) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { QrCodec.image(s.link) }
+    }
     SheetHeader(s.title.ifEmpty { model.t("showQr") }, close = { model.sheet = null })
     if (image != null) {
         Image(
-            image, contentDescription = model.t("showQr"), filterQuality = FilterQuality.None,
+            image!!, contentDescription = model.t("showQr"), filterQuality = FilterQuality.None,
             modifier = Modifier.fillMaxWidth(0.78f).aspectRatio(1f).align(Alignment.CenterHorizontally)
                 .clip(RoundedCornerShape(18.dp)).background(Color.White).padding(10.dp),
         )

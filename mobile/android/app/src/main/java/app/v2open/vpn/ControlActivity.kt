@@ -26,7 +26,7 @@ class ControlActivity : Activity() {
         val command = Control.command(intent.action, Tunnel.running)
         // Consent needs an activity of the app: open it and connect there, like the widget.
         if (command == Control.Command.Connect && VpnService.prepare(this) != null && !external) {
-            startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(MainActivity.connectIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
             return
         }

@@ -88,7 +88,14 @@ android {
             // (locales, icons and widget layouts are looked up by name). Rules: proguard-rules.pro.
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
+            // Without the release keystore a release build is left unsigned (it cannot be installed),
+            // unless V2OPEN_ANDROID_ALLOW_DEBUG=1 (CI test builds): a debug-signed "release" would
+            // accept updates signed by any machine's debug key in the in-app updater's signer check.
+            signingConfig = when {
+                releaseKeystore != null -> signingConfigs.getByName("release")
+                System.getenv("V2OPEN_ANDROID_ALLOW_DEBUG") == "1" -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 

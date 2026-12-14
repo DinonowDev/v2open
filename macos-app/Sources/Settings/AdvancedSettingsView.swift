@@ -208,7 +208,7 @@ struct AdvancedSettingsView: View {
             SettingsDivider()
             SettingsToggleRow(
                 title: model.t("icloudAutoSync"),
-                hint: model.t("icloudAutoSyncDesc"),
+                hint: model.t("icloudAutoSyncDesc") + " " + model.t("cloudPlainHint"),
                 isOn: model.settings["icloud"] as? Bool ?? false
             ) { model.set("icloud", $0) }
             SettingsDivider()
@@ -371,15 +371,18 @@ struct AdvancedSettingsView: View {
         httpPort = String(model.settings["http_port"] as? Int ?? Int(model.settings["http_port"] as? Double ?? 10807))
         lanIface = model.settings["lan_iface"] as? String ?? ""
         muxConcurrency = String(model.settings["mux_concurrency"] as? Int ?? Int(model.settings["mux_concurrency"] as? Double ?? 8))
-        let diag = model.call("diagnostics")["data"] as? [String: Any] ?? [:]
-        var names: [String] = []
-        if let rows = diag["ifaces"] as? [String] {
-            names = rows
+        // `diagnostics` runs ifconfig / networksetup / netstat: off the main thread.
+        Task { @MainActor in
+            let diag = await model.callAsync("diagnostics")["data"] as? [String: Any] ?? [:]
+            var names: [String] = []
+            if let rows = diag["ifaces"] as? [String] {
+                names = rows
+            }
+            if names.isEmpty, let rows = diag["iface_rows"] as? [[String: Any]] {
+                names = rows.compactMap { $0["name"] as? String }.filter { !$0.isEmpty }
+            }
+            lanIfaces = names
         }
-        if names.isEmpty, let rows = diag["iface_rows"] as? [[String: Any]] {
-            names = rows.compactMap { $0["name"] as? String }.filter { !$0.isEmpty }
-        }
-        lanIfaces = names
     }
 
     func reloadCloud() {

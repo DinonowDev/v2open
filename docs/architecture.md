@@ -172,6 +172,8 @@ Entitlements: `macos-app/V2Open.entitlements` and `PacketTunnel/PacketTunnel.ent
 
 ## Sidecars
 
+`local_auth.rs` holds the random secret (`local.secret`, 0600) for every listener the tunnel opens on loopback: the Clash API secret, SOCKS user/password on the xray front and helper inbounds, and RFC 1929 auth in the core's own SOCKS servers (SSR, race). `lib.rs` wraps `v2_init` and `v2_call` in `catch_unwind`. `app/recover.rs` undoes a crashed session's system proxy and kill-switch routes on macOS (`recover`, run by the app at launch). Root scripts quote every value with `platform::sh_quote`.
+
 Protocols that are not native outbounds are adapted in `sidecar.rs` (and `ssr.rs` for ShadowsocksR):
 
 | Protocol | Helper binary | Result |

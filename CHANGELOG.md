@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-15
+
 - macOS and Android: **every config is pinged when the app opens**, and again each time you come back to it (not on a quick switch under 30 s), then every minute as before. On Android the first round used to run before the configs had loaded, so nothing was pinged until a minute later; on both platforms the quiet round is now one parallel `ping` call instead of one config at a time.
 - Security (macOS): **a ping-tunnel profile could run commands as root.** Its host and password were written into the root helper script in double quotes, where bash still runs `$(…)` and backticks; a hostile subscription could take over the Mac after the usual password prompt. Every value in the root scripts (ping tunnel, tun supervisor, OpenVPN) is now single-quoted. Helper arguments that start with `-` (DNSTT domain, ping host) are refused.
 - Security (macOS and Android): **links ask before importing.** `vless://…`, `sub://…`, `v2open://import?text=…` and the other link schemes opened from a browser or another app show **Add configs from a link?** with the link first; a web page could otherwise add configs or make the app fetch a subscription URL. Files you open and Share still import directly.
@@ -343,7 +345,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/DinonowDev/v2open/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/DinonowDev/v2open/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/DinonowDev/v2open/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/DinonowDev/v2open/compare/v1.5.1...v1.5.2

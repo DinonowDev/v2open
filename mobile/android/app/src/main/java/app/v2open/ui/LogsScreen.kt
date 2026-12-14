@@ -1,5 +1,9 @@
 package app.v2open.ui
 
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -90,14 +94,21 @@ fun LogsScreen(model: Model) {
 
     LaunchedEffect(kind, live, reloads) {
         while (true) {
-            data = model.rpcNow("logs", JSONObject().put("kind", kind)).optJSONObject("data") ?: JSONObject()
+            // Not while the app is off screen: this loop kept reading the log every 2 s in the background.
+            androidx.compose.runtime.snapshotFlow { model.foreground }.first { it }
+            val fresh = model.rpcNow("logs", JSONObject().put("kind", kind)).optJSONObject("data") ?: JSONObject()
+            // Same text: keep the old object, so nothing below is filtered or highlighted again.
+            if (fresh.optString("text") != data.optString("text") || fresh.length() != data.length()) data = fresh
             if (!live) break
             delay(2000)
         }
     }
 
     val text = data.optString("text")
-    val shown = filterLog(text, query, level)
+    // Filtering (and highlighting, in LogCard) runs off the main thread and only when its input changes.
+    val shown by produceState(if (query.isBlank() && level == "all") text else "", text, query, level) {
+        value = withContext(Dispatchers.Default) { filterLog(text, query, level) }
+    }
     val empty = shown.isBlank()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) model.writeTo(uri, shown)
@@ -264,7 +275,9 @@ private fun LogCard(model: Model, shown: String, empty: Boolean) {
                 Mix(model.t("logEmptyHint"), size = 13, color = C.muted, align = androidx.compose.ui.text.style.TextAlign.Center)
             }
         } else {
-            val styled = highlightLog(shown)
+            val styled by produceState(AnnotatedString(shown), shown) {
+                value = withContext(Dispatchers.Default) { highlightLog(shown) }
+            }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 SelectionContainer {
                     BasicText(styled, Modifier.fillMaxWidth().padding(14.dp), style = interStyle(12, FontWeight.Normal, C.text.copy(alpha = 0.82f)))

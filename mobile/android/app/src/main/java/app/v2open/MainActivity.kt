@@ -1,5 +1,6 @@
 package app.v2open
 
+import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.os.Bundle
@@ -22,6 +23,11 @@ class MainActivity : ComponentActivity() {
         /** The widget's button when VPN consent is still missing: open the app and connect. */
         const val ACTION_CONNECT = "app.v2open.CONNECT"
 
+        /** [ACTION_CONNECT] with the app's private token; only V2Open itself can build it. */
+        fun connectIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).setAction(ACTION_CONNECT)
+                .putExtra(app.v2open.core.ConnectToken.EXTRA, app.v2open.core.ConnectToken.get(context))
+
         /**
          * One model per process. Rotation, dark mode or a language change recreate the activity; a new
          * model each time lost the page and sheet and left the old one's poller running.
@@ -34,7 +40,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model = shared ?: Model(applicationContext).also { it.boot(); shared = it }
-        if (savedInstanceState == null) handleLink(intent) // not again after rotation
+        // Not again after rotation, nor when reopened from Recents: Android replays the last
+        // intent there, which imported the same link twice or connected again.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) handleLink(intent)
         val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             model.onVpnPermission(it.resultCode == RESULT_OK)
         }
@@ -96,7 +105,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent?.action == ACTION_CONNECT) {
             model.go("home")
-            model.connectWhenReady()
+            // Another app can open this exported activity with the same action; without the
+            // token it only opens Home (automation apps go through Settings → Allow automation apps).
+            if (app.v2open.core.ConnectToken.valid(this, intent.getStringExtra(app.v2open.core.ConnectToken.EXTRA))) model.connectWhenReady()
             return
         }
         if (intent?.action == Intent.ACTION_SEND) {
@@ -114,6 +125,7 @@ class MainActivity : ComponentActivity() {
         if (uri.scheme == "content" || uri.scheme == "file") { model.importUri(uri); return }
         // vless://, hiddify://, sub://, … and v2open://import?text=… (without `text` the whole URL), as on the Mac.
         val text = runCatching { if (uri.isHierarchical) uri.getQueryParameter("text") else null }.getOrNull()
-        model.importText(ImportLinks.payload(uri.toString(), text))
+        // Any web page can open these links: ask before adding configs or fetching a subscription.
+        model.confirmLinkImport(ImportLinks.payload(uri.toString(), text))
     }
 }

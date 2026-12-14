@@ -25,6 +25,8 @@ pub(crate) enum Plan {
 
 pub(crate) enum Job {
     Ping { targets: Vec<PingTarget>, prefer_ipv6: bool },
+    /// `pick_best`: the same probes as "Ping all", then the lowest ping becomes the selection.
+    PickBest { targets: Vec<PingTarget>, prefer_ipv6: bool },
     Groups { fetches: Vec<(String, String)>, agent: FetchAgent, all: bool },
     Geo(Vec<Result<GeoDownload, String>>),
     Scheduled { geo: Option<Vec<Result<GeoDownload, String>>>, groups: Option<Vec<(String, String)>>, agent: FetchAgent },
@@ -38,6 +40,7 @@ pub(crate) enum Job {
 
 pub(crate) enum Done {
     Ping(Vec<(String, i64)>),
+    PickBest(Vec<(String, i64)>),
     Groups { results: Vec<(String, Result<GroupFetch, String>)>, all: bool },
     Geo(Result<(), String>),
     Scheduled { geo: Option<Result<(), String>>, groups: Option<Vec<(String, Result<GroupFetch, String>)>> },
@@ -79,6 +82,7 @@ impl Job {
     pub(crate) fn run(self) -> Done {
         match self {
             Job::Ping { targets, prefer_ipv6 } => Done::Ping(ping_all(&targets, prefer_ipv6)),
+            Job::PickBest { targets, prefer_ipv6 } => Done::PickBest(ping_all(&targets, prefer_ipv6)),
             Job::Groups { fetches, agent, all } => Done::Groups { results: fetch_all(&fetches, &agent), all },
             Job::Geo(items) => Done::Geo(download_all(&items)),
             Job::Scheduled { geo, groups, agent } => Done::Scheduled {
@@ -115,6 +119,17 @@ impl Core {
                 let targets = ids.iter().filter_map(|id| self.ping_target(id)).collect();
                 let prefer_ipv6 = self.settings["prefer_ipv6"].as_bool().unwrap_or(false);
                 Ok(Plan::Job(Job::Ping { targets, prefer_ipv6 }))
+            }
+            // Android runs it on every connect with "Auto connect to best server": its pings held
+            // the core lock (UI, tile, widget and notification waited) for seconds.
+            "pick_best" => {
+                let ids = self.pick_best_ids();
+                if ids.is_empty() {
+                    return Err("no profile".into());
+                }
+                let targets = ids.iter().filter_map(|id| self.ping_target(id)).collect();
+                let prefer_ipv6 = self.settings["prefer_ipv6"].as_bool().unwrap_or(false);
+                Ok(Plan::Job(Job::PickBest { targets, prefer_ipv6 }))
             }
             "update_group" => {
                 let id = args["id"].as_str().unwrap_or("");
@@ -160,6 +175,16 @@ impl Core {
                 for (id, ms) in results {
                     self.set_ping(&id, ms);
                 }
+                self.save();
+            }
+            Done::PickBest(results) => {
+                for (id, ms) in results {
+                    self.set_ping(&id, ms);
+                }
+                let id = self.pick_best_profile(false)?;
+                self.settings["selected_id"] = json!(id);
+                self.save();
+                return Ok(json!({"id": id}));
             }
             Done::Groups { results, all } => {
                 if all {

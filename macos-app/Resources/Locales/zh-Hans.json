@@ -796,5 +796,9 @@
   "cloudFolderDesc": "备份保存到你选择的文件夹：Google 云端硬盘、Dropbox、Nextcloud 或本机。Android 文件夹选择器中的任何应用都可以。",
   "cloudChooseFolder": "选择文件夹",
   "cloudChangeFolder": "更改",
-  "cloudAutoSyncHint": "离开应用时，文件夹中的 V2Open-latest.json 会更新为你的配置和设置。"
+  "cloudAutoSyncHint": "离开应用时，文件夹中的 V2Open-latest.json 会更新为你的配置和设置。",
+  "insecureSubscription": "已导入。此订阅使用 http://，网络上的任何人都能篡改它。如果提供商支持 https://，请改用。",
+  "cloudPlainHint": "那里的文件未加密：任何能打开该文件夹的人都能读取你的配置。",
+  "importLinkTitle": "从链接添加配置？",
+  "importLinkHint": "有链接打开了 V2Open 以添加配置或订阅。仅在信任该链接来源时添加。"
 }

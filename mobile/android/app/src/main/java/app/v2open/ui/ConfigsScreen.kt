@@ -53,6 +53,12 @@ import androidx.compose.ui.unit.dp
 import app.v2open.core.Model
 import app.v2open.core.objects
 import org.json.JSONObject
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 
 @Composable
 fun ConfigsScreen(model: Model) {
@@ -62,10 +68,16 @@ fun ConfigsScreen(model: Model) {
         ConfigsList(model, if (dock) PageLayout.dockClearance else 0.dp)
         if (dock && profile != null) {
             Box(Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = PageLayout.tabBarClearance)) {
-                SelectedConfigCard(model, profile, model.runtime, showPower = true)
+                ConfigsDock(model, profile)
             }
         }
     }
+}
+
+/** Reads the runtime here, so its once-a-second change redraws only the dock, not the list. */
+@Composable
+private fun ConfigsDock(model: Model, profile: JSONObject) {
+    SelectedConfigCard(model, profile, showPower = true)
 }
 
 @Composable
@@ -84,10 +96,11 @@ private fun ConfigsList(model: Model, extraBottom: androidx.compose.ui.unit.Dp) 
     val groups = remember(allGroups, query, sortBy) { filteredGroups(model, query) }
     // Back closes search before it leaves the page, like Esc on the Mac: first the text, then the field.
     BackHandler(enabled = searching) { if (query.isNotEmpty()) query = "" else searching = false }
+    // Spacing is added per block (not spacedBy), so a group's rows join into one card.
+    val gap = Modifier.padding(top = PageLayout.sectionGap)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = PageLayout.horizontal, end = PageLayout.horizontal, bottom = PageLayout.bottom + PageLayout.tabBarClearance + extraBottom),
-        verticalArrangement = Arrangement.spacedBy(PageLayout.sectionGap),
     ) {
         item {
             PageHeader(model.t("configs")) {
@@ -108,10 +121,10 @@ private fun ConfigsList(model: Model, extraBottom: androidx.compose.ui.unit.Dp) 
             }
         }
         if (searching) {
-            item { ConfigSearchField(query, { query = it }, model.t("search")) }
+            item { Box(gap) { ConfigSearchField(query, { query = it }, model.t("search")) } }
         }
         item {
-            ConfigActionBar(
+            Box(gap) { ConfigActionBar(
                 sortTitle = "${model.t("sort")} · ${sortLabel(model)}",
                 onAdd = { model.sheet = Sheet.Add },
                 onQR = {
@@ -121,20 +134,38 @@ private fun ConfigsList(model: Model, extraBottom: androidx.compose.ui.unit.Dp) 
                 onSort = { model.cycleSort() },
                 onPing = { model.ping() },
                 onUpdate = { model.updateGroup() },
-            )
+            ) }
         }
         if (groups.isEmpty()) {
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = PageLayout.sectionGap).padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Glyph(Icons.Outlined.Inbox, 30.dp, C.muted.copy(alpha = 0.7f))
                     Mix(model.t("empty"), size = 13, color = C.muted)
                 }
             }
         }
-        items(groups, key = { it.optString("id") }) { group ->
+        // One lazy item per config (a group used to be a single item holding all its rows, so
+        // opening the tab composed every config of every group at once).
+        for (group in groups) {
             val gid = group.optString("id")
-            GroupCard(model, group, expanded = gid !in collapsed || query.isNotBlank(), selectedId = selectedId) {
-                if (gid in collapsed) collapsed.remove(gid) else collapsed.add(gid)
+            val expanded = gid !in collapsed || query.isNotBlank()
+            val profiles = group.optJSONArray("profiles").objects()
+            val open = expanded && profiles.isNotEmpty()
+            item(key = "g:$gid", contentType = "group") {
+                Box(gap) {
+                    GroupCard(model, group, profiles.size, expanded, if (open) CardPart.Top else CardPart.Whole) {
+                        if (gid in collapsed) collapsed.remove(gid) else collapsed.add(gid)
+                    }
+                }
+            }
+            if (open) {
+                val keys = rowKeys(gid, profiles)
+                itemsIndexed(profiles, key = { index, _ -> keys[index] }, contentType = { _, _ -> "profile" }) { index, profile ->
+                    Column(Modifier.cardPart(if (index == profiles.lastIndex) CardPart.Bottom else CardPart.Middle)) {
+                        if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp).height(1.dp).background(C.line.copy(alpha = C.line.alpha * 0.85f)))
+                        ProfileRow(model, profile, profile.optString("id") == selectedId)
+                    }
+                }
             }
         }
     }
@@ -279,12 +310,10 @@ private fun groupSubtitle(model: Model, group: JSONObject): String {
 }
 
 @Composable
-private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, selectedId: String, onToggle: () -> Unit) {
-    val profiles = group.optJSONArray("profiles").objects()
+private fun GroupCard(model: Model, group: JSONObject, count: Int, expanded: Boolean, part: CardPart, onToggle: () -> Unit) {
     val name = group.optString("name").ifEmpty { model.t("local") }
     val subtitle = groupSubtitle(model, group)
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(if (LocalGlassy.current) C.text.copy(alpha = 0.06f) else C.card).border(1.dp, C.line, shape)) {
+    Column(Modifier.cardPart(part)) {
         Row(
             Modifier.fillMaxWidth().quietClick(onClick = onToggle).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -297,7 +326,7 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
                     Mix(name, size = 15, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                     if (group.optBoolean("pinned")) Glyph(Icons.Filled.PushPin, 11.dp, C.cyan)
                     BasicText(
-                        "${profiles.size}",
+                        "$count",
                         style = interStyle(11, FontWeight.Bold, C.cyan),
                         modifier = Modifier.clip(CircleShape).background(C.cyan.copy(alpha = 0.14f)).padding(horizontal = 7.dp, vertical = 3.dp),
                     )
@@ -322,7 +351,7 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val ids = profiles.map { it.optString("id") }
+            val ids = remember(group) { group.optJSONArray("profiles").objects().map { it.optString("id") } }
             RowIcon(Icons.Filled.Sensors, description = model.t("pingAll"), busy = ids.isNotEmpty() && ids.all { it in model.pingingIds }) { model.ping(groupId = gid) }
             RowIcon(Icons.Filled.Sync, description = model.t("update")) { model.updateGroup(gid) }
             group.optString("web_page").takeIf { it.startsWith("http") }?.let { web -> RowIcon(Icons.Outlined.AccountCircle, description = model.t("openWebPage")) { runCatching { uri.openUri(web) } } }
@@ -336,15 +365,49 @@ private fun GroupCard(model: Model, group: JSONObject, expanded: Boolean, select
         }
         if (expanded) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
-            if (profiles.isEmpty()) {
-                Mix(model.t("empty"), size = 13, color = C.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
-            } else {
-                profiles.forEachIndexed { index, profile ->
-                    if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 58.dp, end = 12.dp).height(1.dp).background(C.line.copy(alpha = C.line.alpha * 0.85f)))
-                    ProfileRow(model, profile, profile.optString("id") == selectedId)
-                }
+            // The rows follow as their own lazy items (see ConfigsList).
+            if (count == 0) Mix(model.t("empty"), size = 13, color = C.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+        }
+    }
+}
+
+/** Which slice of a group card a lazy item draws: the card is split so each config is its own item. */
+internal enum class CardPart { Whole, Top, Middle, Bottom }
+
+/**
+ * Background and 1dp outline of one slice of the rounded group card. Each slice draws the whole
+ * rounded rectangle stretched past its open edges and clipped to itself, so the slices meet
+ * without seams or lines between them.
+ */
+@Composable
+private fun Modifier.cardPart(part: CardPart): Modifier {
+    val fill = if (LocalGlassy.current) C.text.copy(alpha = 0.06f) else C.card
+    val line = C.line
+    return this.fillMaxWidth().drawWithCache {
+        val radius = 16.dp.toPx()
+        val stroke = 1.dp.toPx()
+        val extend = radius * 2
+        val top = if (part == CardPart.Whole || part == CardPart.Top) 0f else -extend
+        val bottom = if (part == CardPart.Whole || part == CardPart.Bottom) size.height else size.height + extend
+        val corner = androidx.compose.ui.geometry.CornerRadius(radius)
+        onDrawBehind {
+            clipRect {
+                drawRoundRect(fill, topLeft = Offset(0f, top), size = Size(size.width, bottom - top), cornerRadius = corner)
+                drawRoundRect(
+                    line, topLeft = Offset(stroke / 2, top + stroke / 2), size = Size(size.width - stroke, bottom - top - stroke),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius - stroke / 2), style = Stroke(stroke),
+                )
             }
         }
+    }
+}
+
+/** Lazy keys for a group's rows; a config id seen twice (old imports) gets its index so keys stay unique. */
+internal fun rowKeys(groupId: String, profiles: List<JSONObject>): List<String> {
+    val seen = HashSet<String>()
+    return profiles.mapIndexed { index, p ->
+        val id = p.optString("id")
+        if (id.isNotEmpty() && seen.add(id)) "p:$groupId:$id" else "p:$groupId:#$index"
     }
 }
 

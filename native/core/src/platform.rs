@@ -175,42 +175,55 @@ pub fn osa_run_bash_script(script: &std::path::Path, prompt: &str) -> String {
     )
 }
 
+/// Quotes `text` as one bash word: single quotes, so `$(…)`, backticks, `$VAR` and `!` stay
+/// literal. Root scripts must never quote with Rust `{:?}`: that makes a double-quoted string in
+/// which bash still runs `$(…)` (a profile's password could run commands as root).
+pub fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// [`sh_quote`] for a path.
+pub fn sh_path(path: &std::path::Path) -> String {
+    sh_quote(&path.display().to_string())
+}
+
 /// Launch `bin args` so it survives AppleScript `do shell script`.
 /// `nohup` fails there with "can't detach from console: Inappropriate ioctl for device".
 pub fn bash_detach_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path) -> String {
-    let mut exec = format!("{:?}", bin);
+    let mut exec = sh_path(bin);
     for arg in args {
         exec.push(' ');
-        exec.push_str(&format!("{:?}", arg));
+        exec.push_str(&sh_quote(arg));
     }
     format!(
-        "#!/bin/bash\nexport NO_COLOR=1 CLICOLOR=0 TERM=dumb\nLOG={:?}\nPIDFILE={:?}\n(\n  trap '' HUP\n  exec </dev/null\n  exec >>\"$LOG\" 2>&1\n  exec {exec}\n) &\necho $! > \"$PIDFILE\"\n",
-        log,
-        pidfile
+        "#!/bin/bash\nexport NO_COLOR=1 CLICOLOR=0 TERM=dumb\nLOG={}\nPIDFILE={}\n(\n  trap '' HUP\n  exec </dev/null\n  exec >>\"$LOG\" 2>&1\n  exec {exec}\n) &\necho $! > \"$PIDFILE\"\n",
+        sh_path(log),
+        sh_path(pidfile)
     )
 }
 
 /// Root tunnel that exits when `watch_pid` dies or `hold` is removed.
 /// Closing the app, including a force quit, deletes the tunnel without a second password prompt.
 pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path, watch_pid: u32, hold: &std::path::Path) -> String {
-    let mut exec = format!("{:?}", bin);
+    let mut exec = sh_path(bin);
     for arg in args {
         exec.push(' ');
-        exec.push_str(&format!("{:?}", arg));
+        exec.push_str(&sh_quote(arg));
     }
     let support = hold.parent().unwrap_or(std::path::Path::new("."));
     // `reload_routing` drops this file to make the running sing-box re-read its config (SIGHUP).
-    let reload = support.join("core.reload");
+    let reload = sh_path(&support.join("core.reload"));
+    let (bin, log, pidfile, hold, support) = (sh_path(bin), sh_path(log), sh_path(pidfile), sh_path(hold), sh_path(support));
     format!(
         r#"#!/bin/bash
 export NO_COLOR=1 CLICOLOR=0 TERM=dumb
-BIN={bin:?}
-LOG={log:?}
-PIDFILE={pidfile:?}
-HOLD={hold:?}
+BIN={bin}
+LOG={log}
+PIDFILE={pidfile}
+HOLD={hold}
 APP_PID={watch_pid}
-SUPPORT={support:?}
-RELOAD={reload:?}
+SUPPORT={support}
+RELOAD={reload}
 stop_one() {{
   local pid="$1"
   [ -n "$pid" ] || return 0
@@ -336,6 +349,48 @@ mod tests {
 
         std::fs::remove_file(&hold).unwrap();
         assert!(wait_until(|| !listening(second)), "removing the hold stops sing-box");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod shell_quote_tests {
+    use super::*;
+    use std::process::Command;
+
+    /// Hostile profile values must reach the root helper as one literal argument.
+    const HOSTILE: &[&str] = &["$(touch PWNED)", "`touch PWNED`", "a'b\"c", "$HOME", "-x !! ; rm -rf ~", "\\'\\"];
+
+    fn bash_echo(word: &str) -> String {
+        let out = Command::new("bash").arg("-c").arg(format!("printf %s {word}")).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).to_string()
+    }
+
+    #[test]
+    fn quoted_words_stay_literal_in_bash() {
+        for value in HOSTILE {
+            assert_eq!(bash_echo(&sh_quote(value)), *value, "{value}");
+        }
+    }
+
+    #[test]
+    fn root_scripts_never_expand_profile_values() {
+        let dir = std::env::temp_dir().join(format!("v2-shq-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let marker = dir.join("PWNED");
+        let script = bash_detach_script(
+            std::path::Path::new("/bin/echo"),
+            &[&format!("$(touch {})", marker.display()), &format!("`touch {}`", marker.display())],
+            &dir.join("out.log"),
+            &dir.join("pid"),
+        );
+        let path = dir.join("run.sh");
+        std::fs::write(&path, &script).unwrap();
+        assert!(Command::new("bash").arg(&path).status().unwrap().success());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!marker.exists(), "a profile value ran as a command:\n{script}");
+        let log = std::fs::read_to_string(dir.join("out.log")).unwrap_or_default();
+        assert!(log.contains("$(touch"), "{log}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

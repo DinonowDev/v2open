@@ -240,6 +240,9 @@ mod v2box_zip_tests {
     }
 }
 
+/// Settings that belong to this device and are never taken from a restored backup or pack.
+pub(crate) const DEVICE_SETTINGS: &[&str] = &["lan_sharing", "allow_insecure", "allow_automation", "send_hwid", "hwid"];
+
 impl Core {
     pub(super) fn write_icloud_catalog(&self, dir: &Path) {
         let _ = fs::create_dir_all(dir);
@@ -328,6 +331,18 @@ impl Core {
             if let (Some(dst), Some(src)) = (merged.as_object_mut(), settings.as_object()) {
                 for (k, v) in src {
                     dst.insert(k.clone(), v.clone());
+                }
+                // A backup or pack may come from someone else: it never opens this device's
+                // proxies to the LAN, turns off TLS checks, lets other apps connect, or changes
+                // the device id; those stay as they are here.
+                for key in DEVICE_SETTINGS {
+                    match self.settings.get(*key) {
+                        Some(current) => { dst.insert(key.to_string(), current.clone()); }
+                        None => { dst.remove(*key); }
+                    }
+                }
+                if let Some(assets) = dst.get_mut("geo_assets").and_then(|v| v.as_array_mut()) {
+                    assets.retain(|a| safe_geo_name(a["name"].as_str().unwrap_or("")));
                 }
             }
             self.settings = merged;

@@ -61,6 +61,13 @@ pub(super) fn fetch_group(url: &str, agent: &FetchAgent) -> Result<GroupFetch, S
     })
 }
 
+/// Links a subscription server sends in its headers (user page, support, new address) are kept
+/// only when they are web links: the apps open them, and `smb://` or `file://` would not be safe.
+pub(crate) fn web_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")) && lower.len() > 8 && !url.chars().any(char::is_whitespace)
+}
+
 impl Core {
     pub(super) fn local_group_index(&self) -> usize {
         self.groups.iter().position(|g| g["kind"].as_str() == Some("local")).unwrap_or(0)
@@ -202,7 +209,7 @@ impl Core {
                 group["download"] = json!(info.1);
                 group["total"] = json!(info.2);
             }
-            if !fetch.moved_to.trim().is_empty() {
+            if web_url(fetch.moved_to.trim()) {
                 group["url"] = json!(fetch.moved_to.trim());
             }
             if fetch.refresh_hours > 0 {
@@ -213,10 +220,10 @@ impl Core {
                     self.settings["sub_auto_interval_hours"] = json!(fetch.refresh_hours);
                 }
             }
-            if !fetch.web_page.is_empty() {
+            if web_url(&fetch.web_page) {
                 group["web_page"] = json!(fetch.web_page.clone());
             }
-            if !fetch.support_url.is_empty() {
+            if web_url(&fetch.support_url) {
                 group["support_url"] = json!(fetch.support_url.clone());
             }
         }
@@ -495,5 +502,19 @@ mod usage_tests {
         assert_eq!(u["has_info"], false);
         assert_eq!(u["unlimited"], true);
         assert_eq!(u["no_expiry"], true);
+    }
+}
+
+#[cfg(test)]
+mod header_url_tests {
+    use super::web_url;
+
+    #[test]
+    fn header_links_must_be_web_links() {
+        assert!(web_url("https://panel.example.com/user"));
+        assert!(web_url("http://example.com"));
+        for bad in ["smb://attacker/share", "file:///etc/passwd", "javascript:alert(1)", "", "https://", "https://a b"] {
+            assert!(!web_url(bad), "{bad}");
+        }
     }
 }

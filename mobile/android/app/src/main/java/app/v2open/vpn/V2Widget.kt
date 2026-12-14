@@ -25,14 +25,21 @@ class V2Widget : AppWidgetProvider() {
     companion object {
         private const val ACTION_TOGGLE = "app.v2open.widget.TOGGLE"
 
+        /** One worker for every redraw, so bursts (connect, settings) never pile up threads. */
+        private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "widget-update").apply { isDaemon = true } }
+        /** A redraw is waiting: later requests in the same burst fold into it (it reads the newest state). */
+        private val queued = java.util.concurrent.atomic.AtomicBoolean(false)
+
         /** Redraws every placed widget; cheap no-op when there is none. Off the main thread. */
         fun update(context: Context) {
             val app = context.applicationContext
-            val manager = AppWidgetManager.getInstance(app)
-            val ids = manager.getAppWidgetIds(ComponentName(app, V2Widget::class.java))
-            if (ids.isEmpty()) return
-            Thread({
+            if (!queued.compareAndSet(false, true)) return
+            worker.execute {
+                queued.set(false)
                 runCatching {
+                    val manager = AppWidgetManager.getInstance(app)
+                    val ids = manager.getAppWidgetIds(ComponentName(app, V2Widget::class.java))
+                    if (ids.isEmpty()) return@runCatching
                     val content = Content.read(app)
                     for (id in ids) {
                         val options = manager.getAppWidgetOptions(id)
@@ -41,27 +48,30 @@ class V2Widget : AppWidgetProvider() {
                         manager.updateAppWidget(id, views(app, content, widthDp, heightDp))
                     }
                 }
-            }, "widget-update").start()
+            }
         }
 
         private class Content(val profile: String, val status: VpnStatus, val label: String, val rtl: Boolean, val connectedAt: Long) {
             companion object {
                 fun read(context: Context): Content {
-                    val settings = Tunnel.settings(context)
+                    // One `state` call for everything below.
+                    val state = Tunnel.snapshot(context)
+                    val settings = state.optJSONObject("settings") ?: org.json.JSONObject()
+                    val runtime = state.optJSONObject("runtime") ?: org.json.JSONObject()
                     val language = settings.optString("language", "en").ifEmpty { "en" }
                     fun t(key: String) = Locales.string(context, key, language)
                     val status = VpnState.status.value
                     val profile = when {
-                        status == VpnStatus.Started || status == VpnStatus.Starting -> Tunnel.profileName(context)
+                        status == VpnStatus.Started || status == VpnStatus.Starting -> runtime.optString("profile_name")
                         settings.optBoolean("smart_connect") -> t("smartConnect")
-                        else -> Tunnel.selectedName(context)
+                        else -> Tunnel.selectedName(state)
                     }.ifEmpty { t("none") }
                     val label = when (status) {
                         VpnStatus.Started -> t("connected")
                         VpnStatus.Starting -> t("connecting")
                         else -> t("disconnected")
                     }
-                    val connectedAt = if (status == VpnStatus.Started) Tunnel.connectedAt(context) else 0L
+                    val connectedAt = if (status == VpnStatus.Started) runtime.optLong("connected_at") else 0L
                     return Content(profile, status, label, language == "fa" || language == "ar", connectedAt)
                 }
             }
@@ -114,7 +124,7 @@ class V2Widget : AppWidgetProvider() {
             val button = if (!Tunnel.running && VpnService.prepare(context) != null) {
                 PendingIntent.getActivity(
                     context, 1,
-                    Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT),
+                    MainActivity.connectIntent(context),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
             } else {

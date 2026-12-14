@@ -147,6 +147,8 @@ impl Core {
         if profiles.is_empty() {
             return Err("no profile".into());
         }
+        // `mark_connected` names the session "Smart" like the Mac (not the selected config).
+        self.runtime.smart = smart && profiles.len() > 1;
         if smart {
             profiles.retain(|p| mobile_ready(p, tools.as_deref()));
             if profiles.is_empty() {

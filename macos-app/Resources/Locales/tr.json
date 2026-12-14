@@ -796,5 +796,9 @@
   "cloudFolderDesc": "Yedekler seçtiğiniz klasöre gider: Google Drive, Dropbox, Nextcloud veya bu telefon. Android klasör seçicisindeki her uygulama çalışır.",
   "cloudChooseFolder": "Klasör seç",
   "cloudChangeFolder": "Değiştir",
-  "cloudAutoSyncHint": "Uygulamadan çıktığınızda klasördeki V2Open-latest.json yapılandırmalarınız ve ayarlarınızla güncellenir."
+  "cloudAutoSyncHint": "Uygulamadan çıktığınızda klasördeki V2Open-latest.json yapılandırmalarınız ve ayarlarınızla güncellenir.",
+  "insecureSubscription": "İçe aktarıldı. Bu abonelik http:// kullanıyor; ağdaki herkes onu değiştirebilir. Sağlayıcınız sunuyorsa https:// kullanın.",
+  "cloudPlainHint": "Oradaki dosyalar şifrelenmez: o klasörü açabilen herkes yapılandırmalarınızı okuyabilir.",
+  "importLinkTitle": "Bağlantıdan yapılandırmalar eklensin mi?",
+  "importLinkHint": "Bir bağlantı, yapılandırma veya abonelik eklemek için V2Open'ı açtı. Yalnızca bağlantının kaynağına güveniyorsanız ekleyin."
 }

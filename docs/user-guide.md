@@ -61,7 +61,7 @@ Group headers show a badge for each kind of config inside (**V2Ray**, **OpenVPN*
 
 **Window size (macOS).** Drag the window edge to make it wider (up to 1280 pt); it never gets narrower than the default width (418 pt). The height is fixed. Pages stretch to the new width.
 
-Ping: per profile or **Ping all**. Optional throughput test (`throughput_test`) hits the configured hosts. Auto-ping every 60 seconds from `Model`.
+Ping: per profile or **Ping all**. Optional throughput test (`throughput_test`) hits the configured hosts. Every config is pinged as soon as the app opens and again each time you come back to it (unless the last round was under 30 seconds ago), then quietly every 60 seconds (on Android only while the app is on screen). One `ping` call probes all configs in parallel.
 
 Sort: `sort_by` = `default` / `name` / ping / newest / download / upload. **Ping all** or a group ping switches it to `ping` (fastest first; failed and untested servers last). The menu-bar server list uses the same order.
 
@@ -220,7 +220,7 @@ wireguard, ssh, socks, ping, dnstt, masterdns, chain
 
 Locked catalogs and iCloud packages include `route_sets.json` plus the active `routes.json` snapshot. Local **Backup** snapshots store full `route_sets` in the payload.
 
-`v2open://…?text=` can carry a payload. File types: JSON, YAML, `.ovpn` (imported UTI `net.openvpn.ovpn`, rank Alternate), `.npvt`, `.npvs`, `.v2box` (locked catalog, UTI `local.v2open.v2box`). Locked files start with magic `V2OPEN1`. NPV files use `NPVT1` / `NPVS`.
+`v2open://…?text=` can carry a payload. A payload or file that is a whole library (a backup's JSON) replaces every config and setting, so both apps ask **Replace the current library with this backup?** before importing it; plain links and subscriptions import without asking. A link opened from a browser or another app (`vless://…`, `sub://…`, `v2open://import?text=…`) asks **Add configs from a link?** first and shows the link; files you open and Share import directly. Restoring a backup or pack keeps this device's LAN sharing, Allow insecure, Allow automation apps and HWID settings. A subscription over plain `http://` imports with a warning: anyone on the network path can change it, so prefer `https://`. File types: JSON, YAML, `.ovpn` (imported UTI `net.openvpn.ovpn`, rank Alternate), `.npvt`, `.npvs`, `.v2box` (locked catalog, UTI `local.v2open.v2box`). Locked files start with magic `V2OPEN1`. NPV files use `NPVT1` / `NPVS`.
 
 Camera, photo library, and (for diagnostics BSSID) location usage strings are in Info.plist.
 
@@ -246,7 +246,7 @@ On Android, **OpenVPN**, **DNSTT**, **MasterDNS**, **Ping tunnel**, **NaiveProxy
 
 On Android, **Settings → Network → Advanced** (also in Tools) has the Mac's Advanced settings that apply on a phone: On Demand, **Fake DNS**, **Kill switch** (a shortcut to Android's VPN settings, where Always-on VPN and Block connections without VPN do the job), Mux, XHTTP optimization and Xray policy. LAN/proxy sharing and the macOS tunnel options are Mac only. In place of iCloud there is a **Cloud folder**: pick any folder in Android's picker (Google Drive, Dropbox, Nextcloud or the phone). **Back up now** saves `V2Open-backup-<time>.json` there, **Auto sync** keeps `V2Open-latest.json` up to date each time you leave the app (at most every 45 s), and each file can be restored or deleted from the list. The files are ordinary backups, so Settings → Backup → Import backup (on the Mac too) also reads them. Number fields (ports, MTU, intervals) open the number keyboard.
 
-On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config once a minute while it is on screen.
+On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config when it opens and once a minute while it is on screen.
 
 On Android the VPN notification shows the config, ↓/↑ speeds (every 2 s) and a **Disconnect** button. **Settings → Notifications** has the same three alert switches as the Mac (unexpected disconnect, connection errors, subscription limits); Android 13+ asks for notification permission on first start.
 
@@ -269,7 +269,12 @@ This is **not** a guarantee of line speed and does not send results to the devel
 ## Privacy in one page
 
 - No account. No V2Open backend for configs.
-- Library stays under `~/Library/Application Support/V2Open/` unless you export or enable iCloud.
+- Library stays under `~/Library/Application Support/V2Open/` unless you export or enable iCloud. On Android it stays in the app's private storage and is left out of Google cloud backup and device-to-device transfer (it holds server credentials); move it with **Backup** or the cloud folder.
+- iCloud and the Android cloud folder store the library **unencrypted**: anyone who can open that folder can read your configs. Use a locked `.v2box` to share it.
+- macOS: if V2Open crashes or is force-quit while connected, the next launch turns off a system proxy left on a dead V2Open port and removes the kill switch's blocking routes (it may ask for your password once).
+- macOS updates: the new app is checked with `codesign --verify --deep --strict` (Developer ID builds: same team, Apple chain) before it replaces the old one.
+- The tunnel's local control ports (Clash API, xray / helper SOCKS) need a random per-device secret, so other apps on the same phone or Mac cannot read your connections or use your server.
+- Android: another app can open V2Open, but it can only connect or disconnect the VPN through **Settings → Allow automation apps**.
 - Speed tests and Smart Connect leave your Mac toward the hosts **you** configured (or public generate_204).
 - Full text: in-app **About → Terms / Privacy**.
 

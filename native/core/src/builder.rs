@@ -134,7 +134,7 @@ fn assemble(settings: &Value, profiles: &[Value], rules: &[Value], rules_dir: &P
     }
     let dns = dns(settings, rules_dir);
     let (route_rules, rule_sets) = route(settings, rules, rules_dir, mode, pipe)?;
-    let mut experimental = json!({"clash_api": {"external_controller": format!("127.0.0.1:{}", settings["clash_port"].as_u64().unwrap_or(9097)), "secret": ""}});
+    let mut experimental = json!({"clash_api": {"external_controller": format!("127.0.0.1:{}", settings["clash_port"].as_u64().unwrap_or(9097)), "secret": crate::local_auth::secret()}});
     if settings["fake_dns"].as_bool().unwrap_or(false) {
         experimental["cache_file"] = json!({"enabled": true, "path": rules_dir.join("fakeip.cache").to_string_lossy(), "store_fakeip": true});
     }

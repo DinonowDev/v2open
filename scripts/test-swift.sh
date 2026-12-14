@@ -13,6 +13,7 @@ swiftc -parse-as-library -g -Onone -target "$SWIFT_TARGET" \
   "$ROOT/macos-app/Tests/SwiftTests.swift" \
   "$ROOT/macos-app/Sources/Shared/ViewFormatting.swift" \
   "$ROOT/macos-app/Sources/Shared/ProfileSort.swift" \
+  "$ROOT/macos-app/Sources/Shared/AutoPing.swift" \
   "$ROOT/macos-app/Sources/Shared/SubscriptionUsage.swift" \
   "$ROOT/macos-app/Sources/Core/LocaleStore.swift" \
   "$ROOT/macos-app/Sources/Core/Localization.swift" \

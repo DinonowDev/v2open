@@ -864,7 +864,7 @@ fn parse_amnezia_vpn(rest: &str, name: &str) -> Result<Value, String> {
         String::from_utf8(bytes).map_err(|e| e.to_string())?
     } else {
         let body = if bytes.len() > 4 { &bytes[4..] } else { &bytes[..] };
-        let inflated = miniz_oxide::inflate::decompress_to_vec_zlib(body).map_err(|_| "bad amnezia link".to_string())?;
+        let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(body, 1 << 20).map_err(|_| "bad amnezia link".to_string())?;
         String::from_utf8(inflated).map_err(|e| e.to_string())?
     };
     let doc: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;

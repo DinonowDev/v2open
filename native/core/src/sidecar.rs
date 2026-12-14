@@ -196,7 +196,7 @@ pub fn naive_document(profile: &Value, port: u16) -> Value {
     json!({
         "log": {"level": "warn", "timestamp": true},
         "dns": {"servers": [{"type": "local", "tag": "local"}]},
-        "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": port}],
+        "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": port, "users": crate::local_auth::singbox_users()}],
         "outbounds": [crate::builder::naive_outbound(profile, "naive"), {"type": "direct", "tag": "direct"}],
         "route": {"final": "naive", "default_domain_resolver": "local"}
     })
@@ -315,6 +315,10 @@ fn dnstt_with(bin: &Path, profile: &Value, work: &Path) -> Result<(Value, Runnin
     } else {
         cmd.arg("-doh").arg("https://1.1.1.1/dns-query");
     }
+    if domain.starts_with('-') || pubkey.starts_with('-') {
+        // A positional value that starts with `-` would be read as a flag by the helper.
+        return Err("invalid dnstt domain".into());
+    }
     cmd.arg("-pubkey").arg(pubkey).arg(&domain).arg(format!("127.0.0.1:{port}"));
     let mut child = cmd.stdout(Stdio::from(log)).stderr(Stdio::from(err)).spawn().map_err(|e| e.to_string())?;
     wait_port(port, &mut child)?;
@@ -326,7 +330,7 @@ fn dnstt_with(bin: &Path, profile: &Value, work: &Path) -> Result<(Value, Runnin
 /// Arguments of the ping tunnel client, shared by the Mac (root) and the phone (no root).
 fn ping_args(profile: &Value, port: u16) -> Result<Vec<String>, String> {
     let host = text(profile, "address");
-    if host.is_empty() {
+    if host.is_empty() || host.starts_with('-') {
         return Err("ping tunnel needs a server address".into());
     }
     let password = {
@@ -360,7 +364,7 @@ fn ping(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running)
     let _ = fs::create_dir_all(work);
     let port = free_port()?;
     let host = text(profile, "address");
-    if host.is_empty() {
+    if host.is_empty() || host.starts_with('-') {
         return Err("ping tunnel needs a server address".into());
     }
     let password = {
@@ -560,7 +564,7 @@ pub fn openvpn_bridge_document(device: &str, dns: &str, port: u16) -> Value {
     json!({
         "log": {"level": "warn", "timestamp": true},
         "dns": {"servers": [{"type": "udp", "tag": "vpn-dns", "server": dns, "bind_interface": device}]},
-        "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": port}],
+        "inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": port, "users": crate::local_auth::singbox_users()}],
         "outbounds": [{"type": "direct", "tag": "vpn", "bind_interface": device}],
         "route": {"final": "vpn", "default_domain_resolver": "vpn-dns"}
     })
@@ -589,19 +593,22 @@ fn openvpn_script(bin: &Path, conf: &Path, log: &Path, pidfile: &Path, ready: &P
     // Only a plain interface name reaches the root script.
     let phys: String = phys.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let hosts: Vec<String> = hosts.iter().filter(|h| pinnable(h)).cloned().collect();
+    let q = crate::platform::sh_path;
+    let (bin, conf, log, pidfile, ready, hold, auth) = (q(bin), q(conf), q(log), q(pidfile), q(ready), q(hold), q(auth));
+    let phys = crate::platform::sh_quote(&phys);
     format!(
         r#"#!/bin/bash
 export NO_COLOR=1 CLICOLOR=0 TERM=dumb
-BIN={bin:?}
-CONF={conf:?}
-LOG={log:?}
-PIDFILE={pidfile:?}
-READY={ready:?}
-HOLD={hold:?}
-AUTH={auth:?}
+BIN={bin}
+CONF={conf}
+LOG={log}
+PIDFILE={pidfile}
+READY={ready}
+HOLD={hold}
+AUTH={auth}
 APP_PID={app_pid}
 HOSTS="{hosts}"
-PIF={phys:?}
+PIF={phys}
 # The server must be reached over the physical network. While another VPN is up the system
 # default route is that VPN's utun (often with no gateway): pinning the server there would send
 # this client's handshake through the other tunnel, which dies as soon as the server swaps the
@@ -698,8 +705,8 @@ fn socks(profile: &Value, port: u16) -> Value {
         "address": "127.0.0.1",
         "port": port,
         "remark": text(profile, "remark"),
-        "username": "",
-        "password": "",
+        "username": crate::local_auth::SOCKS_USER,
+        "password": crate::local_auth::secret(),
         "tls": "none",
         "network": "tcp"
     })
@@ -843,12 +850,7 @@ fn race_one(mut client: TcpStream, ports: &[u16]) -> std::io::Result<()> {
 }
 
 fn read_socks_request(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
-    let mut head = [0u8; 2];
-    stream.read_exact(&mut head)?;
-    if head[0] != 5 { return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not socks5")); }
-    let mut methods = vec![0u8; head[1] as usize];
-    stream.read_exact(&mut methods)?;
-    stream.write_all(&[5, 0])?;
+    crate::local_auth::accept_socks5(stream)?;
     let mut req = vec![0u8; 4];
     stream.read_exact(&mut req)?;
     let more = match req[3] {
@@ -894,10 +896,7 @@ fn dial_socks(port: u16, request: &[u8]) -> std::io::Result<TcpStream> {
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(4))?;
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
-    stream.write_all(&[5, 1, 0])?;
-    let mut greet = [0u8; 2];
-    stream.read_exact(&mut greet)?;
-    if greet[1] != 0 { return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "socks auth")); }
+    crate::local_auth::greet_socks5(&mut stream)?;
     stream.write_all(request)?;
     let mut head = [0u8; 4];
     stream.read_exact(&mut head)?;
@@ -936,7 +935,7 @@ mod tests {
         let (nodes, mut running) = adapt_all(&[profile], &singbox, &work, &json!({})).expect("connect");
         let port = nodes[0]["port"].as_u64().unwrap();
         let probe = std::env::var("V2OPEN_OVPN_PROBE").unwrap_or_else(|_| "http://10.8.0.1:8080/".into());
-        let out = Command::new("curl").args(["-s", "--max-time", "10", "--socks5-hostname", &format!("127.0.0.1:{port}"), &probe]).output().unwrap();
+        let out = Command::new("curl").args(["-s", "--max-time", "10", "--socks5-hostname", &format!("127.0.0.1:{port}"), "--proxy-user", &format!("{}:{}", crate::local_auth::SOCKS_USER, crate::local_auth::secret()), &probe]).output().unwrap();
         let body = String::from_utf8_lossy(&out.stdout).to_string();
         let run = fs::read_dir(work.join("b0")).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("run-")).unwrap();
         let dev = fs::read_to_string(run.join("openvpn.ready")).unwrap_or_default();
@@ -986,7 +985,9 @@ mod tests {
         let body = openvpn_script(Path::new("/A pp/openvpn"), Path::new("/w/c.ovpn"), Path::new("/w/l"), Path::new("/w/p"), Path::new("/w/r"), Path::new("/w/h"), Path::new("/w/a"), &hosts, "en0; rm -rf /", 42);
         assert!(body.contains("HOSTS=\"1.2.3.4 2001:db8::1\""), "{body}");
         // The gateway comes from the physical interface, never a VPN utun that holds the default route.
-        assert!(body.contains("PIF=\"en0rmrf\""), "{body}");
+        assert!(body.contains("PIF='en0rmrf'"), "{body}");
+        // Paths are single-quoted: bash never expands anything in them.
+        assert!(body.contains("BIN='/A pp/openvpn'"), "{body}");
         assert!(body.contains("route -n get -inet -ifscope \"$PIF\" default"), "{body}");
         let file = std::env::temp_dir().join("v2open-openvpn-script-check.sh");
         fs::write(&file, &body).unwrap();

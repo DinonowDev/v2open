@@ -155,8 +155,10 @@ impl Core {
         }
     }
 
+    /// The last 200 lines. Reads only the end of the file: the log grows all session long and
+    /// the Logs page asks every 2 s, so reading (and stripping) all of it under the lock got slow.
     pub(super) fn tail_log(path: &Path) -> String {
-        strip_ansi(&fs::read_to_string(path).unwrap_or_default())
+        strip_ansi(&read_tail(path, TAIL_BYTES))
             .lines()
             .rev()
             .take(200)
@@ -165,5 +167,53 @@ impl Core {
             .rev()
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+/// 200 lines of sing-box / xray log fit easily (a line is rarely over 300 bytes).
+const TAIL_BYTES: u64 = 128 * 1024;
+
+/// The last `max` bytes of `path` as text, starting at a line boundary when it was cut.
+fn read_tail(path: &Path, max: u64) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = fs::File::open(path) else { return String::new() };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(max);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut bytes = Vec::with_capacity((len - start) as usize);
+    let _ = file.read_to_end(&mut bytes);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if start == 0 {
+        return text;
+    }
+    // Drop the partial first line.
+    match text.find('\n') {
+        Some(i) => text[i + 1..].to_string(),
+        None => text,
+    }
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::*;
+
+    #[test]
+    fn tail_reads_only_the_end_from_a_line_start() {
+        let dir = std::env::temp_dir().join(format!("v2open-tail-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("big.log");
+        let body: String = (0..20_000).map(|i| format!("line {i}\n")).collect();
+        fs::write(&path, &body).unwrap();
+        let tail = read_tail(&path, 1000);
+        assert!(tail.len() <= 1000);
+        assert!(tail.starts_with("line "));
+        assert!(tail.ends_with("line 19999\n"));
+        let lines = Core::tail_log(&path);
+        assert_eq!(lines.lines().count(), 200);
+        assert_eq!(lines.lines().last(), Some("line 19999"));
+        assert_eq!(read_tail(&dir.join("missing.log"), 10), "");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

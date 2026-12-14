@@ -19,6 +19,12 @@ enum SwiftTests {
         let named: [[String: Any]] = [["id": "1", "remark": "b"], ["id": "2", "remark": "a"]]
         failed += check("profile sort name", ProfileSort.sorted(named, by: "name").compactMap { $0["id"] as? String } == ["2", "1"])
         failed += check("jsonUInt uint", jsonUInt(UInt64(9)) == 9)
+        failed += check("link preview short", ImportURL.preview("  vless://a@example.com:443  \n") == "vless://a@example.com:443")
+        failed += check("link preview long", ImportURL.preview("vless://" + String(repeating: "x", count: 200) + "\n\ntrojan://b@example.com:443\n", max: 20) == "vless://xxxxxxxxxxx… (+1)")
+        let opened = Date(timeIntervalSince1970: 1_700_000_000)
+        failed += check("auto ping on first open", AutoPing.dueOnOpen(lastRound: nil, now: opened))
+        failed += check("auto ping skips a quick return", !AutoPing.dueOnOpen(lastRound: opened, now: opened.addingTimeInterval(5)))
+        failed += check("auto ping on a later return", AutoPing.dueOnOpen(lastRound: opened, now: opened.addingTimeInterval(AutoPing.openGap)))
         failed += check("formatBytes zero", formatBytes(0) == "0 B")
         failed += check("formatBps idle", formatBps(0) == "—")
         failed += check("formatBps bytes", formatBps(42) == "42 B/s")

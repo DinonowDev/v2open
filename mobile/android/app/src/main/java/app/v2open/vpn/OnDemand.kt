@@ -107,16 +107,26 @@ class OnDemandService : Service() {
             // Debounced: Wi-Fi reports its name a moment after it comes up, and changes come in bursts.
             fun changed() { main.removeCallbacks(run); main.postDelayed(run, 1_500) }
             override fun onAvailable(network: Network) = changed()
-            override fun onLost(network: Network) = changed()
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = changed()
+            override fun onLost(network: Network) { kinds.remove(network); changed() }
+            // Fired for every signal-strength change: react only when the network's kind changes
+            // (the Wi-Fi name arrives with onAvailable + the debounce).
+            private val kinds = java.util.concurrent.ConcurrentHashMap<Network, String>()
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val kind = listOf(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_CELLULAR, NetworkCapabilities.TRANSPORT_ETHERNET)
+                    .filter(caps::hasTransport).joinToString(",") + "|" + caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (kinds.put(network, kind) != kind) changed()
+            }
         }
         runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, cb) }
             .onSuccess { callback = cb }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Tunnel.ensureCore(this)
-        if (!Tunnel.settings(this).optBoolean("on_demand")) stopSelf()
+        // Opening the core and reading the state can wait on the core lock: never on the main thread.
+        Thread({
+            Tunnel.ensureCore(this)
+            if (!Tunnel.settings(this).optBoolean("on_demand")) main.post { stopSelf() }
+        }, "on-demand-check").start()
         return START_STICKY
     }
 

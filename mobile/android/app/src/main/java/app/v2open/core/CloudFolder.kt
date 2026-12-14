@@ -97,7 +97,7 @@ object CloudFolder {
     fun restore(context: Context, item: Uri): String? {
         val temp = File(context.cacheDir, "cloud-restore.json")
         return try {
-            val bytes = context.contentResolver.openInputStream(item)?.use { it.readBytes() } ?: return "failed"
+            val bytes = context.contentResolver.openInputStream(item)?.use { it.readCapped() } ?: return "failed"
             temp.writeBytes(bytes)
             val reply = V2Core.rpc("restore_file", JSONObject().put("path", temp.path))
             if (reply.optBoolean("ok")) null else reply.optString("error", "failed")

@@ -46,6 +46,10 @@ fn mobile_config_smart_uses_every_ready_profile() {
     let config = config_of(&reply);
     let kinds: Vec<&str> = config["outbounds"].as_array().unwrap().iter().filter_map(|o| o["type"].as_str()).collect();
     assert!(kinds.contains(&"vless") && kinds.contains(&"trojan"), "{kinds:?}");
+    // The service marks the session with no id: the notification, widget and Home say "Smart",
+    // not the selected config.
+    let st = core.call("mark_connected", &json!({})).unwrap();
+    assert_eq!(st["runtime"]["profile_name"], "Smart");
     cleanup(&dir);
 }
 
@@ -313,6 +317,27 @@ fn traffic_reports_zero_speeds_while_disconnected() {
 }
 
 #[test]
+fn runtime_matches_the_state_runtime_without_the_library() {
+    let (mut core, dir) = open_core();
+    let state = core.call("state", &json!({})).expect("state");
+    let runtime = core.call("runtime", &json!({})).expect("runtime");
+    // Only the runtime object: the light poll the Android app runs every second while connected.
+    assert!(runtime.get("groups").is_none() && runtime.get("settings").is_none());
+    assert_eq!(runtime, state["runtime"]);
+    assert_eq!(runtime["connected"], false);
+
+    core.call("mark_connected", &json!({})).expect("mark_connected");
+    let runtime = core.call("runtime", &json!({})).expect("runtime");
+    assert_eq!(runtime["connected"], true);
+    assert_eq!(runtime["phase"], "connected");
+    assert!(runtime["connected_at"].as_u64().unwrap_or(0) > 0);
+
+    core.call("disconnect", &json!({})).expect("disconnect");
+    assert_eq!(core.call("runtime", &json!({})).expect("runtime")["connected"], false);
+    cleanup(&dir);
+}
+
+#[test]
 fn demand_action_follows_the_on_demand_rules() {
     let (mut core, dir) = open_core();
     let ask = |core: &mut Core, kind: &str, ssid: &str| core.call("demand_action", &json!({"kind": kind, "ssid": ssid})).expect("demand_action");
@@ -356,5 +381,22 @@ fn mobile_config_follows_fake_dns_and_mux() {
     let trojan = config["outbounds"].as_array().unwrap().iter().find(|o| o["type"].as_str() == Some("trojan")).unwrap();
     assert_eq!(trojan["multiplex"]["enabled"].as_bool(), Some(true), "{trojan}");
     assert_eq!(trojan["multiplex"]["max_connections"].as_u64(), Some(4));
+    cleanup(&dir);
+}
+
+/// Every app on the phone shares loopback: the Clash API must not answer without the local secret.
+#[test]
+fn mobile_config_protects_the_clash_api_with_a_secret() {
+    let (mut core, dir) = open_core();
+    let ids = import_links(&mut core, &[SAMPLE_TROJAN]);
+    let reply = core.call("mobile_config", &json!({"id": ids[0]})).unwrap();
+    let config: Value = serde_json::from_str(reply["config"].as_str().unwrap()).unwrap();
+    let api = &config["experimental"]["clash_api"];
+    assert_eq!(api["external_controller"].as_str().unwrap().split(':').next(), Some("127.0.0.1"));
+    let secret = api["secret"].as_str().unwrap_or("");
+    assert!(secret.len() >= 32, "clash_api secret is missing: {secret:?}");
+    // Kept in the data folder, so the app and a running tunnel agree after a restart.
+    let stored = std::fs::read_to_string(dir.join("local.secret")).unwrap_or_default();
+    assert!(stored.is_empty() || stored.trim() == secret, "secret differs from local.secret");
     cleanup(&dir);
 }

@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- CI: a newer push to the same PR or branch cancels the older **CI** run (`concurrency`), and **CI** / **Android** skip tier promotion PRs (`dev` → `stage`, `stage` → `production`), whose code was already tested on `dev`. A release used to queue about 20 macOS runs, most of them on the same code.
+
 ## [1.8.0] - 2026-12-15
 
 - macOS and Android: **every config is pinged when the app opens**, and again each time you come back to it (not on a quick switch under 30 s), then every minute as before. On Android the first round used to run before the configs had loaded, so nothing was pinged until a minute later; on both platforms the quiet round is now one parallel `ping` call instead of one config at a time.

@@ -31,6 +31,7 @@ Subpages are pushed on `Model.stack` (back button pops). A fixed connect button 
 
 - Connect uses the selected profile (`selected_id`). With **Auto connect to best** it calls `pick_best` first. With **Smart Connect** it can rotate using `smart_strategy` (`winner` or `urltest`).
 - `legacy_slider` restores slide-to-connect instead of the power button.
+- macOS: run one copy of V2Open at a time. Copies share their data folder, so connecting in a second copy (for example a dev build next to the installed app) replaces the first copy's tunnel, and the first copy shows **another V2Open copy took over the tunnel**. Quitting the second copy does not stop the first one's tunnel.
 - Stats: memory, upload/download rate and totals from `tick`.
 - Stop on sleep is on by default. Persist-tunnel and reconnect-after-wake are off by default.
 - The menu bar icon is on by default. It connects, disconnects, and switches servers. **Quit V2Open** is in that menu. With the icon on, closing the window does not quit.

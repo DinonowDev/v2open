@@ -186,6 +186,27 @@ fn needs_kill(pid: u32, reaped: Option<u32>, alive: impl Fn(u32) -> bool) -> boo
     pid > 0 && reaped != Some(pid) && alive(pid)
 }
 
+/// `runtime.error` when the TUN core died because another V2Open copy sharing the data folder
+/// (e.g. the installed app and a dev build) started its own tunnel in its place.
+pub const TUNNEL_TAKEN_OVER: &str = "another V2Open copy took over the tunnel";
+
+/// The sing-box pid the TUN supervisor wrote to `core.pid` (0 when missing or unreadable).
+fn tunnel_pidfile_pid(dir: &Path) -> u32 {
+    fs::read_to_string(dir.join("core.pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Whether this core may delete `core.hold` (which stops the TUN supervisor). The data folder can
+/// be shared by two V2Open copies; deleting the hold of the other copy's live tunnel kills it.
+/// Allowed when no live tunnel is recorded, or the recorded one is ours.
+fn may_release_hold(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
+    file_pid == 0 || (own_pid > 0 && file_pid == own_pid) || !alive(file_pid)
+}
+
+/// Whether our dead TUN core was replaced by another copy's live one (see `TUNNEL_TAKEN_OVER`).
+fn tunnel_taken_over(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
+    own_pid > 0 && file_pid > 0 && file_pid != own_pid && alive(file_pid)
+}
+
 fn id() -> String {
     let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{:x}{:x}{:x}", now(), std::process::id(), seq)
@@ -2401,13 +2422,13 @@ impl Core {
             let osa = crate::platform::osa_run_bash_script(&script, "V2Open needs permission to create the VPN tunnel.");
             let result = Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
             if !result.status.success() {
-                let _ = fs::remove_file(&hold);
+                self.release_hold();
                 let err = String::from_utf8_lossy(&result.stderr);
                 return Err(if err.trim().is_empty() { "VPN permission was denied".into() } else { err.trim().to_string() });
             }
             self.runtime.pid = fs::read_to_string(&pidfile).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
             if self.runtime.pid == 0 || !crate::platform::alive(self.runtime.pid) {
-                let _ = fs::remove_file(&hold);
+                self.release_hold();
                 let detail = fs::read_to_string(&log).unwrap_or_default();
                 let last = detail.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("tunnel did not start");
                 return Err(last.to_string());
@@ -2416,13 +2437,19 @@ impl Core {
         Ok(())
     }
 
+    /// Deletes `core.hold` unless it belongs to another V2Open copy's live tunnel (`may_release_hold`).
+    #[cfg(target_os = "macos")]
+    fn release_hold(&self) {
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        if may_release_hold(self.runtime.pid, tunnel_pidfile_pid(dir), crate::platform::alive) {
+            let _ = fs::remove_file(dir.join("core.hold"));
+        }
+    }
+
     fn disconnect(&mut self) -> Result<(), String> {
         *self.stop_traffic.lock().unwrap() = true;
         #[cfg(target_os = "macos")]
-        {
-            let dir = self.path.parent().unwrap_or(Path::new("."));
-            let _ = fs::remove_file(dir.join("core.hold"));
-        }
+        self.release_hold();
         crate::sidecar::stop(&mut self.bridges);
         let mut reaped = None;
         if let Some(mut child) = self.child.take() {
@@ -2433,8 +2460,7 @@ impl Core {
         if self.runtime.elevated && self.runtime.pid > 0 {
             #[cfg(target_os = "macos")]
             {
-                let dir = self.path.parent().unwrap_or(Path::new("."));
-                let _ = fs::remove_file(dir.join("core.hold"));
+                self.release_hold();
                 let pid = self.runtime.pid;
                 let deadline = Instant::now() + Duration::from_secs(3);
                 while crate::platform::alive(pid) && Instant::now() < deadline {
@@ -2659,6 +2685,20 @@ impl Core {
         let previous = self.runtime.seen_iface.clone();
         let iface = self.runtime.net_iface.clone();
         self.runtime.seen_iface = iface.clone();
+        if self.runtime.connected
+            && self.runtime.pid > 0
+            && now().saturating_sub(self.runtime.connected_at) > 3
+            && !crate::platform::alive(self.runtime.pid)
+            && tunnel_taken_over(self.runtime.pid, tunnel_pidfile_pid(self.path.parent().unwrap_or(Path::new("."))), crate::platform::alive)
+        {
+            // Another copy owns the tunnel now: do not reconnect (that would kill it in turn).
+            self.runtime.connected = false;
+            self.runtime.pid = 0;
+            self.runtime.elevated = false;
+            self.runtime.phase = "error".into();
+            self.runtime.error = TUNNEL_TAKEN_OVER.into();
+            return Ok(false);
+        }
         if self.runtime.connected && self.settings["kill_switch"].as_bool().unwrap_or(false) && self.runtime.pid > 0 && now().saturating_sub(self.runtime.connected_at) > 3 && !crate::platform::alive(self.runtime.pid) {
             let id = self.settings["selected_id"].as_str().unwrap_or("").to_string();
             let smart = self.runtime.smart;
@@ -3378,6 +3418,46 @@ mod disconnect_kill_tests {
         assert!(!needs_kill(42, None, dead), "the process is already gone");
         assert!(needs_kill(42, None, alive), "a detached core is still running");
         assert!(needs_kill(42, Some(7), alive), "a different child was reaped");
+    }
+}
+
+#[cfg(test)]
+mod shared_hold_tests {
+    use super::{may_release_hold, tunnel_pidfile_pid, tunnel_taken_over};
+
+    #[test]
+    fn hold_is_released_only_for_our_or_dead_tunnel() {
+        let alive = |_: u32| true;
+        let dead = |_: u32| false;
+        assert!(may_release_hold(0, 0, alive), "no tunnel recorded");
+        assert!(may_release_hold(42, 42, alive), "our own tunnel");
+        assert!(may_release_hold(42, 7, dead), "the recorded tunnel is gone");
+        assert!(may_release_hold(0, 7, dead), "stale pidfile, we never connected");
+        assert!(!may_release_hold(0, 7, alive), "another copy's live tunnel, we never connected");
+        assert!(!may_release_hold(42, 7, alive), "another copy replaced our tunnel");
+    }
+
+    #[test]
+    fn takeover_needs_a_different_live_recorded_tunnel() {
+        let alive = |_: u32| true;
+        let dead = |_: u32| false;
+        assert!(tunnel_taken_over(42, 7, alive));
+        assert!(!tunnel_taken_over(42, 42, alive), "same pid: our tunnel");
+        assert!(!tunnel_taken_over(42, 7, dead), "nobody is running: a plain stop");
+        assert!(!tunnel_taken_over(42, 0, alive), "no pidfile");
+        assert!(!tunnel_taken_over(0, 7, alive), "we had no tunnel");
+    }
+
+    #[test]
+    fn pidfile_parse() {
+        let dir = std::env::temp_dir().join(format!("v2open-pidfile-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(tunnel_pidfile_pid(&dir), 0, "missing");
+        std::fs::write(dir.join("core.pid"), "1234\n").unwrap();
+        assert_eq!(tunnel_pidfile_pid(&dir), 1234);
+        std::fs::write(dir.join("core.pid"), "junk").unwrap();
+        assert_eq!(tunnel_pidfile_pid(&dir), 0, "unreadable");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

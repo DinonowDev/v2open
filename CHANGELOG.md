@@ -9,6 +9,7 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- macOS: **quitting a second copy of V2Open no longer stops the tunnel of the copy that is connected.** Two copies (for example the installed app and a dev build) share one data folder; quitting or disconnecting one deleted the shared `core.hold`, so the other's sing-box stopped and it showed "the tunnel stopped unexpectedly". `disconnect` now keeps the hold of another copy's live tunnel, and quitting no longer deletes the other copy's `ui.lock`. When another copy really does take over the tunnel (you connect in it), the first copy now says **another V2Open copy took over the tunnel** and does not reconnect, so the two no longer fight over it. Android is not affected (one VPN service per app).
 - CI: a newer push to the same PR or branch cancels the older **CI** run (`concurrency`), and **CI** / **Android** skip tier promotion PRs (`dev` → `stage`, `stage` → `production`), whose code was already tested on `dev`. A release used to queue about 20 macOS runs, most of them on the same code.
 
 ## [1.8.0] - 2026-12-15

@@ -16,6 +16,7 @@ cargo test -p v2core
 | `tests/clash.rs` | Clash YAML (incl. tuic, anytls, AWG, shadow-tls, ECH) | No |
 | `tests/dns_balancers.rs` | DNS items and Xray balancer export | No |
 | `tests/settings_defaults.rs` | Fresh-install setting defaults (language = English) | No |
+| `tests/tunnel_hold_shared.rs` (macOS) | Two V2Open copies share a data folder: `disconnect` keeps `core.hold` while `core.pid` names another live process, clears a stale one; unit tests `shared_hold_tests` in `src/app.rs` cover the takeover check | No |
 | `tests/ping.rs` | ICMP/TCP ping to a real host | Yes (small) |
 | `tests/live_connect.rs` | SOCKS/TUN download using **saved** library | Yes, `#[ignore]` |
 | `tests/live_matrix.rs` | Site matrix (Telegram / YouTube / Instagram) | Yes, `#[ignore]` |
@@ -106,7 +107,7 @@ There is no Xcode project and no `xcodebuild test`. Helper tests compile with `s
 ./scripts/test-swift.sh
 ```
 
-Sources: `macos-app/Tests/SwiftTests.swift` plus the helper files listed in `scripts/test-swift.sh` (formatting, locales, tunnel app list, import URLs, route matchers, `.ovpn` inlining, log classifier heuristic). Do **not** put `@main` test files under `macos-app/Sources/` or the app will fail to link.
+Sources: `macos-app/Tests/SwiftTests.swift` plus the helper files listed in `scripts/test-swift.sh` (formatting, locales, tunnel app list, import URLs, route matchers, `.ovpn` inlining, log classifier heuristic, `ui.lock` ownership). Do **not** put `@main` test files under `macos-app/Sources/` or the app will fail to link.
 
 When you add a pure helper (formatting, parsing a version string, locale lookup), add a `check("name", …)` line in `SwiftTests.swift` in the same PR.
 

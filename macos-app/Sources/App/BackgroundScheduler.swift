@@ -99,13 +99,16 @@ enum UILock {
         try? "\(ProcessInfo.processInfo.processIdentifier)\n".write(to: url, atomically: true, encoding: .utf8)
     }
 
+    /// Deletes the lock only when this process holds it, so quitting one V2Open copy does not
+    /// free the lock of another copy that shares the data folder.
     static func release() {
+        let text = try? String(contentsOf: url, encoding: .utf8)
+        guard UILockOwner.mayRelease(text: text, me: ProcessInfo.processInfo.processIdentifier) else { return }
         try? FileManager.default.removeItem(at: url)
     }
 
     static func isHeldByOtherProcess() -> Bool {
-        guard let text = try? String(contentsOf: url, encoding: .utf8),
-              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let pid = UILockOwner.pid(in: try? String(contentsOf: url, encoding: .utf8)),
               pid != ProcessInfo.processInfo.processIdentifier else {
             return false
         }

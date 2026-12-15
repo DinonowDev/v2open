@@ -137,5 +137,8 @@ jobs:
         env:
           PUSH_TAGS: "1"
         run: |
+          # Annotated tags need a committer identity; the runner has none.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           chmod +x ./scripts/promote-dev-tags.sh
           ./scripts/promote-dev-tags.sh "${{ github.event.pull_request.base.ref }}" "${{ github.event.pull_request.merge_commit_sha }}"

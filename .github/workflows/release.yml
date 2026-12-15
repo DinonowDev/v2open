@@ -177,7 +177,10 @@ jobs:
   publish:
     name: GitHub Release
     needs: [build, android]
-    runs-on: macos-latest
+    # Only downloads artifacts and creates the release: no macOS needed, and
+    # macOS runners can stay unassigned for 15 min (v1.8.0 was never published).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -237,7 +240,7 @@ jobs:
             echo ""
             for zip in dist/*.zip dist/*.apk; do
               [[ -f "$zip" ]] || continue
-              sum="$(shasum -a 256 "$zip" | awk '{print $1}')"
+              sum="$(sha256sum "$zip" | awk '{print $1}')"
               base="$(basename "$zip")"
               echo "- \`$base\`: \`$sum\`"
             done

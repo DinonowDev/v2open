@@ -426,10 +426,15 @@ fn stream(profile: &Value) -> Value {
     stream
 }
 
+/// The xray front's SOCKS inbound: only the tunnel (with the local secret) may use it.
+fn local_socks_auth() -> Value {
+    json!({"udp": true, "auth": "password", "accounts": [{"user": crate::local_auth::SOCKS_USER, "pass": crate::local_auth::secret()}]})
+}
+
 pub fn local_socks(settings: &Value, profile: &Value, port: u16, bind_iface: Option<&str>) -> Value {
     json!({
         "log": {"loglevel": "warning"},
-        "inbounds": [{"listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": {"udp": true, "auth": "noauth"}, "sniffing": json!({"enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true})}],
+        "inbounds": [{"listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": local_socks_auth(), "sniffing": json!({"enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true})}],
         "outbounds": proxy_outbounds(settings, profile, bind_iface)
     })
 }
@@ -440,7 +445,7 @@ pub fn routed_socks(settings: &Value, profile: &Value, routes: &[Value], port: u
         "listen": "127.0.0.1",
         "port": port,
         "protocol": "socks",
-        "settings": {"udp": true, "auth": "noauth"},
+        "settings": local_socks_auth(),
         "sniffing": sniffing(settings)
     }]);
     doc

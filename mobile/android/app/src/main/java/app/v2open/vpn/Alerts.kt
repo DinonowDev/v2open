@@ -34,7 +34,7 @@ object Alerts {
 
     /** On Demand wanted to connect but Android refused a start from the background: tap connects. */
     fun demandBlocked(context: Context) {
-        val connect = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val connect = MainActivity.connectIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         post(context, "demand", Tunnel.text(context, "demand"), Tunnel.text(context, "demandConnectBlocked"), connect)
     }
 

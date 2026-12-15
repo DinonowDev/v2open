@@ -116,6 +116,9 @@
   "none": "Yok",
   "empty": "Henüz yapılandırma yok",
   "connecting": "Bağlanıyor",
+  "tapToCancel": "İptal için dokunun",
+  "connectCancelled": "Bağlantı iptal edildi",
+  "connectTimedOut": "Bağlantı çok uzun sürdü ve durduruldu. Başka bir yapılandırma deneyin.",
   "enable": "Yönlendirmeyi Etkinleştir",
   "apple": "Apple trafiği doğrudan",
   "fragment": "Parçalamayı Etkinleştir",
@@ -598,6 +601,9 @@
   "autoCheckUpdatesHint": "GitHub'da yeni sürüm arar ve size haber verir.",
   "releaseNotes": "Sürüm notları",
   "later": "Şimdi değil",
+  "remindLater": "Daha sonra hatırlat",
+  "skipThisVersion": "Bu sürümü atla",
+  "updatePromptHint": "V2Open'ın yeni bir sürümü çıktı. Şimdi yükleyin veya ne zaman hatırlatılacağını seçin.",
   "menuConnectedTo": "{name} sunucusuna bağlı",
   "menuDisconnected": "Bağlı değil",
   "viewRelease": "Sürümü görüntüle",
@@ -793,5 +799,9 @@
   "cloudFolderDesc": "Yedekler seçtiğiniz klasöre gider: Google Drive, Dropbox, Nextcloud veya bu telefon. Android klasör seçicisindeki her uygulama çalışır.",
   "cloudChooseFolder": "Klasör seç",
   "cloudChangeFolder": "Değiştir",
-  "cloudAutoSyncHint": "Uygulamadan çıktığınızda klasördeki V2Open-latest.json yapılandırmalarınız ve ayarlarınızla güncellenir."
+  "cloudAutoSyncHint": "Uygulamadan çıktığınızda klasördeki V2Open-latest.json yapılandırmalarınız ve ayarlarınızla güncellenir.",
+  "insecureSubscription": "İçe aktarıldı. Bu abonelik http:// kullanıyor; ağdaki herkes onu değiştirebilir. Sağlayıcınız sunuyorsa https:// kullanın.",
+  "cloudPlainHint": "Oradaki dosyalar şifrelenmez: o klasörü açabilen herkes yapılandırmalarınızı okuyabilir.",
+  "importLinkTitle": "Bağlantıdan yapılandırmalar eklensin mi?",
+  "importLinkHint": "Bir bağlantı, yapılandırma veya abonelik eklemek için V2Open'ı açtı. Yalnızca bağlantının kaynağına güveniyorsanız ekleyin."
 }

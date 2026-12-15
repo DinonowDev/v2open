@@ -151,12 +151,7 @@ fn handle(mut client: TcpStream, profile: &Value) -> std::io::Result<()> {
 }
 
 fn socks5(client: &mut TcpStream) -> std::io::Result<Vec<u8>> {
-    let hello = read_exact(client, 2)?;
-    if hello[0] != 5 {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not socks5"));
-    }
-    let _methods = read_exact(client, hello[1] as usize)?;
-    client.write_all(&[5, 0])?;
+    crate::local_auth::accept_socks5(client)?;
     let head = read_exact(client, 4)?;
     if head[1] != 1 {
         client.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0])?;

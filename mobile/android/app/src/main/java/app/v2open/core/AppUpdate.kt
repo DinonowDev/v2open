@@ -16,6 +16,14 @@ import java.security.MessageDigest
  * it to the system installer. Without an APK the banner opens the release page.
  */
 object AppUpdate {
+    /**
+     * Whether an automatic check opens the update prompt: only for a newer release the user has not
+     * skipped ("Skip this version" stores its [Version.display]) and not put off for this run
+     * ("Remind me later"). Same rule as the Mac's `v2openShouldPromptUpdate`.
+     */
+    fun shouldPrompt(found: Version, current: Version, skipped: String, snoozed: Boolean): Boolean =
+        found.isNewer(current) && !snoozed && skipped != found.display
+
     const val REPO = "DinonowDev/v2open"
 
     data class Version(val major: Int, val minor: Int, val patch: Int, val build: Int) {

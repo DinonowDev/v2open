@@ -116,6 +116,9 @@
   "none": "No config selected",
   "empty": "No configs yet",
   "connecting": "Connecting",
+  "tapToCancel": "Tap to cancel",
+  "connectCancelled": "Connection cancelled",
+  "connectTimedOut": "Connecting took too long and was stopped. Try another config.",
   "enable": "Enable Routing",
   "apple": "Apple on direct",
   "fragment": "Enable Fragmentation",
@@ -610,6 +613,9 @@
   "autoCheckUpdatesHint": "Look on GitHub for a newer version and notify you.",
   "releaseNotes": "Release notes",
   "later": "Not now",
+  "remindLater": "Remind me later",
+  "skipThisVersion": "Skip this version",
+  "updatePromptHint": "A new version of V2Open is out. Install it now, or choose when to be reminded.",
   "menuConnectedTo": "Connected to {name}",
   "menuDisconnected": "Not connected",
   "viewRelease": "View release",
@@ -793,5 +799,9 @@
   "cloudFolderDesc": "Backups go to a folder you pick: Google Drive, Dropbox, Nextcloud or this phone. Any app in Android's folder picker works.",
   "cloudChooseFolder": "Choose folder",
   "cloudChangeFolder": "Change",
-  "cloudAutoSyncHint": "When you leave the app, V2Open-latest.json in the folder is updated with your configs and settings."
+  "cloudAutoSyncHint": "When you leave the app, V2Open-latest.json in the folder is updated with your configs and settings.",
+  "insecureSubscription": "Imported. This subscription uses http://, so anyone on the network can change it. Use https:// if your provider offers it.",
+  "cloudPlainHint": "Files there are not encrypted: anyone who can open that folder can read your configs.",
+  "importLinkTitle": "Add configs from a link?",
+  "importLinkHint": "A link opened V2Open to add configs or a subscription. Add them only if you trust where the link came from."
 }

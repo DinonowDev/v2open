@@ -116,6 +116,9 @@
   "none": "لا يوجد",
   "empty": "لا توجد إعدادات بعد",
   "connecting": "جارٍ الاتصال",
+  "tapToCancel": "اضغط للإلغاء",
+  "connectCancelled": "تم إلغاء الاتصال",
+  "connectTimedOut": "استغرق الاتصال وقتًا طويلاً وتم إيقافه. جرّب إعدادًا آخر.",
   "enable": "تفعيل التوجيه",
   "apple": "Apple مباشر",
   "fragment": "تفعيل التجزئة",
@@ -598,6 +601,9 @@
   "autoCheckUpdatesHint": "يبحث في GitHub عن إصدار أحدث ويخبرك.",
   "releaseNotes": "ملاحظات الإصدار",
   "later": "ليس الآن",
+  "remindLater": "ذكّرني لاحقًا",
+  "skipThisVersion": "تخطَّ هذا الإصدار",
+  "updatePromptHint": "صدر إصدار جديد من V2Open. ثبّته الآن، أو اختر متى نذكّرك.",
   "menuConnectedTo": "متصل بـ {name}",
   "menuDisconnected": "غير متصل",
   "viewRelease": "عرض الإصدار",
@@ -793,5 +799,9 @@
   "cloudFolderDesc": "تُحفظ النسخ الاحتياطية في مجلد تختاره: Google Drive أو Dropbox أو Nextcloud أو هذا الهاتف. يعمل أي تطبيق يظهر في منتقي المجلدات في أندرويد.",
   "cloudChooseFolder": "اختيار مجلد",
   "cloudChangeFolder": "تغيير",
-  "cloudAutoSyncHint": "عند مغادرة التطبيق، يُحدَّث الملف V2Open-latest.json في المجلد بإعداداتك وملفات التكوين."
+  "cloudAutoSyncHint": "عند مغادرة التطبيق، يُحدَّث الملف V2Open-latest.json في المجلد بإعداداتك وملفات التكوين.",
+  "insecureSubscription": "تم الاستيراد. يستخدم هذا الاشتراك http://، لذا يمكن لأي شخص على الشبكة تغييره. استخدم https:// إن كان مزودك يوفره.",
+  "cloudPlainHint": "الملفات هناك غير مشفرة: يمكن لأي شخص يفتح ذلك المجلد قراءة إعداداتك.",
+  "importLinkTitle": "إضافة إعدادات من رابط؟",
+  "importLinkHint": "فتح رابطٌ V2Open لإضافة إعدادات أو اشتراك. أضفها فقط إذا كنت تثق بمصدر الرابط."
 }

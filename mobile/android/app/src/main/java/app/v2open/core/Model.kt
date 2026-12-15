@@ -20,6 +20,9 @@ import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateListOf
@@ -32,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -63,15 +67,48 @@ sealed interface Sheet {
         val action: () -> Unit,
     ) : Sheet
     /** A sheet a settings page draws itself (route set name, presets, DNS server editor, …). */
+    /** Opened on launch when a newer release is out: install, remind me later, or skip this version. */
+    data object Update : Sheet
     data class Custom(val key: String, val content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) : Sheet
 }
 
 /** What `import` receives: text (links, subscription, YAML, NPV text) or a binary file as base64. */
-data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "", val locked: Boolean = false)
+data class ImportPayload(val text: String? = null, val data: String? = null, val fileName: String = "", val locked: Boolean = false, val replace: Boolean = false)
+
+/** What the link-import prompt shows: the first link, shortened, and how many more lines follow. */
+internal fun linkPreview(text: String, max: Int = 80): String {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val first = lines.firstOrNull().orEmpty()
+    val head = if (first.length > max) first.take(max - 1) + "…" else first
+    return if (lines.size > 1) "$head (+${lines.size - 1})" else head
+}
+
+/** `import` refuses a whole library until the user confirms (native/core `LIBRARY_CONFIRM`). */
+const val LIBRARY_CONFIRM = "library import needs confirmation"
 
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
 private const val AUTO_PING_MS = 60_000L
+/** Longest a config build (`mobile_config`, best-server pick) may take before Connect gives up. */
+internal const val PLAN_TIMEOUT_MS = 60_000L
 
+internal enum class PlanOutcome { Start, StopHelpers, Ignore }
+
+/**
+ * What to do with a config build that just finished: start it if it is still the current Connect;
+ * after a Cancel (or timeout) stop the helpers it started; leave them when a newer Connect is
+ * already building its own (`mobile_config` replaces them).
+ */
+internal fun planOutcome(connecting: Boolean, gen: Int, currentGen: Int): PlanOutcome = when {
+    connecting && gen == currentGen -> PlanOutcome.Start
+    connecting -> PlanOutcome.Ignore
+    else -> PlanOutcome.StopHelpers
+}
+
+/**
+ * Every field Compose reads is snapshot state, so screens that get the same Model can be skipped
+ * when nothing they read changed (without this the whole page recomposes on every state poll).
+ */
+@Stable
 class Model(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -80,6 +117,7 @@ class Model(private val context: Context) {
         get() = stateValue
         private set(value) {
             stateValue = value
+            value.optJSONObject("runtime")?.let { runtimeValue = it }
             // The service, tile and widget translate with this (no `state` call from there).
             Tunnel.language = value.optJSONObject("settings")?.optString("language", "en")?.ifEmpty { "en" } ?: "en"
             // Subscription limits, at most once a minute (the Mac checks them on every tick).
@@ -108,33 +146,67 @@ class Model(private val context: Context) {
     var requestVpnPermission: ((Intent) -> Unit)? = null
     private var pendingSmart: Boolean? = null
     private var pollJob: Job? = null
+    /**
+     * Bumped by every Connect and every Disconnect: a config that finishes building after the user
+     * cancelled (or after a newer Connect) is not started.
+     */
+    private var connectGen = 0
+    /** Gives up on a config build that hangs (best-server ping, WARP sign-up, a helper that never listens). */
+    private var planWatch: Job? = null
 
     val settings: JSONObject get() = state.optJSONObject("settings") ?: JSONObject()
-    val runtime: JSONObject get() = state.optJSONObject("runtime") ?: JSONObject()
+    /**
+     * Its own snapshot state, so the poll while connected (speeds and timer every second, see
+     * [startPolling]) only recomposes what shows them, not every page that reads [state].
+     */
+    private var runtimeValue by mutableStateOf(JSONObject())
+    val runtime: JSONObject get() = runtimeValue
+    // Derived: readers recompose only when the value changes, not on every runtime poll.
+    val runtimeConnected: Boolean by derivedStateOf { runtimeValue.optBoolean("connected") }
+    val runtimePhase: String by derivedStateOf { runtimeValue.optString("phase") }
+    val runtimeError: String by derivedStateOf { runtimeValue.optString("error") }
+    val runtimeConnectedAt: Long by derivedStateOf { runtimeValue.optLong("connected_at") }
     val groups: List<JSONObject> get() = state.optJSONArray("groups").objects()
-    val language: String get() = settings.optString("language", "en").ifEmpty { "en" }
-    val rtl: Boolean get() = language == "fa" || language == "ar"
-    val themeLight: Boolean
-        get() = when (settings.optString("theme", "dark")) {
+    // Derived so readers (Root, every page) only recompose when the value changes, not on every
+    // state poll (once a second while connected).
+    val language: String by derivedStateOf { settings.optString("language", "en").ifEmpty { "en" } }
+    val rtl: Boolean by derivedStateOf { language == "fa" || language == "ar" }
+    val themeLight: Boolean by derivedStateOf {
+        when (settings.optString("theme", "dark")) {
             "light" -> true
             "system" -> systemLight
             else -> false
         }
+    }
     val current: String get() = stack.lastOrNull() ?: page
 
     fun boot() {
-        Tunnel.ensureCore(context)
         scope.launch {
+            // Opening the core (library parse, first-launch geo copy) and the first locale table
+            // load used to run on the main thread during the cold start.
+            // A core that fails to open (full disk, broken library) shows an error instead of
+            // crashing the app at launch.
+            val opened = withContext(Dispatchers.IO) {
+                // QR images and other shared files (full credentials) from the last run.
+                runCatching { File(context.cacheDir, "share").deleteRecursively() }
+                runCatching { Tunnel.ensureCore(context) }
+            }
+            coreReady.complete(Unit)
+            opened.exceptionOrNull()?.let { showToast(it.message ?: t("failed"), ToastTone.Error) }
             io { V2Core.rpc("state") }.optJSONObject("data")?.let { state = it }
-            AutoUpdate.sync(context, settings)
+            io { Locales.warm(context, language) }
+            // Every config is pinged as soon as the app opens (the first round used to run before
+            // the configs were loaded, so nothing was pinged until a minute later).
+            startAutoPing()
+            io { AutoUpdate.sync(context, settings) }
             io { OnDemand.sync(context, settings) }
             refreshSubscriptionsOnLaunch()
             updateDismissed = updatePrefs.getString("dismissed", "").orEmpty()
-            UpdateCheck.sync(context, settings)
-            if (settings.optBoolean("app_update_check", true)) { delay(5_000); checkForUpdates(interactive = false) }
+            io { UpdateCheck.sync(context, settings) }
+            // Right after launch (a moment for the first screen), like the Mac.
+            if (settings.optBoolean("app_update_check", true)) { delay(1_500); checkForUpdates(interactive = false) }
         }
         scope.launch { VpnState.status.collect(::onVpnStatus) }
-        startAutoPing()
     }
 
     // ---- App update (Mac `AppUpdater`): GitHub's latest release, checked at launch and from About ----
@@ -144,6 +216,9 @@ class Model(private val context: Context) {
     var updateStatus by mutableStateOf("")
     private val updatePrefs get() = context.getSharedPreferences("update", Context.MODE_PRIVATE)
     var updateDismissed by mutableStateOf("")
+        private set
+    /** "Remind me later": the prompt and the banner stay hidden until the app is started again. */
+    var updateSnoozed by mutableStateOf(false)
         private set
 
     /** Debug builds skip the automatic check, like the Mac's V2Open-Dev. */
@@ -162,12 +237,17 @@ class Model(private val context: Context) {
         updateStatus = ""
         scope.launch {
             val found = io { runCatching { AppUpdate.fetchLatest() } }
+            val current = io { currentVersion() }
             updateChecking = false
             found.onSuccess { release ->
-                if (release.version.isNewer(currentVersion())) {
+                if (release.version.isNewer(current)) {
                     updateRelease = release
                     updateStatus = ""
                     if (updateDismissed != release.version.display) UpdateCheck.notifyOnce(context, release)
+                    // Never over a sheet the user is working in; the Home banner still shows it.
+                    if (!interactive && sheet == null && AppUpdate.shouldPrompt(release.version, current, updateDismissed, updateSnoozed)) {
+                        sheet = Sheet.Update
+                    }
                 } else {
                     updateRelease = null
                     updateStatus = t("upToDate")
@@ -180,11 +260,23 @@ class Model(private val context: Context) {
         }
     }
 
-    /** "Not now": hides the banner for this version only. */
+    /** "Skip this version": no prompt or banner until a newer release than this one. */
     fun dismissUpdate() {
+        if (sheet == Sheet.Update) sheet = null
         val release = updateRelease ?: return
         updateDismissed = release.version.display
         updatePrefs.edit().putString("dismissed", updateDismissed).apply()
+    }
+
+    /** Back or a tap outside: closes the open sheet; for the update prompt that means "Remind me later". */
+    fun closeSheet() {
+        if (sheet == Sheet.Update) remindUpdateLater() else sheet = null
+    }
+
+    /** "Remind me later" (also the banner's "Not now"): hidden until the next start of the app. */
+    fun remindUpdateLater() {
+        if (sheet == Sheet.Update) sheet = null
+        updateSnoozed = true
     }
 
     /** Download progress 0…1 while "Download and install" runs, else null. */
@@ -261,28 +353,56 @@ class Model(private val context: Context) {
      * The Mac pings every config once a minute (`startAutoPing`). On the phone only while the app
      * is on screen, without toasts or row spinners, so latencies are fresh when the list is opened.
      */
+    private var autoPingJob: Job? = null
+    private var autoPinging = false
+    private var lastAutoPingAt = 0L
+
+    /** (Re)starts the loop: one round now, then one a minute while the app is on screen. */
     private fun startAutoPing() {
-        scope.launch {
+        autoPingJob?.cancel()
+        autoPingJob = scope.launch {
             while (true) {
                 val started = System.currentTimeMillis()
-                if (foreground && pingingIds.isEmpty()) {
-                    val ids = groups.flatMap { it.optJSONArray("profiles").objects() }.map { it.optString("id") }.filter { it.isNotEmpty() }
-                    for (pid in ids) {
-                        if (!foreground) break
-                        val response = io { V2Core.rpc("ping", JSONObject().put("id", pid)) }
-                        if (response.optBoolean("ok", true)) merge(response)
-                    }
-                }
+                autoPingRound()
                 delay((AUTO_PING_MS - (System.currentTimeMillis() - started)).coerceAtLeast(5_000))
             }
         }
     }
 
+    /**
+     * One `ping` for every config: the core probes them in parallel outside its lock, writes the
+     * library once and answers with one state (it used to be one call, one library write and one
+     * list rebuild per config).
+     */
+    private suspend fun autoPingRound() {
+        if (!foreground || autoPinging || pingingIds.isNotEmpty()) return
+        if (groups.none { (it.optJSONArray("profiles")?.length() ?: 0) > 0 }) return
+        autoPinging = true
+        lastAutoPingAt = System.currentTimeMillis()
+        try {
+            val response = io { V2Core.rpc("ping") }
+            if (response.optBoolean("ok", true)) merge(response)
+        } finally {
+            autoPinging = false
+        }
+    }
+
     fun refresh() {
         scope.launch {
-            val response = io { V2Core.rpc("state") }
+            val response = io { V2Core.rpc("state").also { keepSameGroups(it.optJSONObject("data")) } }
             response.optJSONObject("data")?.let { state = it }
         }
+    }
+
+    @Volatile private var lastGroups: Pair<String, JSONArray>? = null
+
+    /**
+     * Polls return a fresh `groups` array every second even when nothing in it changed; reuse the
+     * previous instance then (compared here, off the main thread) so pages that cache on it, such as
+     * the Configs list, skip their work.
+     */
+    private fun keepSameGroups(data: JSONObject?) {
+        lastGroups = reuseUnchangedGroups(data, lastGroups)
     }
 
     private fun merge(response: JSONObject) {
@@ -295,7 +415,8 @@ class Model(private val context: Context) {
     fun set(key: String, value: Any) {
         scope.launch {
             val reply = io { V2Core.rpc("set", JSONObject().put("key", key).put("value", value)) }
-            refresh()
+            // `set` answers with the whole state; a second `state` call was redundant.
+            if (reply.optBoolean("ok")) merge(reply) else refresh()
             V2Widget.update(context)
             val saved = reply.optJSONObject("data")?.optJSONObject("settings") ?: JSONObject(settings.toString()).put(key, value)
             if (key == "on_demand" || key == "on_demand_text") io { OnDemand.sync(context, saved, recheck = true) }
@@ -321,6 +442,11 @@ class Model(private val context: Context) {
             if (connecting || VpnState.status.value != VpnStatus.Started) return@launch
             io { Tunnel.plan(context) }.fold(
                 onSuccess = {
+                    // Disconnected while the new config was built: don't start the tunnel again.
+                    if (connecting || VpnState.status.value != VpnStatus.Started) {
+                        if (!connecting) io { runCatching { V2Core.rpc("disconnect") } }
+                        return@fold
+                    }
                     BoxVpnService.start(context, it)
                     showToast(t("coreReloaded"), ToastTone.Success)
                 },
@@ -359,7 +485,12 @@ class Model(private val context: Context) {
         return null
     }
 
-    val selectedProfile: JSONObject? get() = profile(settings.optString("selected_id"))
+    /**
+     * Cached: Home, the dock and the fixed button read it on every recomposition, and each read
+     * walked every group. Recomputed only when the state (selection or groups) changes.
+     */
+    private val selectedProfileState by derivedStateOf { profile(settings.optString("selected_id")) }
+    val selectedProfile: JSONObject? get() = selectedProfileState
 
     fun select(id: String) {
         scope.launch {
@@ -381,7 +512,7 @@ class Model(private val context: Context) {
                 val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
                 } ?: uri.lastPathSegment.orEmpty()
-                runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() to name
+                runCatching { resolver.openInputStream(uri)?.use { it.readCapped() } }.getOrNull() to name
             }
             if (bytes == null || bytes.isEmpty()) { showToast(t("wrong"), ToastTone.Warning); return@launch }
             // A locked library (`.v2box`: V2OPEN1 or a zip) needs its password before `unseal`, as on the Mac.
@@ -410,12 +541,32 @@ class Model(private val context: Context) {
                     if (c.moveToFirst()) c.getString(0) else null
                 } ?: uri.lastPathSegment.orEmpty()
                 val target = File(context.cacheDir, name.substringAfterLast('/').ifEmpty { "asset.dat" })
-                runCatching { resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } }
-                    .getOrNull()?.let { target }
+                // Geo files are tens of MB; still capped, at 10x the import limit.
+                runCatching { resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyCapped(it, Limits.IMPORT_BYTES * 10) } } }
+                    .getOrNull()?.takeIf { it }?.let { target } ?: run { target.delete(); null }
             }
             if (path == null) { showToast(t("wrong"), ToastTone.Warning); return@launch }
-            call("import_geo_asset_file", JSONObject().put("path", path.path).put("name", path.name), ok = t("imported")) { path.delete() }
+            // The copy is deleted whether or not the core took it (up to 200 MB in the cache).
+            call(
+                "import_geo_asset_file", JSONObject().put("path", path.path).put("name", path.name), ok = t("imported"),
+                onError = { err -> path.delete(); showToast(err, ToastTone.Error) },
+            ) { path.delete() }
         }
+    }
+
+    /**
+     * A link opened from another app or a web page (`vless://…`, `v2open://import?text=…`, `sub://…`)
+     * imports only after the user says yes: a page could otherwise add configs or make the app fetch
+     * a subscription URL of its choosing. Files and Share still import directly (the user picked them).
+     */
+    fun confirmLinkImport(text: String) {
+        if (text.isBlank()) return
+        sheet = Sheet.Confirm(
+            t("importLinkTitle"),
+            t("importLinkHint") + "\n\n" + linkPreview(text),
+            confirm = t("import"),
+            icon = Icons.Filled.Link,
+        ) { importText(text) }
     }
 
     fun importPayload(payload: ImportPayload, password: String = "") {
@@ -425,10 +576,19 @@ class Model(private val context: Context) {
         payload.data?.let { args.put("data", it) }
         if (payload.fileName.isNotEmpty()) args.put("file_name", payload.fileName)
         if (password.isNotEmpty()) args.put("password", password)
+        if (payload.replace) args.put("replace", true)
         scope.launch {
             val response = io { V2Core.rpc("import", args) }
             if (!response.optBoolean("ok", true)) {
                 val err = response.optString("error")
+                // A backup's JSON replaces every config and setting; it may come from a link or
+                // another app, so ask first (same sheet as restoring a backup).
+                if (err == LIBRARY_CONFIRM) {
+                    sheet = Sheet.Confirm(t("restore"), t("confirmRestore"), confirm = t("restore"), icon = Icons.Filled.Restore) {
+                        importPayload(payload.copy(replace = true), password)
+                    }
+                    return@launch
+                }
                 if (err == "password required" || (err == "wrong password" && password.isNotEmpty())) {
                     if (err == "wrong password") showToast(importFailure(err), ToastTone.Error)
                     sheet = Sheet.Input("password", payload = payload)
@@ -438,7 +598,9 @@ class Model(private val context: Context) {
             } else {
                 merge(response)
                 sheet = null
-                showToast(t("imported"), ToastTone.Success)
+                val insecure = response.optJSONObject("data")?.optBoolean("insecure_url") == true
+                if (insecure) showToast(t("insecureSubscription"), ToastTone.Warning)
+                else showToast(t("imported"), ToastTone.Success)
                 showImportNote(response)
             }
         }
@@ -597,7 +759,7 @@ class Model(private val context: Context) {
         rpc("profile_json", JSONObject().put("id", id)) { copy(it.optJSONObject("data")?.optString(key).orEmpty()) }
     }
 
-    val glassy: Boolean get() = settings.optBoolean("glassy", false)
+    val glassy: Boolean by derivedStateOf { settings.optBoolean("glassy", false) }
 
     val routes: List<JSONObject> get() = state.optJSONArray("routes").objects()
     val routeSets: List<JSONObject> get() = state.optJSONArray("route_sets").objects()
@@ -616,6 +778,7 @@ class Model(private val context: Context) {
             val temp = File(context.cacheDir, fileName)
             val response = io { V2Core.rpc(method, JSONObject(args.toString()).put("path", temp.path)) }
             if (!response.optBoolean("ok")) {
+                io { temp.delete() }
                 // The picker already created an empty document; do not leave it behind.
                 io { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
                 showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
@@ -624,8 +787,10 @@ class Model(private val context: Context) {
             val copied = io {
                 runCatching {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out -> temp.inputStream().use { it.copyTo(out) } }
+                }.isSuccess.also {
+                    // The unencrypted backup must not stay in the cache, even when the copy failed.
                     temp.delete()
-                }.isSuccess
+                }
             }
             showToast(if (copied) t("saved") else t("failed"), if (copied) ToastTone.Success else ToastTone.Error)
         }
@@ -644,8 +809,8 @@ class Model(private val context: Context) {
         scope.launch {
             val temp = io {
                 val target = File(context.cacheDir, "import-" + System.nanoTime())
-                runCatching { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } }
-                    .getOrNull()?.let { target }
+                runCatching { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyCapped(it) } } }
+                    .getOrNull()?.takeIf { it }?.let { target } ?: run { target.delete(); null }
             }
             if (temp == null) { showToast(t("wrong"), ToastTone.Warning); return@launch }
             val response = io { V2Core.rpc(method, JSONObject(args.toString()).put("path", temp.path)) }
@@ -778,19 +943,22 @@ class Model(private val context: Context) {
     }
 
     /** The app icon in use (the enabled launcher alias), to tell when a new pick is still pending. */
-    val appliedIcon: String get() = AppIcon.current(context)
+    /** Read off the main thread at start and on every return to the app (the alias changes when it is left). */
+    var appliedIcon by mutableStateOf("default")
+        private set
+
+    private fun refreshAppliedIcon() {
+        scope.launch { appliedIcon = withContext(Dispatchers.IO) { AppIcon.current(context) } }
+    }
 
     fun resetAppearance() {
         scope.launch {
-            io {
-                for ((key, value) in listOf(
-                    "theme" to "dark", "glassy" to false, "connect_button_size" to "medium", "app_icon" to "default",
-                    "legacy_slider" to false, "fab_fixed" to false, "fab_home_only" to false,
-                )) {
-                    V2Core.rpc("set", JSONObject().put("key", key).put("value", value))
-                }
-            }
-            refresh()
+            // One `set_many` (one library write) instead of seven `set` calls.
+            val values = JSONObject()
+                .put("theme", "dark").put("glassy", false).put("connect_button_size", "medium").put("app_icon", "default")
+                .put("legacy_slider", false).put("fab_fixed", false).put("fab_home_only", false)
+            val reply = io { V2Core.rpc("set_many", JSONObject().put("values", values)) }
+            if (reply.optBoolean("ok")) merge(reply) else refresh()
             showToast(t("saved"), ToastTone.Success)
         }
     }
@@ -858,14 +1026,16 @@ class Model(private val context: Context) {
     val connected: Boolean get() = runtime.optBoolean("connected")
 
     fun toggleConnection() {
-        if (connected || VpnState.status.value == VpnStatus.Started) disconnect() else connect()
+        // A tap while connecting cancels, like the Mac's button.
+        if (connected || connecting || VpnState.status.value == VpnStatus.Started) disconnect() else connect()
     }
 
     /** Connect once the first state has loaded (the widget can open the app straight into Connect). */
     fun connectWhenReady() {
         scope.launch {
-            while (!state.has("settings")) delay(50)
-            connect()
+            // At most 15 s: if the core never loads, give up instead of spinning forever.
+            val loaded = withTimeoutOrNull(15_000) { while (!state.has("settings")) delay(50); true } ?: false
+            if (loaded) connect() else showToast(t("failed"), ToastTone.Error)
         }
     }
 
@@ -892,16 +1062,45 @@ class Model(private val context: Context) {
     }
 
     fun disconnect() {
+        // The button flips at once; the service reports Stopped as soon as it starts closing.
+        val cancelled = connecting && VpnState.status.value != VpnStatus.Started
+        connecting = false
+        connectGen++
+        planWatch?.cancel()
         BoxVpnService.stop(context)
+        if (cancelled) showToast(t("connectCancelled"), ToastTone.Warning)
     }
 
     private fun startTunnel(smart: Boolean) {
         connecting = true
+        val gen = ++connectGen
         showToast(t(if (smart) "smartConnectProgress" else "connecting"))
+        planWatch?.cancel()
+        planWatch = scope.launch {
+            delay(PLAN_TIMEOUT_MS)
+            if (connecting && gen == connectGen) {
+                connecting = false
+                connectGen++
+                BoxVpnService.stop(context)
+                showToast(t("connectTimedOut"), ToastTone.Error)
+            }
+        }
         scope.launch {
-            io { Tunnel.plan(context, smart) }.fold(
-                onSuccess = { BoxVpnService.start(context, it) },
+            val plan = io { Tunnel.plan(context, smart) }
+            // Disconnect tapped (or timed out, or a newer Connect) while the config was being built.
+            val outcome = planOutcome(connecting, gen, connectGen)
+            if (outcome == PlanOutcome.Start) planWatch?.cancel()
+            plan.fold(
+                onSuccess = {
+                    when (outcome) {
+                        PlanOutcome.Start -> BoxVpnService.start(context, it)
+                        // The plan already started xray / helpers; stop them.
+                        PlanOutcome.StopHelpers -> io { runCatching { V2Core.rpc("disconnect") } }
+                        PlanOutcome.Ignore -> {}
+                    }
+                },
                 onFailure = {
+                    if (outcome != PlanOutcome.Start) return@fold
                     connecting = false
                     showToast(it.message?.let { m -> Tunnel.localizeError(context, m) } ?: t("failed"), ToastTone.Error)
                 },
@@ -935,15 +1134,26 @@ class Model(private val context: Context) {
     }
 
     /**
-     * State refresh while the tunnel runs, as on the Mac: every second on Home and Configs (timer,
-     * speeds), every 4 s elsewhere, and not at all while the app is off screen.
+     * Refresh while the tunnel runs, as on the Mac: every second on Home and Configs (timer,
+     * speeds), every 4 s elsewhere, and not at all while the app is off screen. Each tick reads only
+     * the light `runtime` RPC; the whole `state` (every group, route and geo file, parsed and
+     * diffed) comes every [FULL_REFRESH_MS], which used to be every second and made the app lag
+     * while connected.
      */
     private fun startPolling() {
         pollJob?.cancel()
         pollJob = scope.launch {
+            var fullAt = System.currentTimeMillis()
             while (true) {
                 delay(if (current == "home" || current == "configs") 1000 else 4000)
-                if (foreground) refresh()
+                if (!foreground) continue
+                val now = System.currentTimeMillis()
+                if (pollNeedsFullState(now, fullAt)) {
+                    fullAt = now
+                    refresh()
+                } else {
+                    io { V2Core.rpc("runtime") }.optJSONObject("data")?.let { runtimeValue = it }
+                }
             }
         }
     }
@@ -951,10 +1161,43 @@ class Model(private val context: Context) {
     /** The app came back on screen: pick up what background jobs (subscriptions, geo) changed. */
     fun onForeground() {
         foreground = true
+        refreshAppliedIcon()
         refresh()
+        // Back in the app: ping every config again (not on a quick app switch), like a fresh start.
+        if (coreReady.isCompleted && autoPingDueOnOpen(lastAutoPingAt, System.currentTimeMillis())) startAutoPing()
     }
 
-    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+    /** Completed once [boot] opened the core; every call below waits for it (a share link can arrive first). */
+    private val coreReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    private suspend fun <T> io(block: () -> T): T {
+        coreReady.await()
+        return withContext(Dispatchers.IO) { block() }
+    }
+}
+
+/** Opening the app pings every config, unless the last round was this recent (a quick app switch). */
+internal const val OPEN_PING_GAP_MS = 30_000L
+
+internal fun autoPingDueOnOpen(lastRoundAt: Long, now: Long): Boolean = now - lastRoundAt >= OPEN_PING_GAP_MS
+
+/** How often the poll while connected reads the whole `state` instead of just `runtime`. */
+internal const val FULL_REFRESH_MS = 30_000L
+
+internal fun pollNeedsFullState(now: Long, lastFull: Long): Boolean = now - lastFull >= FULL_REFRESH_MS
+
+/**
+ * Puts [last]'s `groups` array into [data] when the new one has the same content, so the
+ * instance stays the same across polls; returns what to remember for the next poll.
+ */
+internal fun reuseUnchangedGroups(data: JSONObject?, last: Pair<String, JSONArray>?): Pair<String, JSONArray>? {
+    val groups = data?.optJSONArray("groups") ?: return last
+    val text = groups.toString()
+    if (last != null && last.first == text) {
+        data.put("groups", last.second)
+        return last
+    }
+    return text to groups
 }
 
 private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
@@ -969,7 +1212,13 @@ object Locales {
         "en" to "English", "fa" to "فارسی", "ar" to "العربية", "id" to "Indonesia", "ru" to "Русский",
         "tr" to "Türkçe", "uk" to "Українська", "vi" to "Tiếng Việt", "zh" to "中文", "zh-Hans" to "简体中文",
     )
-    private val cache = HashMap<String, Map<String, String>>()
+    // Read from the UI, the widget, the tunnel and On Demand threads: a plain HashMap could corrupt.
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    /** Loads [language] (and English, the fallback) ahead of the first screen, off the main thread. */
+    fun warm(context: Context, language: String) {
+        string(context, "connected", language)
+    }
 
     fun string(context: Context, key: String, language: String): String =
         table(context, language)[key] ?: table(context, "en")[key] ?: key

@@ -33,7 +33,9 @@ final class Model: ObservableObject {
     private var tickInFlight = false
     private var lastSessionTick = Date.distantPast
     private var connectionMonitor: ConnectionMonitor?
-    private static let autoPingInterval: TimeInterval = 60
+    private var autoPinging = false
+    private var refreshQueued = false
+    private var lastAutoPing: Date?
     private static let sessionTickInterval: TimeInterval = 1
     private static let idleTickInterval: TimeInterval = 4
 
@@ -131,6 +133,9 @@ final class Model: ObservableObject {
             }
         }
         refresh()
+        // A crash or force quit while connected can leave the system proxy on a dead port or the
+        // kill switch blocking all traffic; the core undoes that when no session is running.
+        Task { _ = await callAsync("recover") }
         refreshSubscriptionGroupsOnLaunch()
         refreshAbout()
         AppIconStore.apply(settings["app_icon"] as? String ?? "default")
@@ -138,6 +143,9 @@ final class Model: ObservableObject {
         syncBackgroundScheduler()
         armSystemOnDemand()
         startAutoPing()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.pingOnOpen() }
+        }
         MenuBarCenter.shared.attach(self)
         AppUpdater.shared.onToast = { [weak self] message, tone in
             self?.showToast(message, tone: tone)
@@ -238,8 +246,24 @@ final class Model: ObservableObject {
     }
 
     func refresh() {
+        // `connect` holds the core lock for seconds (admin prompt, OpenVPN start): a synchronous
+        // `state` then froze the window. Meanwhile read it in the background instead (coalesced).
+        if connectBusy {
+            refreshInBackground()
+            return
+        }
         let response = call("state")
         setStateIfChanged(response["data"] as? [String: Any] ?? [:])
+    }
+
+    private func refreshInBackground() {
+        guard !refreshQueued else { return }
+        refreshQueued = true
+        Task { @MainActor in
+            let response = await callAsync("state")
+            refreshQueued = false
+            setStateIfChanged(response["data"] as? [String: Any] ?? [:])
+        }
     }
 
     private func refreshSubscriptionGroupsOnLaunch() {
@@ -313,21 +337,40 @@ final class Model: ObservableObject {
         }
     }
 
+    /// (Re)starts the quiet loop: one round now (every config, as soon as the app opens), then
+    /// one a minute.
     private func startAutoPing() {
         pingLoopTask?.cancel()
         pingLoopTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 let started = Date()
-                await self.pingProfiles(Set(self.allProfileIds()), throughput: false, toast: false)
+                await self.autoPingRound()
                 let elapsed = Date().timeIntervalSince(started)
-                let wait = max(0, Self.autoPingInterval - elapsed)
+                let wait = max(0, AutoPing.interval - elapsed)
                 let ns = UInt64(wait * 1_000_000_000)
                 if ns > 0 {
                     try? await Task.sleep(nanoseconds: ns)
                 }
             }
         }
+    }
+
+    /// One `ping` for every config: the core probes them in parallel outside its lock and writes
+    /// the library once (the quiet round used to ping one config at a time).
+    private func autoPingRound() async {
+        guard !autoPinging, pingingIds.isEmpty, !allProfileIds().isEmpty else { return }
+        autoPinging = true
+        lastAutoPing = Date()
+        defer { autoPinging = false }
+        let response = await callAsync("ping")
+        if response["ok"] as? Bool != false { mergeState(from: response) } else { refresh() }
+    }
+
+    /// The app came to the front: ping every config again, unless the last round was moments ago.
+    func pingOnOpen() {
+        guard !UISnapshot.active, AutoPing.dueOnOpen(lastRound: lastAutoPing, now: Date()) else { return }
+        startAutoPing()
     }
 
     @discardableResult
@@ -436,6 +479,7 @@ final class Model: ObservableObject {
         case "could not read that config": return t("wrong")
         case "this group has no update url": return t("groupNoUpdateUrl")
         case "no groups with an update url": return t("noGroupUpdateUrl")
+        case "cancelled": return ""
         default: return err
         }
     }
@@ -456,12 +500,14 @@ final class Model: ObservableObject {
                 if OvpnFile.isOvpn(text, pathExtension: url.pathExtension) {
                     text = OvpnFile.inlined(text, url: url)
                 }
-                let response = call("import", ["text": text])
-                if response["ok"] as? Bool == false {
-                    showToast(importFailure(response["error"] as? String ?? t("failed")), tone: .error)
-                } else {
-                    mergeState(from: response)
-                    showToast(t("imported"), tone: .success)
+                Task { @MainActor in
+                    let response = await importConfirmingLibrary(["text": text])
+                    if response["ok"] as? Bool == false {
+                        showToast(importFailure(response["error"] as? String ?? t("failed")), tone: .error)
+                    } else {
+                        mergeState(from: response)
+                        showImportedToast(response)
+                    }
                 }
             }
             return
@@ -470,18 +516,21 @@ final class Model: ObservableObject {
         if url.scheme == "v2open", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems {
             if let payload = items.first(where: { $0.name == "text" })?.value { text = payload }
         }
-        let response = call("import", ["text": text])
-        if response["ok"] as? Bool == false {
-            let err = response["error"] as? String ?? ""
-            if err == "password required" {
-                pendingLock = PendingLock(kind: "npv-text", payload: text)
-                go("configs")
-                return
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, confirmLinkImport(text) else { return }
+        Task { @MainActor in
+            let response = await importConfirmingLibrary(["text": text])
+            if response["ok"] as? Bool == false {
+                let err = response["error"] as? String ?? ""
+                if err == "password required" {
+                    pendingLock = PendingLock(kind: "npv-text", payload: text)
+                    go("configs")
+                    return
+                }
+                showToast(importFailure(err), tone: .error)
+            } else {
+                mergeState(from: response)
+                showImportedToast(response)
             }
-            showToast(importFailure(err), tone: .error)
-        } else {
-            mergeState(from: response)
-            showToast(t("imported"), tone: .success)
         }
     }
 
@@ -718,8 +767,12 @@ final class Model: ObservableObject {
     func disconnectTunnel() {
         connectionMonitor?.markUserDisconnect()
         if TunnelManager.shared.usingSystem { TunnelManager.shared.disconnect() }
-        _ = call("disconnect")
-        refresh()
-        showToast(t("disconnected"), tone: .info)
+        // `disconnect` can wait seconds for the tunnel to stop (and ask for the admin password):
+        // off the main thread, so the window and menu bar stay responsive.
+        Task { @MainActor in
+            _ = await callAsync("disconnect")
+            refresh()
+            showToast(t("disconnected"), tone: .info)
+        }
     }
 }

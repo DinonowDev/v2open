@@ -62,6 +62,11 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         private const val NOTIFICATION_ID = 1
         private const val TAG = "V2OpenVpn"
         private var setupDone = false
+        /**
+         * Longest sing-box may take to come up. A start that hangs (a server that never answers a
+         * handshake sing-box waits on, a stuck rule set) used to leave Connecting on screen for good.
+         */
+        const val START_TIMEOUT_MS = 45_000L
 
         fun start(context: Context, plan: Tunnel.Plan) {
             val intent = Intent(context, BoxVpnService::class.java)
@@ -88,6 +93,17 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     /** Set when the user (app, tile, notification) disconnects, so only other drops raise an alert. */
     @Volatile private var userStop = false
     @Volatile private var traffic: Thread? = null
+    /**
+     * Bumped by every start and every stop. A start that finishes after the user already tapped
+     * Disconnect (or after a newer start) sees a different value and tears down what it opened,
+     * instead of marking the tunnel connected and bringing the notification back.
+     */
+    @Volatile private var session = 0
+    /** Set once a stop began: the speed updater must not re-post the ongoing notification. */
+    @Volatile private var stopping = false
+    private val ownerPackages = java.util.concurrent.ConcurrentHashMap<Int, List<String>>()
+    /** libbox start and close never overlap (they used to race on [server] and [tun]). */
+    private val boxLock = Any()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -97,20 +113,28 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 connectId = intent.getStringExtra(EXTRA_ID).orEmpty()
                 userStop = false
+                stopping = false
+                val mine = ++session
                 goForeground(title)
                 setState(VpnStatus.Starting)
-                Thread({ startBox(path) }, "libbox-start").start()
+                Thread({ startBox(path, mine) }, "libbox-start").start()
             }
             // Always-on VPN (system start, action `android.net.VpnService` or none): build the config here.
             else -> {
                 if (Tunnel.running) return START_NOT_STICKY
                 userStop = false
+                stopping = false
+                val mine = ++session
                 goForeground("")
                 setState(VpnStatus.Starting)
                 Thread({
                     Tunnel.plan(this).fold(
-                        onSuccess = { plan -> connectId = plan.id; main.post { goForeground(plan.title) }; startBox(plan.path) },
-                        onFailure = { fail(it) },
+                        onSuccess = { plan ->
+                            connectId = plan.id
+                            main.post { if (session == mine) goForeground(plan.title) }
+                            startBox(plan.path, mine)
+                        },
+                        onFailure = { if (session == mine) fail(it) },
                     )
                 }, "libbox-start").start()
             }
@@ -118,9 +142,15 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return START_NOT_STICKY
     }
 
-    private fun startBox(path: String) {
+    private fun startBox(path: String, mine: Int) {
+        // Off the main thread: [fail] reads the settings from the core for the alert.
+        main.postDelayed({ Thread({ startTimedOut(mine) }, "libbox-timeout").start() }, START_TIMEOUT_MS)
         try {
             val config = File(path).readText()
+            synchronized(boxLock) {
+            // Disconnect was tapped while this start waited: open nothing.
+            if (session != mine) return
+            ownerPackages.clear()
             if (!setupDone) {
                 val base = File(filesDir, "libbox").apply { mkdirs() }
                 Libbox.setup(SetupOptions().apply {
@@ -132,19 +162,36 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 })
                 setupDone = true
             }
-            closeServer()
+            // A reload or restart keeps the old tun open until the new one is up (openTun swaps
+            // them): closing it first left a gap with no VPN where apps went out in the clear.
+            closeServer(keepTun = true)
             val created = Libbox.newCommandServer(this, this)
             created.start()
             server = created
             created.startOrReloadService(config, OverrideOptions())
-            // The core tracks the session itself, so the UI does not have to be open (tile, boot, always-on).
+            // Stopped while sing-box was starting: close it again here, under the same lock.
+            if (session != mine) { closeServer(); return }
+            // The core tracks the session itself, so the UI does not have to be open (tile, boot,
+            // always-on). Under the lock: a Disconnect can't slip in before it and leave the core
+            // marked connected.
             Tunnel.ensureCore(this)
             V2Core.rpc("mark_connected", JSONObject().put("id", connectId))
+            }
+            if (session != mine) return
             setState(VpnStatus.Started)
             startTraffic()
         } catch (e: Throwable) {
-            fail(e)
+            if (session == mine) fail(e)
         }
+    }
+
+    /**
+     * Still Starting after [START_TIMEOUT_MS]: report it as a failure. [fail] bumps [session], so
+     * the start still running in libbox tears down what it opened once it returns.
+     */
+    private fun startTimedOut(mine: Int) {
+        if (session != mine || VpnState.status.value != VpnStatus.Starting) return
+        fail(IllegalStateException(Tunnel.START_TIMEOUT))
     }
 
     private fun fail(e: Throwable) {
@@ -154,7 +201,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         val message = e.message ?: e.toString()
         setState(VpnStatus.Failed(message))
         runCatching { Alerts.error(this, Tunnel.settings(this), Tunnel.localizeError(this, message)) }
-        main.post { shutdown(keepStatus = true) }
+        val failed = session
+        // A Connect tapped right after the failure started a new session: leave that one alone.
+        main.post { if (session == failed) shutdown(keepStatus = true) }
     }
 
     /** Publishes the tunnel state to the app, the tile (both listen to [VpnState]) and the widget. */
@@ -165,28 +214,55 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         if (status == VpnStatus.Started || status == VpnStatus.Stopped) Thread({ runCatching { Control.publish(this) } }, "shortcuts").start()
     }
 
-    private fun closeServer() {
-        server?.let {
-            runCatching { it.closeService() }
-            runCatching { it.close() }
+    /** Closes sing-box and the tun device. Slow (seconds with open connections): never on the main thread. */
+    private fun closeServer(keepTun: Boolean = false) {
+        synchronized(boxLock) {
+            // The tun first, as sing-box for Android does: Android drops the VPN at once, before
+            // sing-box finishes closing its connections.
+            if (!keepTun) {
+                runCatching { tun?.close() }
+                tun = null
+            }
+            server?.let {
+                runCatching { it.closeService() }
+                runCatching { it.close() }
+            }
+            server = null
         }
-        server = null
-        runCatching { tun?.close() }
-        tun = null
     }
 
+    /**
+     * Disconnect. The notification and the app's state change right away on the main thread; the
+     * slow part (closing sing-box) runs after, so the UI never waits for it.
+     */
     private fun shutdown(keepStatus: Boolean = false) {
+        session++
+        stopping = true
         traffic?.interrupt()
         traffic = null
+        if (!keepStatus) setState(VpnStatus.Stopped)
+        removeNotification()
+        val mine = session
         Thread({
+            // Stop the core's helpers (xray, sidecars) first, then the slow sing-box close: a
+            // Connect tapped during the close plans new helpers, and a `disconnect` sent after
+            // the close used to kill them (connected, but no traffic).
+            if (session == mine) runCatching { V2Core.rpc("disconnect") }
             closeServer()
-            runCatching { V2Core.rpc("disconnect") }
             main.post {
-                if (!keepStatus) setState(VpnStatus.Stopped)
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // A new Connect during the close keeps the service (and its notification).
+                if (session == mine) {
+                    removeNotification()
+                    stopSelf()
+                }
             }
         }, "libbox-stop").start()
+    }
+
+    private fun removeNotification() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        // A speed update posted with notify() is not tied to the service; cancel it too.
+        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
     }
 
     /** Android took the VPN away (another VPN app started, or it was turned off in system settings). */
@@ -196,25 +272,36 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         shutdown()
     }
 
-    /** Speeds in the notification every 2 s, from the core's light `traffic` call. */
+    /**
+     * Speeds in the notification every 2 s, from the core's light `traffic` call. Skipped while
+     * the screen is off: nobody sees the notification then, and it woke the core all night.
+     */
     private fun startTraffic() {
         traffic?.interrupt()
+        val power = getSystemService(android.os.PowerManager::class.java)
         traffic = Thread({
             try {
                 while (!Thread.currentThread().isInterrupted) {
                     Thread.sleep(2000)
+                    if (power?.isInteractive == false) continue
                     val data = V2Core.rpc("traffic").optJSONObject("data") ?: continue
                     if (!data.optBoolean("connected")) continue
                     val line = "↓ ${app.v2open.ui.formatBps(data.optLong("download_speed"))}   ↑ ${app.v2open.ui.formatBps(data.optLong("upload_speed"))}"
-                    main.post { if (traffic != null) notifyForeground(line) }
+                    main.post { if (traffic != null && !stopping) notifyForeground(line) }
                 }
             } catch (_: InterruptedException) {}
         }, "vpn-traffic").apply { isDaemon = true; start() }
     }
 
     override fun onDestroy() {
-        closeServer()
-        if (VpnState.status.value !is VpnStatus.Failed) setState(VpnStatus.Stopped)
+        session++
+        stopping = true
+        traffic?.interrupt()
+        traffic = null
+        removeNotification()
+        // Closing sing-box can take seconds; on the main thread it froze the app (and could ANR).
+        if (server != null || tun != null) Thread({ closeServer(); runCatching { V2Core.rpc("disconnect") } }, "libbox-stop").start()
+        if (VpnState.status.value !is VpnStatus.Failed && VpnState.status.value != VpnStatus.Stopped) setState(VpnStatus.Stopped)
         super.onDestroy()
     }
 
@@ -239,6 +326,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun notifyForeground(speeds: String) {
+        if (stopping) return
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(speeds)) }
     }
 
@@ -287,7 +375,10 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             while (exclude.hasNext()) runCatching { builder.addDisallowedApplication(exclude.next()) }
         }
         val pfd = builder.establish() ?: throw IllegalStateException(Tunnel.INTERFACE_FAILED)
+        // Android has moved the VPN to the new interface: now the old one can go.
+        val old = tun
         tun = pfd
+        if (old != null && old !== pfd) runCatching { old.close() }
         return pfd.fd
     }
 
@@ -404,7 +495,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             java.net.InetSocketAddress(java.net.InetAddress.getByName(destinationAddress), destinationPort),
         )
         if (uid == android.os.Process.INVALID_UID) throw IllegalStateException("connection owner not found")
-        val packages = packageManager.getPackagesForUid(uid)?.toList().orEmpty()
+        // Asked for every new connection when app or site rules are on; the uid's packages only
+        // change on install / uninstall, so they are cached per tunnel session.
+        val packages = ownerPackages.getOrPut(uid) { packageManager.getPackagesForUid(uid)?.toList().orEmpty() }
         return ConnectionOwner().apply {
             userId = uid
             userName = packages.firstOrNull().orEmpty()

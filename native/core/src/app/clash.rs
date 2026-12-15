@@ -61,7 +61,9 @@ pub(super) fn enrich_clash_connection(item: &Value) -> Value {
 
 pub(super) fn clash_request(method: &str, port: u16, path: &str, body: Option<&str>) -> Result<Value, String> {
     let url = format!("http://127.0.0.1:{port}{path}");
-    let req = ureq::request(method, &url).timeout(Duration::from_secs(6));
+    let req = ureq::request(method, &url)
+        .timeout(Duration::from_secs(6))
+        .set("Authorization", &format!("Bearer {}", crate::local_auth::secret()));
     let response = if let Some(body) = body {
         req.set("Content-Type", "application/json").send_string(body)
     } else {

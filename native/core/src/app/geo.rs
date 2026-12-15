@@ -7,7 +7,25 @@ pub(crate) struct GeoDownload {
     pub(super) path: PathBuf,
 }
 
+/// Largest geo file we keep (the biggest public geosite files are ~70 MB): a hostile URL can't
+/// fill the disk.
+pub(crate) const GEO_MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// A geo asset name is a plain `.dat` / `.srs` file name: no folder, no `..`, no hidden file.
+/// Names come from settings a backup or pack can carry, and end up in a file path we write and
+/// delete.
+pub(crate) fn safe_geo_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', '\0'])
+        && Path::new(name).file_name().and_then(|s| s.to_str()) == Some(name)
+        && (name.ends_with(".dat") || name.ends_with(".srs"))
+}
+
 pub(super) fn download_geo_file(url: &str, path: &Path) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("asset url must be http or https".into());
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -17,7 +35,12 @@ pub(super) fn download_geo_file(url: &str, path: &Path) -> Result<(), String> {
     let tmp = path.with_extension("part");
     {
         let mut file = File::create(&tmp).map_err(|e| e.to_string())?;
-        std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
+        let copied = std::io::copy(&mut (&mut reader).take(GEO_MAX_BYTES + 1), &mut file).map_err(|e| e.to_string())?;
+        if copied > GEO_MAX_BYTES {
+            drop(file);
+            let _ = fs::remove_file(&tmp);
+            return Err("geo asset is too large".into());
+        }
     }
     let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
     if size < 32 {
@@ -36,6 +59,8 @@ impl Core {
     }
 
     pub(super) fn geo_path(&self, name: &str, kind: &str) -> PathBuf {
+        // Never leave the geo / rules folder, whatever the settings say.
+        let name = if safe_geo_name(name) { name } else { "invalid.dat" };
         if kind == "srs" || name.ends_with(".srs") {
             self.rules.join(name)
         } else {
@@ -48,7 +73,7 @@ impl Core {
         if let Some(extra) = self.settings["geo_assets"].as_array() {
             for item in extra {
                 let name = item["name"].as_str().unwrap_or("");
-                if name.is_empty() || items.iter().any(|a| a["name"].as_str() == Some(name)) {
+                if !safe_geo_name(name) || items.iter().any(|a| a["name"].as_str() == Some(name)) {
                     continue;
                 }
                 let mut row = item.clone();
@@ -160,7 +185,7 @@ impl Core {
         } else {
             Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or(name).to_string()
         };
-        if !(file_name.ends_with(".dat") || file_name.ends_with(".srs")) {
+        if !safe_geo_name(&file_name) {
             return Err("file name must end with .dat or .srs".into());
         }
         let kind = if file_name.ends_with(".srs") { "srs" } else { "dat" };
@@ -180,8 +205,9 @@ impl Core {
             arr.retain(|item| item["name"].as_str() != Some(name));
         }
         let kind = if name.ends_with(".srs") { "srs" } else { "dat" };
-        let path = self.geo_path(name, kind);
-        let _ = fs::remove_file(path);
+        if safe_geo_name(name) {
+            let _ = fs::remove_file(self.geo_path(name, kind));
+        }
         self.save();
         Ok(())
     }
@@ -189,5 +215,20 @@ impl Core {
     pub(super) fn download_geo(&self, name: &str, url: &str) -> Result<(), String> {
         let kind = if name.ends_with(".srs") { "srs" } else { "dat" };
         download_geo_file(url, &self.geo_path(name, kind))
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::safe_geo_name;
+
+    #[test]
+    fn only_plain_dat_or_srs_file_names() {
+        for ok in ["geosite.dat", "geoip-ir.srs", "my list.dat"] {
+            assert!(safe_geo_name(ok), "{ok}");
+        }
+        for bad in ["../x.dat", "/tmp/x.dat", "a/b.dat", "a\\b.dat", ".hidden.dat", "x.plist", "", "..", "x.dat\0"] {
+            assert!(!safe_geo_name(bad), "{bad}");
+        }
     }
 }

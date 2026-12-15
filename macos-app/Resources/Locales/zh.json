@@ -116,6 +116,9 @@
   "none": "无",
   "empty": "还没有配置",
   "connecting": "正在连接",
+  "tapToCancel": "点按取消",
+  "connectCancelled": "已取消连接",
+  "connectTimedOut": "连接耗时过长，已停止。请尝试其他配置。",
   "enable": "启用路由",
   "apple": "Apple 流量直连",
   "fragment": "启用分片",
@@ -598,6 +601,9 @@
   "autoCheckUpdatesHint": "在 GitHub 上尋找新版本並通知你。",
   "releaseNotes": "版本說明",
   "later": "稍後",
+  "remindLater": "稍後提醒",
+  "skipThisVersion": "跳過此版本",
+  "updatePromptHint": "V2Open 已推出新版本。立即安裝，或選擇何時提醒。",
   "menuConnectedTo": "已連線到 {name}",
   "menuDisconnected": "未連線",
   "viewRelease": "查看版本",
@@ -793,5 +799,9 @@
   "cloudFolderDesc": "备份保存到你选择的文件夹：Google 云端硬盘、Dropbox、Nextcloud 或本机。Android 文件夹选择器中的任何应用都可以。",
   "cloudChooseFolder": "选择文件夹",
   "cloudChangeFolder": "更改",
-  "cloudAutoSyncHint": "离开应用时，文件夹中的 V2Open-latest.json 会更新为你的配置和设置。"
+  "cloudAutoSyncHint": "离开应用时，文件夹中的 V2Open-latest.json 会更新为你的配置和设置。",
+  "insecureSubscription": "已匯入。此訂閱使用 http://，網路上的任何人都能竄改它。若供應商提供 https://，請改用。",
+  "cloudPlainHint": "那裡的檔案未加密：任何能開啟該資料夾的人都能讀取你的設定。",
+  "importLinkTitle": "從連結新增設定？",
+  "importLinkHint": "有連結開啟了 V2Open 以新增設定或訂閱。僅在信任該連結來源時新增。"
 }

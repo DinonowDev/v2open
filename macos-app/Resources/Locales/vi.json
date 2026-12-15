@@ -116,6 +116,9 @@
   "none": "Không có",
   "empty": "Chưa có cấu hình",
   "connecting": "Đang kết nối",
+  "tapToCancel": "Chạm để hủy",
+  "connectCancelled": "Đã hủy kết nối",
+  "connectTimedOut": "Kết nối quá lâu nên đã bị dừng. Hãy thử cấu hình khác.",
   "enable": "Bật định tuyến",
   "apple": "Apple trực tiếp",
   "fragment": "Bật phân mảnh",
@@ -598,6 +601,9 @@
   "autoCheckUpdatesHint": "Tìm phiên bản mới trên GitHub và báo cho bạn.",
   "releaseNotes": "Ghi chú phát hành",
   "later": "Để sau",
+  "remindLater": "Nhắc tôi sau",
+  "skipThisVersion": "Bỏ qua phiên bản này",
+  "updatePromptHint": "Đã có phiên bản V2Open mới. Cài đặt ngay hoặc chọn khi nào được nhắc lại.",
   "menuConnectedTo": "Đã kết nối tới {name}",
   "menuDisconnected": "Chưa kết nối",
   "viewRelease": "Xem bản phát hành",
@@ -793,5 +799,9 @@
   "cloudFolderDesc": "Bản sao lưu được lưu vào thư mục bạn chọn: Google Drive, Dropbox, Nextcloud hoặc điện thoại này. Mọi ứng dụng trong trình chọn thư mục của Android đều dùng được.",
   "cloudChooseFolder": "Chọn thư mục",
   "cloudChangeFolder": "Đổi",
-  "cloudAutoSyncHint": "Khi bạn rời ứng dụng, tệp V2Open-latest.json trong thư mục được cập nhật với cấu hình và cài đặt của bạn."
+  "cloudAutoSyncHint": "Khi bạn rời ứng dụng, tệp V2Open-latest.json trong thư mục được cập nhật với cấu hình và cài đặt của bạn.",
+  "insecureSubscription": "Đã nhập. Gói đăng ký này dùng http://, nên bất kỳ ai trên mạng đều có thể thay đổi nó. Hãy dùng https:// nếu nhà cung cấp hỗ trợ.",
+  "cloudPlainHint": "Tệp ở đó không được mã hóa: bất kỳ ai mở được thư mục đó đều đọc được cấu hình của bạn.",
+  "importLinkTitle": "Thêm cấu hình từ liên kết?",
+  "importLinkHint": "Một liên kết đã mở V2Open để thêm cấu hình hoặc gói đăng ký. Chỉ thêm nếu bạn tin nguồn của liên kết."
 }

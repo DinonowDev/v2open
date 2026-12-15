@@ -30,6 +30,10 @@ final class AppUpdater: ObservableObject {
     @Published private(set) var phase: UpdatePhase = .idle
     @Published private(set) var release: RemoteRelease?
     @Published private(set) var dismissedDisplay = ""
+    /// "Remind me later": the prompt and the banner stay hidden until the app is launched again.
+    @Published private(set) var snoozed = false
+    /// The update prompt over the window, opened by an automatic check that finds a new release.
+    @Published var promptVisible = false
 
     var onToast: ((String, ToastTone) -> Void)?
     private var autoCheck = true
@@ -50,7 +54,7 @@ final class AppUpdater: ObservableObject {
 
     var showsBanner: Bool {
         guard let release, phase == .available || isDownloading || isFailed else { return false }
-        return dismissedDisplay != release.display
+        return !snoozed && dismissedDisplay != release.display
     }
 
     private var isFailed: Bool {
@@ -62,7 +66,8 @@ final class AppUpdater: ObservableObject {
         autoCheck = auto
         guard loop == nil else { return }
         loop = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            // Check right after launch (a moment for the window to settle), then every 6 hours.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             while !Task.isCancelled {
                 if self.autoCheck {
                     await self.runCheck(interactive: false)
@@ -83,10 +88,27 @@ final class AppUpdater: ObservableObject {
         Task { await runCheck(interactive: interactive) }
     }
 
+    /// "Skip this version": no prompt or banner until a newer release than this one.
     func dismiss() {
+        promptVisible = false
         guard let release else { return }
         dismissedDisplay = release.display
         UserDefaults.standard.set(release.display, forKey: dismissedKey)
+    }
+
+    /// "Remind me later": hides the prompt and the banner until the next launch.
+    func remindLater() {
+        promptVisible = false
+        snoozed = true
+    }
+
+    /// UI snapshots only: shows the prompt for a made-up release, without the network.
+    func previewPrompt(_ show: Bool) {
+        if show {
+            release = RemoteRelease(version: AppVersion.parse("9.9.0", build: 99), notes: "", page: URL(string: "https://example.com"), assetURL: URL(string: "https://example.com/V2Open.zip"), sha256: nil)
+            phase = .available
+        }
+        promptVisible = show
     }
 
     func downloadAndInstall() {
@@ -102,16 +124,21 @@ final class AppUpdater: ObservableObject {
             defer { busy = false }
             do {
                 let zip = try await download(assetURL)
-                if let want = release.sha256, !want.isEmpty {
-                    let got = try sha256(of: zip)
-                    if got != want.lowercased() {
-                        phase = .failed(text("updateChecksum"))
-                        return
-                    }
+                // Hashing, unzipping and codesign take seconds: off the main thread.
+                let current = Bundle.main.bundleURL
+                let want = release.sha256
+                let prepared = await Task.detached(priority: .userInitiated) {
+                    Result { try Self.prepare(zip: zip, sha256: want, current: current) }
+                }.value
+                switch prepared {
+                case .success(let ready):
+                    try install(ready.app, adHoc: ready.adHoc)
+                case .failure(let error):
+                    let key = (error as? UpdateStep)?.key ?? "updateFailed"
+                    phase = .failed(text(key))
+                    DevLog.error("update", key)
+                    return
                 }
-                let app = try unzip(zip)
-                try validateSignature(of: app)
-                try install(app)
             } catch {
                 phase = .failed(error.localizedDescription)
                 DevLog.error("update", error.localizedDescription)
@@ -144,6 +171,9 @@ final class AppUpdater: ObservableObject {
             phase = .available
             if dismissedDisplay != found.display {
                 notify(found)
+            }
+            if !interactive, v2openShouldPromptUpdate(found: found.version, current: current, skipped: dismissedDisplay, snoozed: snoozed) {
+                promptVisible = true
             }
             if found.assetURL == nil, interactive {
                 toast(text("updateNoAsset"), .warning)
@@ -214,7 +244,45 @@ final class AppUpdater: ObservableObject {
         return try await fetcher.download(url)
     }
 
-    private func sha256(of file: URL) throws -> String {
+    /// A failed step, by locale key (built off the main actor, shown on it).
+    struct UpdateStep: Error { let key: String }
+
+    /// Checks the hash, unzips, and verifies the new app's signature. Runs off the main thread.
+    nonisolated static func prepare(zip: URL, sha256 want: String?, current: URL) throws -> (app: URL, adHoc: Bool) {
+        if let want, !want.isEmpty {
+            guard (try? sha256(of: zip)) == want.lowercased() else { throw UpdateStep(key: "updateChecksum") }
+        }
+        guard let app = unzip(zip) else { throw UpdateStep(key: "updateFailed") }
+        let team = teamIdentifier(current)
+        let adHoc = team.isEmpty || team == "not set"
+        guard signatureValid(app, team: adHoc ? nil : team) else { throw UpdateStep(key: "updateSignature") }
+        return (app, adHoc)
+    }
+
+    /// `codesign --verify --deep --strict`: every file in the bundle still matches its signature.
+    /// A Developer ID build also requires the same team, signed by Apple's chain (reading the
+    /// TeamIdentifier alone accepted a modified bundle that kept it).
+    nonisolated static func signatureValid(_ app: URL, team: String?) -> Bool {
+        var args = ["--verify", "--deep", "--strict"]
+        if let team {
+            args.append("-R=anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"")
+        }
+        args.append(app.path)
+        return run("/usr/bin/codesign", args) == 0
+    }
+
+    nonisolated private static func run(_ tool: String, _ args: [String]) -> Int32 {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: tool)
+        task.arguments = args
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        do { try task.run() } catch { return -1 }
+        task.waitUntilExit()
+        return task.terminationStatus
+    }
+
+    nonisolated private static func sha256(of file: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hasher = SHA256()
@@ -226,21 +294,16 @@ final class AppUpdater: ObservableObject {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    private func unzip(_ zip: URL) throws -> URL {
+    nonisolated private static func unzip(_ zip: URL) -> URL? {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("V2Open-update-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        task.arguments = ["-x", "-k", zip.path, root.path]
-        try task.run()
-        task.waitUntilExit()
-        guard task.terminationStatus == 0 else { throw UpdateError(text("updateFailed")) }
+        guard (try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)) != nil else { return nil }
+        let status = run("/usr/bin/ditto", ["-x", "-k", zip.path, root.path])
         try? FileManager.default.removeItem(at: zip)
-        guard let app = findApp(in: root) else { throw UpdateError(text("updateFailed")) }
-        return app
+        guard status == 0 else { return nil }
+        return findApp(in: root)
     }
 
-    private func findApp(in root: URL) -> URL? {
+    nonisolated private static func findApp(in root: URL) -> URL? {
         let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
         while let url = enumerator?.nextObject() as? URL {
             if url.lastPathComponent == "V2Open.app" {
@@ -251,15 +314,7 @@ final class AppUpdater: ObservableObject {
         return nil
     }
 
-    private func validateSignature(of app: URL) throws {
-        let current = teamIdentifier(Bundle.main.bundleURL)
-        let incoming = teamIdentifier(app)
-        if !current.isEmpty, current != "not set", incoming != current {
-            throw UpdateError(text("updateSignature"))
-        }
-    }
-
-    private func teamIdentifier(_ app: URL) -> String {
+    nonisolated private static func teamIdentifier(_ app: URL) -> String {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         task.arguments = ["-dv", "--verbose=4", app.path]
@@ -277,14 +332,14 @@ final class AppUpdater: ObservableObject {
         return ""
     }
 
-    private func install(_ app: URL) throws {
+    private func install(_ app: URL, adHoc: Bool) throws {
         guard let dest = installDestination() else {
             NSWorkspace.shared.activateFileViewerSelecting([app])
             phase = .available
             toast(text("updateReady", vars: ["version": release?.display ?? ""]), .info)
             return
         }
-        let script = try writeInstallScript()
+        let script = try writeInstallScript(adHoc: adHoc)
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("v2open-update.log")
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/bash")
@@ -317,7 +372,14 @@ final class AppUpdater: ObservableObject {
         return nil
     }
 
-    private func writeInstallScript() throws -> URL {
+    /// Quarantine is only cleared for ad-hoc builds (they can't pass Gatekeeper at all); a
+    /// Developer ID update must pass `spctl` as is.
+    private func writeInstallScript(adHoc: Bool) throws -> URL {
+        let clear = adHoc ? """
+        if ! spctl --assess --type execute "$DEST" >/dev/null 2>&1; then
+          xattr -cr "$DEST" || true
+        fi
+        """ : ""
         let script = """
         #!/bin/bash
         set -euo pipefail
@@ -333,9 +395,7 @@ final class AppUpdater: ObservableObject {
         sleep 0.4
         rm -rf "$DEST"
         ditto "$SRC" "$DEST"
-        if ! spctl --assess --type execute "$DEST" >/dev/null 2>&1; then
-          xattr -cr "$DEST" || true
-        fi
+        \(clear)
         open "$DEST"
         """
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("v2open-install-\(UUID().uuidString).sh")
@@ -445,7 +505,7 @@ struct UpdateBanner: View {
                             .foregroundStyle(C.cyan)
                         Mix(text: model.t("updateAvailable"), size: 14, weight: .semibold)
                         Spacer(minLength: 0)
-                        Button(model.t("later")) { updater.dismiss() }
+                        Button(model.t("later")) { updater.remindLater() }
                             .buttonStyle(.plain)
                             .foregroundStyle(C.muted)
                     }
@@ -485,5 +545,48 @@ struct UpdateBanner: View {
         }
         if updater.release?.assetURL == nil { return model.t("viewRelease") }
         return model.t("downloadAndInstall")
+    }
+}
+
+/// Opened on launch when a newer release is out: install now, remind me later (next launch), or
+/// skip this version (until a newer one). Tapping outside counts as "Remind me later".
+struct UpdatePromptSheet: View {
+    @ObservedObject private var updater = AppUpdater.shared
+    @EnvironmentObject private var model: Model
+
+    var body: some View {
+        if let release = updater.release {
+            SheetBackdrop(onDismiss: { updater.remindLater() }) {
+                SheetCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SheetHeader(
+                            title: model.t("updateAvailable"),
+                            subtitle: model.t("updateReady", vars: ["version": release.display]),
+                            close: { updater.remindLater() },
+                            closeLabel: model.t("remindLater")
+                        )
+                        Mix(text: model.t("updatePromptHint"), size: 13, color: C.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 6)
+                        if case .failed(let message) = updater.phase {
+                            Mix(text: message, size: 12, color: Color(red: 1, green: 0.36, blue: 0.45))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        SheetActionButton(title: installTitle(release), primary: true, icon: "arrow.down.circle") {
+                            updater.downloadAndInstall()
+                        }
+                        SheetActionButton(title: model.t("remindLater"), icon: "clock") { updater.remindLater() }
+                        SheetActionButton(title: model.t("skipThisVersion"), icon: "forward.end") { updater.dismiss() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func installTitle(_ release: RemoteRelease) -> String {
+        if case .downloading(let progress) = updater.phase {
+            return model.t("downloadingUpdate", vars: ["percent": "\(Int(progress * 100))%"])
+        }
+        return release.assetURL == nil ? model.t("viewRelease") : model.t("downloadAndInstall")
     }
 }

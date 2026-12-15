@@ -19,6 +19,12 @@ enum SwiftTests {
         let named: [[String: Any]] = [["id": "1", "remark": "b"], ["id": "2", "remark": "a"]]
         failed += check("profile sort name", ProfileSort.sorted(named, by: "name").compactMap { $0["id"] as? String } == ["2", "1"])
         failed += check("jsonUInt uint", jsonUInt(UInt64(9)) == 9)
+        failed += check("link preview short", ImportURL.preview("  vless://a@example.com:443  \n") == "vless://a@example.com:443")
+        failed += check("link preview long", ImportURL.preview("vless://" + String(repeating: "x", count: 200) + "\n\ntrojan://b@example.com:443\n", max: 20) == "vless://xxxxxxxxxxx… (+1)")
+        let opened = Date(timeIntervalSince1970: 1_700_000_000)
+        failed += check("auto ping on first open", AutoPing.dueOnOpen(lastRound: nil, now: opened))
+        failed += check("auto ping skips a quick return", !AutoPing.dueOnOpen(lastRound: opened, now: opened.addingTimeInterval(5)))
+        failed += check("auto ping on a later return", AutoPing.dueOnOpen(lastRound: opened, now: opened.addingTimeInterval(AutoPing.openGap)))
         failed += check("formatBytes zero", formatBytes(0) == "0 B")
         failed += check("formatBps idle", formatBps(0) == "—")
         failed += check("formatBps bytes", formatBps(42) == "42 B/s")
@@ -49,6 +55,11 @@ enum SwiftTests {
         failed += check("version newer patch", AppVersion.parse("1.2.0").isNewer(than: AppVersion.parse("1.1.9")))
         failed += check("version not newer same", !AppVersion.parse("1.2.0", build: 3).isNewer(than: AppVersion.parse("1.2.0", build: 3)))
         failed += check("version newer build", AppVersion.parse("1.2.0", build: 4).isNewer(than: AppVersion.parse("1.2.0", build: 3)))
+        failed += check("update prompt for newer release", v2openShouldPromptUpdate(found: AppVersion.parse("1.7.0", build: 15), current: AppVersion.parse("1.6.0", build: 14), skipped: "", snoozed: false))
+        failed += check("update prompt not for same version", !v2openShouldPromptUpdate(found: AppVersion.parse("1.6.0", build: 14), current: AppVersion.parse("1.6.0", build: 14), skipped: "", snoozed: false))
+        failed += check("update prompt not after remind later", !v2openShouldPromptUpdate(found: AppVersion.parse("1.7.0", build: 15), current: AppVersion.parse("1.6.0", build: 14), skipped: "", snoozed: true))
+        failed += check("update prompt not for skipped version", !v2openShouldPromptUpdate(found: AppVersion.parse("1.7.0", build: 15), current: AppVersion.parse("1.6.0", build: 14), skipped: AppVersion.parse("1.7.0", build: 15).display, snoozed: false))
+        failed += check("update prompt again for release after skipped", v2openShouldPromptUpdate(found: AppVersion.parse("1.7.1", build: 16), current: AppVersion.parse("1.6.0", build: 14), skipped: AppVersion.parse("1.7.0", build: 15).display, snoozed: false))
         failed += check("asset build", v2openAssetBuild("V2Open-1.2.0-build12-macos-arm64.zip") == 12)
         failed += check(
             "pick arm64 asset",

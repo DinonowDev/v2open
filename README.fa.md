@@ -136,6 +136,41 @@ cd mobile/android
 
 ---
 
+## آمار دانلود و ستاره‌ها
+
+تعداد دانلود از فایل‌های ریلیز گیت‌هاب و تاریخچهٔ ستاره‌ها از [star-history.com](https://star-history.com/#DinonowDev/v2open&Date) می‌آید.
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-light.svg" alt="دانلود هر ریلیز" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://github.com/DinonowDev/v2open/releases">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-dark.svg">
+    <img src="https://raw.githubusercontent.com/DinonowDev/v2open/stats/downloads-history-light.svg" alt="مجموع دانلود در طول زمان" width="760">
+  </picture>
+</a>
+</p>
+
+<p align="center">
+<a href="https://star-history.com/#DinonowDev/v2open&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=DinonowDev/v2open&type=Date" alt="تاریخچهٔ ستاره‌های گیت‌هاب" width="760">
+  </picture>
+</a>
+</p>
+
+<sub>چارت‌های دانلود هر روز (و با هر ریلیز) توسط [`.github/workflows/stats.yml`](.github/workflows/stats.yml) ساخته و در برنچ `stats` نگه داشته می‌شوند؛ عددهای خام در [`history.csv`](https://github.com/DinonowDev/v2open/blob/stats/history.csv).</sub>
+
+---
+
 ## حمایت از پروژه
 
 V2Open رایگان و متن‌باز است. اگر برایتان مفید بود، می‌توانید از توسعه حمایت کنید (همان کیف‌پول‌های پروژه‌های [DinonowDev](https://github.com/DinonowDev)، از جمله [LazyDisk](https://github.com/DinonowDev/LazyDisk)):

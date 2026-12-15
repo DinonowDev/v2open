@@ -48,7 +48,9 @@ SUB_URL=""
 [[ -s "$SUB_PORT_FILE" ]] && SUB_URL="http://127.0.0.1:$(cat "$SUB_PORT_FILE")/sub"
 
 set +e
-V2OPEN_UI_SNAPSHOT="$OUT" V2OPEN_DATA_DIR="$DATA" V2OPEN_UI_SUB_URL="$SUB_URL" "$EXE" &
+# Ignore saved window state: a window minimized in an earlier run (or in the dev app) otherwise
+# reopens minimized and every page fails with "no window".
+V2OPEN_UI_SNAPSHOT="$OUT" V2OPEN_DATA_DIR="$DATA" V2OPEN_UI_SUB_URL="$SUB_URL" "$EXE" -ApplePersistenceIgnoreState YES &
 PID=$!
 for _ in $(seq 1 180); do
   kill -0 "$PID" 2>/dev/null || break

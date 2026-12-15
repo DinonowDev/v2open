@@ -116,6 +116,9 @@
   "none": "Tidak ada",
   "empty": "Belum ada konfigurasi",
   "connecting": "Menghubungkan",
+  "tapToCancel": "Ketuk untuk membatalkan",
+  "connectCancelled": "Koneksi dibatalkan",
+  "connectTimedOut": "Koneksi terlalu lama dan dihentikan. Coba konfigurasi lain.",
   "enable": "Aktifkan Routing",
   "apple": "Apple langsung",
   "fragment": "Aktifkan Fragmentasi",
@@ -598,6 +601,9 @@
   "autoCheckUpdatesHint": "Mencari versi baru di GitHub dan memberi tahu Anda.",
   "releaseNotes": "Catatan rilis",
   "later": "Nanti",
+  "remindLater": "Ingatkan nanti",
+  "skipThisVersion": "Lewati versi ini",
+  "updatePromptHint": "Versi baru V2Open sudah tersedia. Pasang sekarang, atau pilih kapan diingatkan.",
   "menuConnectedTo": "Terhubung ke {name}",
   "menuDisconnected": "Tidak terhubung",
   "viewRelease": "Lihat rilis",
@@ -793,5 +799,9 @@
   "cloudFolderDesc": "Cadangan disimpan ke folder pilihan Anda: Google Drive, Dropbox, Nextcloud, atau ponsel ini. Aplikasi apa pun di pemilih folder Android bisa dipakai.",
   "cloudChooseFolder": "Pilih folder",
   "cloudChangeFolder": "Ubah",
-  "cloudAutoSyncHint": "Saat Anda keluar dari aplikasi, V2Open-latest.json di folder diperbarui dengan konfigurasi dan pengaturan Anda."
+  "cloudAutoSyncHint": "Saat Anda keluar dari aplikasi, V2Open-latest.json di folder diperbarui dengan konfigurasi dan pengaturan Anda.",
+  "insecureSubscription": "Diimpor. Langganan ini memakai http://, jadi siapa pun di jaringan bisa mengubahnya. Gunakan https:// jika penyedia Anda mendukungnya.",
+  "cloudPlainHint": "File di sana tidak dienkripsi: siapa pun yang bisa membuka folder itu dapat membaca konfigurasi Anda.",
+  "importLinkTitle": "Tambahkan konfigurasi dari tautan?",
+  "importLinkHint": "Sebuah tautan membuka V2Open untuk menambahkan konfigurasi atau langganan. Tambahkan hanya jika Anda memercayai sumber tautan itu."
 }

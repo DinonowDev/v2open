@@ -31,6 +31,7 @@ Subpages are pushed on `Model.stack` (back button pops). A fixed connect button 
 
 - Connect uses the selected profile (`selected_id`). With **Auto connect to best** it calls `pick_best` first. With **Smart Connect** it can rotate using `smart_strategy` (`winner` or `urltest`).
 - `legacy_slider` restores slide-to-connect instead of the power button.
+- Android: while the button says **Connecting**, tap it (or the slider, the tile or the widget) to cancel. An attempt that takes too long stops by itself with **Connecting took too long and was stopped**: 60 s to build the config (including **Auto connect to best**), then 45 s for the tunnel to start. On macOS the button is disabled while connecting.
 - Stats: memory, upload/download rate and totals from `tick`.
 - Stop on sleep is on by default. Persist-tunnel and reconnect-after-wake are off by default.
 - The menu bar icon is on by default. It connects, disconnects, and switches servers. **Quit V2Open** is in that menu. With the icon on, closing the window does not quit.
@@ -61,7 +62,7 @@ Group headers show a badge for each kind of config inside (**V2Ray**, **OpenVPN*
 
 **Window size (macOS).** Drag the window edge to make it wider (up to 1280 pt); it never gets narrower than the default width (418 pt). The height is fixed. Pages stretch to the new width.
 
-Ping: per profile or **Ping all**. Optional throughput test (`throughput_test`) hits the configured hosts. Auto-ping every 60 seconds from `Model`.
+Ping: per profile or **Ping all**. Optional throughput test (`throughput_test`) hits the configured hosts. Every config is pinged as soon as the app opens and again each time you come back to it (unless the last round was under 30 seconds ago), then quietly every 60 seconds (on Android only while the app is on screen). One `ping` call probes all configs in parallel.
 
 Sort: `sort_by` = `default` / `name` / ping / newest / download / upload. **Ping all** or a group ping switches it to `ping` (fastest first; failed and untested servers last). The menu-bar server list uses the same order.
 
@@ -113,7 +114,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `fab_home_only` | `false` | FAB only on Home; also hides the Configs connect dock (Android too) |
 | `menu_bar` | `true` | Menu bar icon: connect, disconnect, switch servers. Closing the window leaves the app running. |
 | `hide_dock_icon` | `false` | Dock icon hidden. Only applies while `menu_bar` is on. |
-| `app_update_check` | `true` | Check GitHub Releases for a newer app and notify. Dev builds skip this. It also runs every 6 hours (on Android as a background job while the app is closed) and notifies once per new version. |
+| `app_update_check` | `true` | Check GitHub Releases for a newer app right after launch and open the update prompt (see **Updates** below). Dev builds skip this. It also runs every 6 hours (on Android as a background job while the app is closed) and notifies once per new version. |
 | `notify_disconnect` | `true` | Notification when the tunnel drops without a manual disconnect (Android: another VPN took over or it was turned off in system settings). |
 | `notify_errors` | `true` | Notification on connect failure or tunnel error phase. |
 | `notify_subscription` | `true` | Warn when a subscription group is expiring (≤3 days), expired, or ≥90% quota used. |
@@ -220,7 +221,7 @@ wireguard, ssh, socks, ping, dnstt, masterdns, chain
 
 Locked catalogs and iCloud packages include `route_sets.json` plus the active `routes.json` snapshot. Local **Backup** snapshots store full `route_sets` in the payload.
 
-`v2open://…?text=` can carry a payload. File types: JSON, YAML, `.ovpn` (imported UTI `net.openvpn.ovpn`, rank Alternate), `.npvt`, `.npvs`, `.v2box` (locked catalog, UTI `local.v2open.v2box`). Locked files start with magic `V2OPEN1`. NPV files use `NPVT1` / `NPVS`.
+`v2open://…?text=` can carry a payload. A payload or file that is a whole library (a backup's JSON) replaces every config and setting, so both apps ask **Replace the current library with this backup?** before importing it; plain links and subscriptions import without asking. A link opened from a browser or another app (`vless://…`, `sub://…`, `v2open://import?text=…`) asks **Add configs from a link?** first and shows the link; files you open and Share import directly. Restoring a backup or pack keeps this device's LAN sharing, Allow insecure, Allow automation apps and HWID settings. A subscription over plain `http://` imports with a warning: anyone on the network path can change it, so prefer `https://`. File types: JSON, YAML, `.ovpn` (imported UTI `net.openvpn.ovpn`, rank Alternate), `.npvt`, `.npvs`, `.v2box` (locked catalog, UTI `local.v2open.v2box`). Locked files start with magic `V2OPEN1`. NPV files use `NPVT1` / `NPVS`.
 
 Camera, photo library, and (for diagnostics BSSID) location usage strings are in Info.plist.
 
@@ -236,7 +237,9 @@ On Android, share links (`vless://`, `hiddify://`, `sub://`, … the same scheme
 
 The Android app runs on Android 8 or later, on 64-bit and 32-bit ARM phones. Each GitHub release has an APK per phone type: **arm64-v8a** for most phones, **armeabi-v7a** for older 32-bit phones, and **universal** (larger, works on all) if you are not sure. The in-app update banner downloads the right one by itself. While it is connected, Android still sees Wi-Fi or mobile data under the VPN, so Data Saver and apps that download only on Wi-Fi behave as without the VPN.
 
-On Android, **Settings → About** matches the Mac: sing-box and Xray versions, **Check for updates**, the URL schemes, and the Terms of Use and Privacy Policy. When a newer release is out, Home and About show a banner and Android posts a notification (once per version; a background check runs every 6 hours while **Check for updates** is on). **Download and Install** downloads the release's `.apk` for the phone inside the app, checks its SHA-256 against GitHub's and that it is signed with the same key as the installed app, then opens Android's installer to confirm. The first time Android asks you to allow V2Open to **install unknown apps**; allow it and tap the button again. **View release** opens the release page; a release without an Android APK only offers that. **Later** hides the banner and notification for that version. Settings → Appearance has the **Check for updates** switch.
+On Android, **Settings → About** matches the Mac: sing-box and Xray versions, **Check for updates**, the URL schemes, and the Terms of Use and Privacy Policy. When a newer release is out, Home and About show a banner and Android posts a notification (once per version; a background check runs every 6 hours while **Check for updates** is on). **Download and Install** downloads the release's `.apk` for the phone inside the app, checks its SHA-256 against GitHub's and that it is signed with the same key as the installed app, then opens Android's installer to confirm. The first time Android asks you to allow V2Open to **install unknown apps**; allow it and tap the button again. **View release** opens the release page; a release without an Android APK only offers that. **Not now** on the banner hides it until the app is started again. Settings → Appearance has the **Check for updates** switch.
+
+**Updates.** On macOS and Android the app checks GitHub right after it starts (when **Check for updates** is on). If a newer release is out, an update prompt opens over the app with three choices: **Download and Install** (the same download and checks as the banner; the prompt shows the progress), **Remind me later** (the prompt and the Home banner stay hidden until the next time you open the app, then it asks again), and **Skip this version** (no prompt, banner or notification until a release newer than that one is out). Tapping outside the prompt or pressing Back counts as **Remind me later**. A check you start from **About → Check for updates** shows the banner there instead of the prompt. Dev builds never check by themselves.
 
 On Android, **OpenVPN**, **DNSTT**, **MasterDNS**, **Ping tunnel**, **NaiveProxy** and **ShadowsocksR** profiles connect like on the Mac, without root. OpenVPN runs inside the app's sing-box as a userspace client (no second VPN, no OpenVPN app needed); `tun`, TLS or static-key, UDP or TCP, inline certificates, `tls-auth` / `tls-crypt`, user/password. Not supported on the phone: TAP (`dev tap`), PKCS#12 (`.p12`) and configs that point to separate certificate files (import the `.ovpn` with the files inlined). DNSTT, MasterDNS and the ping tunnel run as helpers shipped in the APK, SSR in the core; the servers and resolvers they dial stay outside the VPN. Pushed routes are ignored: V2Open's own routing decides what goes through the tunnel. Editing App tunnel apps or sites while connected restarts the tunnel with the new list after a moment (the Mac reloads it in place).
 
@@ -244,7 +247,7 @@ On Android, **OpenVPN**, **DNSTT**, **MasterDNS**, **Ping tunnel**, **NaiveProxy
 
 On Android, **Settings → Network → Advanced** (also in Tools) has the Mac's Advanced settings that apply on a phone: On Demand, **Fake DNS**, **Kill switch** (a shortcut to Android's VPN settings, where Always-on VPN and Block connections without VPN do the job), Mux, XHTTP optimization and Xray policy. LAN/proxy sharing and the macOS tunnel options are Mac only. In place of iCloud there is a **Cloud folder**: pick any folder in Android's picker (Google Drive, Dropbox, Nextcloud or the phone). **Back up now** saves `V2Open-backup-<time>.json` there, **Auto sync** keeps `V2Open-latest.json` up to date each time you leave the app (at most every 45 s), and each file can be restored or deleted from the list. The files are ordinary backups, so Settings → Backup → Import backup (on the Mac too) also reads them. Number fields (ports, MTU, intervals) open the number keyboard.
 
-On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config once a minute while it is on screen.
+On Android, **Tools → Clash API** (also under Diagnostics) shows the running tunnel's proxies and connections like the Mac page: switch a selector, ping a proxy, search, filter and close connections. The app refreshes subscriptions with an update URL when it starts and pings every config when it opens and once a minute while it is on screen.
 
 On Android the VPN notification shows the config, ↓/↑ speeds (every 2 s) and a **Disconnect** button. **Settings → Notifications** has the same three alert switches as the Mac (unexpected disconnect, connection errors, subscription limits); Android 13+ asks for notification permission on first start.
 
@@ -267,7 +270,12 @@ This is **not** a guarantee of line speed and does not send results to the devel
 ## Privacy in one page
 
 - No account. No V2Open backend for configs.
-- Library stays under `~/Library/Application Support/V2Open/` unless you export or enable iCloud.
+- Library stays under `~/Library/Application Support/V2Open/` unless you export or enable iCloud. On Android it stays in the app's private storage and is left out of Google cloud backup and device-to-device transfer (it holds server credentials); move it with **Backup** or the cloud folder.
+- iCloud and the Android cloud folder store the library **unencrypted**: anyone who can open that folder can read your configs. Use a locked `.v2box` to share it.
+- macOS: if V2Open crashes or is force-quit while connected, the next launch turns off a system proxy left on a dead V2Open port and removes the kill switch's blocking routes (it may ask for your password once).
+- macOS updates: the new app is checked with `codesign --verify --deep --strict` (Developer ID builds: same team, Apple chain) before it replaces the old one.
+- The tunnel's local control ports (Clash API, xray / helper SOCKS) need a random per-device secret, so other apps on the same phone or Mac cannot read your connections or use your server.
+- Android: another app can open V2Open, but it can only connect or disconnect the VPN through **Settings → Allow automation apps**.
 - Speed tests and Smart Connect leave your Mac toward the hosts **you** configured (or public generate_204).
 - Full text: in-app **About → Terms / Privacy**.
 

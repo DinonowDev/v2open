@@ -26,7 +26,10 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | --- | --- | --- |
 | `state` | `{}` | Full snapshot. Each group has `families` (distinct config kinds: `v2ray`, `openvpn`, `wireguard`, `npv`, `ssh`, `dnstt`), `source_file_count` and `usage` (see below); each profile has `family` and, when a file import added it, `source_file` (the file name) |
 | `tick` | `{}` | Snapshot after traffic / due jobs |
+| `runtime` | `{}` | Only the `runtime` object of `state` (connected, phase, speeds, totals, `connected_at`, …), after the same traffic read. Android polls it every second while connected and reads the full `state` every 30 s, so the poll does not serialize the whole library. |
 | `set` | `{key, value}` | Writes `settings[key]`, saves library |
+| `recover` | `{}` | `{proxy, kill_switch}`. macOS, run at launch: with no session connected, restores the system proxy from `proxy-backup.json` when nothing listens on `socks_port` / `http_port`, and removes the kill switch's blackhole routes when the pid in `kill-switch.on` is gone (one admin prompt). Both stay as they are while the background agent's session runs. |
+| `set_many` | `{values: {key: value, …}}` | Writes several settings with one library write (Android **Reset appearance**). Error: `missing values`. |
 | `about` | `{}` | `app_version`, `sing_box`, `xray`, `engine`, `doq`, links |
 | `reset` | `{}` | Settings → defaults, keep profiles |
 | `erase` | `{}` | Wipe library |
@@ -51,7 +54,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 
 | Method | Args | Result |
 | --- | --- | --- |
-| `import` | `{text?, data?, password?, group_id?, file_name?}` | Parse links / Clash / JSON / NPV Tunnel (`.npvt`, `.npvs`) into a group. `data` is base64 file bytes. Passphrase files return `password required` until `password` is set. |
+| `import` | `{text?, data?, password?, group_id?, file_name?, replace?}` | Parse links / Clash / JSON / NPV Tunnel (`.npvt`, `.npvs`) into a group. `data` is base64 file bytes. Passphrase files return `password required` until `password` is set. A whole library (JSON with `format` `v2open` / `v2box` or a `groups` key) replaces every config, setting and route, so it returns `library import needs confirmation` until `replace: true` (both apps ask "Replace the current library…?" first; a link or another app could otherwise wipe the library). The result carries `insecure_url: true` when the text was a plain `http://` subscription (the apps warn). A restored library keeps this device's `lan_sharing`, `allow_insecure`, `allow_automation`, `send_hwid` and `hwid`, and drops `geo_assets` whose name is not a plain `.dat` / `.srs` file name. Both apps ask before importing a link opened from another app (not files or Share). |
 | `subscribe` | `{name, url}` | Fetch URL, import as a group |
 | `save_profile` | `{profile}` | Create/update one profile object |
 | `warp_create` | `{name?, license?, wow?}` | Registers a Cloudflare WARP account (two for `wow`), saves a `warp` profile; snapshot plus `created_id` |
@@ -92,8 +95,8 @@ WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezi
 | `mark_connected` | `{id}` | Runtime connected after Packet Tunnel starts |
 | `disconnect` | `{}` | Stop engine, sidecars, clear phase |
 | `reload_routing` | `{}` → state | Rebuild the running sing-box `config.json` from the current settings (App tunnel apps, site rules, mode, and the other sing-box-side routing) for the same profiles and make sing-box reload it in place (SIGHUP; in TUN mode through the root supervisor's `core.reload` flag, no admin prompt). Xray sidecars are kept, so routes applied inside a fronting Xray still need a reconnect. Runs outside the core lock. Errors: `not connected`; `reload needs a reconnect` (Packet Tunnel extension, no config built by this core, or a supervisor that did not pick up the flag within 3 s); sing-box `check` errors. |
-| `ping` | `{id, throughput?}` | Latency (and optional throughput) on that profile |
-| `pick_best` | `{}` | `{id}` of the lowest ping (respects settings) |
+| `ping` | `{id?, group_id?, throughput?}` | Latency (and optional throughput) on that profile, that group, or every config with no args (one call: Android's background auto-ping). Results are written to the library at most every 2 s (the rest on the next `state` / `runtime`), not once per config. |
+| `pick_best` | `{}` | `{id}` of the lowest ping (respects settings). Probes every config like **Ping all**, outside the core lock, then selects the winner. Error: `no profile`. |
 | `demand_action` | `{kind, ssid}` | `{enabled, action}`: what On Demand wants on this network. `kind` is `wifi`, `cellular`, `ethernet` or `other` ("" offline); `action` is `connect`, `disconnect`, `ignore` or null (On Demand off, offline, or no rule matches). The first matching line of `on_demand_text` wins; with no rules it is `connect`. Android calls it when the phone's network changes; the Mac watchdog uses the same rules. |
 | `traffic` | `{}` | `{connected, upload_speed, download_speed, upload_total, download_total}` of the running tunnel (bytes/s and bytes), without the rest of `state`. Android polls it every 2 s for the VPN notification. |
 | `speed` | `{}` | Blocking speed probe |
@@ -193,7 +196,7 @@ Full settings tables: [user-guide.md](user-guide.md) § Settings.
 | `clash_close` | `{id}` |
 | `clash_delay` | `{name}` |
 
-The four `clash_*` methods talk to the running core's Clash API (`clash_port`) without holding the core lock (see `app/offlock.rs`). `clash_close` with an empty `id` closes all; `clash_delay` probes `probe_url`; `clash_select` and `clash_close` answer with the new `clash_status`. Errors: `missing proxy name`.
+The four `clash_*` methods talk to the running core's Clash API (`clash_port`, with the local secret as a Bearer token, see below) without holding the core lock (see `app/offlock.rs`). `clash_close` with an empty `id` closes all; `clash_delay` probes `probe_url`; `clash_select` and `clash_close` answer with the new `clash_status`. Errors: `missing proxy name`.
 
 ---
 
@@ -206,3 +209,15 @@ The four `clash_*` methods talk to the running core's Clash API (`clash_port`) w
 5. Add/adjust a Rust test if the method is pure (parse/build).
 6. If the method is user-visible, add locales, [user-guide.md](user-guide.md), and a `CHANGELOG.md` line.
 7. MINOR version bump when it ships (see [versioning.md](versioning.md)).
+
+## Local listener secret
+
+Every listener the tunnel opens on `127.0.0.1` is protected with a random secret kept in `local.secret` (mode 0600) in the data folder (`src/local_auth.rs`): the sing-box Clash API (`secret`, sent as `Authorization: Bearer …`), the xray front and the Naive / OpenVPN helper SOCKS / mixed inbounds (user `v2open`, password = secret), and the SSR and race SOCKS servers in the core. On a phone every app shares loopback; without it any app could read the user's connections, switch the route to `direct`, or proxy through the user's server around the per-app rules. The DNSTT, MasterDNS and ping-tunnel helper binaries take no credentials; their ports are random (`free_port`). The user-facing Mac SOCKS / HTTP inbounds (`socks_port`, `http_port`) are unchanged.
+
+## Panics
+
+`v2_call` catches a panic in the core and answers `{"ok": false, "error": "internal error"}` instead of aborting the app (and the VPN); a poisoned core lock is reused.
+
+## Root helper scripts (macOS)
+
+The ping tunnel, the tun supervisor and OpenVPN start as root through a generated bash script (`platform::bash_detach_script`, `bash_supervised_script`, `sidecar::openvpn_script`). Every path and profile value in them is quoted with `platform::sh_quote` (single quotes); never use Rust `{:?}`, which produces a double-quoted string in which bash still expands `$(…)`.

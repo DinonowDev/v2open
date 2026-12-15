@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var model: Model
     @State private var mountedTabs: Set<String> = ["home"]
+    @ObservedObject private var updater = AppUpdater.shared
 
     var body: some View { themed(model.themeLight) }
 
@@ -69,6 +70,12 @@ struct RootView: View {
                 CreatorNoteSheet(note: note) { model.pendingNote = nil }
             }
         }
+        .overlay {
+            if updater.promptVisible {
+                UpdatePromptSheet()
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: updater.promptVisible)
         .animation(.easeOut(duration: 0.22), value: model.toast?.id)
         .onChange(of: model.page) { _, page in
             mountedTabs.insert(normalizedTab(page))

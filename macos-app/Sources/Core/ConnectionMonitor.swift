@@ -53,9 +53,11 @@ final class ConnectionMonitor {
             userDisconnect = false
             return
         }
-        _ = model.call("disconnect")
-        model.refresh()
-        postDisconnect(model: model)
+        Task { @MainActor in
+            _ = await model.callAsync("disconnect")
+            model.refresh()
+            self.postDisconnect(model: model)
+        }
     }
 
     private func postDisconnect(model: Model) {

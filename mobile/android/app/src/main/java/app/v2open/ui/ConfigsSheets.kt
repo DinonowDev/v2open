@@ -45,7 +45,7 @@ fun ConfigsSheets(model: Model) {
     var shown by remember { mutableStateOf(sheet) }
     if (sheet != null) shown = sheet
     val close = { model.sheet = null }
-    SheetHost(visible = sheet != null, onDismiss = close) {
+    SheetHost(visible = sheet != null, onDismiss = { model.closeSheet() }) {
         when (val s = shown) {
             Sheet.Add -> AddSheet(model)
             Sheet.Scan -> ScanSheet(model)
@@ -56,6 +56,7 @@ fun ConfigsSheets(model: Model) {
             is Sheet.Input -> InputSheet(model, s)
             is Sheet.Confirm -> ConfirmSheet(model, s)
             is Sheet.Custom -> s.content(this)
+            Sheet.Update -> UpdatePromptSheet(model)
             is Sheet.Note -> {
                 SheetHeader(model.t("creatorMessage"), close = close)
                 Mix(s.text, size = 14, modifier = Modifier.padding(bottom = 14.dp))
@@ -263,11 +264,14 @@ private fun GroupShareSheet(model: Model, s: Sheet.GroupShare) {
 
 @Composable
 private fun ColumnScope.QrSheet(model: Model, s: Sheet.Qr) {
-    val image = remember(s.link) { QrCodec.image(s.link) }
+    // Encoded off the main thread (a 640 px QR took a visible moment when the sheet opened).
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, s.link) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { QrCodec.image(s.link) }
+    }
     SheetHeader(s.title.ifEmpty { model.t("showQr") }, close = { model.sheet = null })
     if (image != null) {
         Image(
-            image, contentDescription = model.t("showQr"), filterQuality = FilterQuality.None,
+            image!!, contentDescription = model.t("showQr"), filterQuality = FilterQuality.None,
             modifier = Modifier.fillMaxWidth(0.78f).aspectRatio(1f).align(Alignment.CenterHorizontally)
                 .clip(RoundedCornerShape(18.dp)).background(Color.White).padding(10.dp),
         )

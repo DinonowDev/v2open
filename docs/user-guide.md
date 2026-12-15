@@ -31,6 +31,7 @@ Subpages are pushed on `Model.stack` (back button pops). A fixed connect button 
 
 - Connect uses the selected profile (`selected_id`). With **Auto connect to best** it calls `pick_best` first. With **Smart Connect** it can rotate using `smart_strategy` (`winner` or `urltest`).
 - `legacy_slider` restores slide-to-connect instead of the power button.
+- Android: while the button says **Connecting**, tap it (or the slider, the tile or the widget) to cancel. An attempt that takes too long stops by itself with **Connecting took too long and was stopped**: 60 s to build the config (including **Auto connect to best**), then 45 s for the tunnel to start. On macOS the button is disabled while connecting.
 - Stats: memory, upload/download rate and totals from `tick`.
 - Stop on sleep is on by default. Persist-tunnel and reconnect-after-wake are off by default.
 - The menu bar icon is on by default. It connects, disconnects, and switches servers. **Quit V2Open** is in that menu. With the icon on, closing the window does not quit.

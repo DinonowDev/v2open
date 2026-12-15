@@ -62,6 +62,11 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         private const val NOTIFICATION_ID = 1
         private const val TAG = "V2OpenVpn"
         private var setupDone = false
+        /**
+         * Longest sing-box may take to come up. A start that hangs (a server that never answers a
+         * handshake sing-box waits on, a stuck rule set) used to leave Connecting on screen for good.
+         */
+        const val START_TIMEOUT_MS = 45_000L
 
         fun start(context: Context, plan: Tunnel.Plan) {
             val intent = Intent(context, BoxVpnService::class.java)
@@ -138,6 +143,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun startBox(path: String, mine: Int) {
+        // Off the main thread: [fail] reads the settings from the core for the alert.
+        main.postDelayed({ Thread({ startTimedOut(mine) }, "libbox-timeout").start() }, START_TIMEOUT_MS)
         try {
             val config = File(path).readText()
             synchronized(boxLock) {
@@ -176,6 +183,15 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         } catch (e: Throwable) {
             if (session == mine) fail(e)
         }
+    }
+
+    /**
+     * Still Starting after [START_TIMEOUT_MS]: report it as a failure. [fail] bumps [session], so
+     * the start still running in libbox tears down what it opened once it returns.
+     */
+    private fun startTimedOut(mine: Int) {
+        if (session != mine || VpnState.status.value != VpnStatus.Starting) return
+        fail(IllegalStateException(Tunnel.START_TIMEOUT))
     }
 
     private fun fail(e: Throwable) {

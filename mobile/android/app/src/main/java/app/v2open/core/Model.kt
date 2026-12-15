@@ -88,6 +88,21 @@ const val LIBRARY_CONFIRM = "library import needs confirmation"
 
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
 private const val AUTO_PING_MS = 60_000L
+/** Longest a config build (`mobile_config`, best-server pick) may take before Connect gives up. */
+internal const val PLAN_TIMEOUT_MS = 60_000L
+
+internal enum class PlanOutcome { Start, StopHelpers, Ignore }
+
+/**
+ * What to do with a config build that just finished: start it if it is still the current Connect;
+ * after a Cancel (or timeout) stop the helpers it started; leave them when a newer Connect is
+ * already building its own (`mobile_config` replaces them).
+ */
+internal fun planOutcome(connecting: Boolean, gen: Int, currentGen: Int): PlanOutcome = when {
+    connecting && gen == currentGen -> PlanOutcome.Start
+    connecting -> PlanOutcome.Ignore
+    else -> PlanOutcome.StopHelpers
+}
 
 /**
  * Every field Compose reads is snapshot state, so screens that get the same Model can be skipped
@@ -131,6 +146,13 @@ class Model(private val context: Context) {
     var requestVpnPermission: ((Intent) -> Unit)? = null
     private var pendingSmart: Boolean? = null
     private var pollJob: Job? = null
+    /**
+     * Bumped by every Connect and every Disconnect: a config that finishes building after the user
+     * cancelled (or after a newer Connect) is not started.
+     */
+    private var connectGen = 0
+    /** Gives up on a config build that hangs (best-server ping, WARP sign-up, a helper that never listens). */
+    private var planWatch: Job? = null
 
     val settings: JSONObject get() = state.optJSONObject("settings") ?: JSONObject()
     /**
@@ -1041,22 +1063,44 @@ class Model(private val context: Context) {
 
     fun disconnect() {
         // The button flips at once; the service reports Stopped as soon as it starts closing.
+        val cancelled = connecting && VpnState.status.value != VpnStatus.Started
         connecting = false
+        connectGen++
+        planWatch?.cancel()
         BoxVpnService.stop(context)
+        if (cancelled) showToast(t("connectCancelled"), ToastTone.Warning)
     }
 
     private fun startTunnel(smart: Boolean) {
         connecting = true
+        val gen = ++connectGen
         showToast(t(if (smart) "smartConnectProgress" else "connecting"))
+        planWatch?.cancel()
+        planWatch = scope.launch {
+            delay(PLAN_TIMEOUT_MS)
+            if (connecting && gen == connectGen) {
+                connecting = false
+                connectGen++
+                BoxVpnService.stop(context)
+                showToast(t("connectTimedOut"), ToastTone.Error)
+            }
+        }
         scope.launch {
-            io { Tunnel.plan(context, smart) }.fold(
-                // Disconnect tapped while the config was being built: do not start it after all.
+            val plan = io { Tunnel.plan(context, smart) }
+            // Disconnect tapped (or timed out, or a newer Connect) while the config was being built.
+            val outcome = planOutcome(connecting, gen, connectGen)
+            if (outcome == PlanOutcome.Start) planWatch?.cancel()
+            plan.fold(
                 onSuccess = {
-                    if (connecting) BoxVpnService.start(context, it)
-                    // Cancelled while planning: the plan already started xray / helpers; stop them.
-                    else io { runCatching { V2Core.rpc("disconnect") } }
+                    when (outcome) {
+                        PlanOutcome.Start -> BoxVpnService.start(context, it)
+                        // The plan already started xray / helpers; stop them.
+                        PlanOutcome.StopHelpers -> io { runCatching { V2Core.rpc("disconnect") } }
+                        PlanOutcome.Ignore -> {}
+                    }
                 },
                 onFailure = {
+                    if (outcome != PlanOutcome.Start) return@fold
                     connecting = false
                     showToast(it.message?.let { m -> Tunnel.localizeError(context, m) } ?: t("failed"), ToastTone.Error)
                 },

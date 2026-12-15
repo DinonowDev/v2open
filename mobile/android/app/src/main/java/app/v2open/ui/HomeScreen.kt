@@ -211,12 +211,14 @@ private fun ConnectSlider(model: Model, connected: Boolean, connecting: Boolean,
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-            .background(if (connected) C.lime.copy(alpha = 0.22f) else C.fieldFill),
+            .background(if (connected) C.lime.copy(alpha = 0.22f) else C.fieldFill)
+            // While connecting the knob can't be dragged; a tap anywhere cancels instead.
+            .then(if (connecting) Modifier.quietClick(onClick = action) else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         val travel = with(density) { (maxWidth - 56.dp).toPx() }.coerceAtLeast(1f)
         Mix(
-            model.t(if (connecting) "connecting" else if (connected) "slideOff" else "slideOn"),
+            if (connecting) model.t("connecting") + " · " + model.t("tapToCancel") else model.t(if (connected) "slideOff" else "slideOn"),
             size = 13, weight = FontWeight.SemiBold, color = C.muted,
             modifier = Modifier.align(Alignment.Center),
         )

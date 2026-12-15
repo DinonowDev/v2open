@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: **Connecting can be cancelled and no longer spins forever.** Tapping the power button (or the slide-to-connect bar, the docked button, the tile or the widget) while it says Connecting cancels the attempt ("Connection cancelled"); the button used to be disabled until the attempt ended. A config build that takes over 60 s (best-server ping, WARP sign-up, a helper that never listens) or a sing-box start that takes over 45 s now stops with "Connecting took too long and was stopped" instead of staying on Connecting. A cancelled build no longer starts after a newer Connect, nor stops that Connect's helpers. On the Mac the button stays disabled while connecting (its `connect` holds the core until it ends).
+
 ## [1.8.0] - 2026-12-15
 
 - macOS and Android: **every config is pinged when the app opens**, and again each time you come back to it (not on a quick switch under 30 s), then every minute as before. On Android the first round used to run before the configs had loaded, so nothing was pinged until a minute later; on both platforms the quiet round is now one parallel `ping` call instead of one config at a time.

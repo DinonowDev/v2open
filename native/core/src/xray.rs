@@ -381,7 +381,8 @@ fn stream(profile: &Value) -> Value {
         if security == "reality" {
             stream["realitySettings"] = json!({
                 "serverName": tls["serverName"],
-                "fingerprint": if s(profile, "fp").is_empty() { "chrome".to_string() } else { s(profile, "fp") },
+                // REALITY needs a real browser fingerprint (Xray refuses `unsafe` there).
+                "fingerprint": crate::builder::utls_fingerprint(&s(profile, "fp"), true),
                 "publicKey": s(profile, "pbk"),
                 "shortId": s(profile, "sid"),
                 "spiderX": s(profile, "spx")

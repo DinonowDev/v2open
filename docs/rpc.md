@@ -66,8 +66,8 @@ WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezi
 | `delete` | `{id}` | Delete profile or group (id) |
 | `clear_group` | `{id}` | Remove the group and its profiles; ensures a local group exists for new imports. |
 | `restore_group` | `{group}` | Re-insert a group snapshot (undo delete). |
-| `update_group` | `{id}` | Refresh subscription from group URL |
-| `rename_group` | `{id, name}` | Display name (local or custom label) |
+| `update_group` | `{id}` | Refresh subscription from group URL. Configs still in the subscription keep their `id`, ping / speed results and lock (matched by link, then by protocol + address + port + name, so a rotated UUID keeps the id); `selected_id` survives, and when the selected config left the subscription the group's first config is selected instead of none. `profile-title` renames the group only if the user never renamed it. One library write per refresh |
+| `rename_group` | `{id, name}` | Display name (local or custom label). Sets `custom_name: true` on the group, so later refreshes keep it |
 | `set_group_url` | `{id, url}` | Subscription URL |
 | `pin_group` | `{id, pinned}` | Pin |
 | `lock_group` / `unlock_group` | `{id, password}` | Password gate |

@@ -35,6 +35,7 @@ Integration tests in `native/core/tests/` (no GUI, loopback HTTP only):
 | --- | --- |
 | `deeplink_import.rs` | `hiddify://import/…`, `sub://` → subscribe |
 | `panel_subscription.rs` | Panel headers, `X-HWID`, `moved-permanently-to`, group `usage` summary (limited, unlimited, expired) |
+| `subscription_refresh.rs` | A refresh (two answers from one local mock URL) keeps a renamed group's name, the selected config and config ids (also when a UUID rotated); a selected config that left the subscription falls back to the group's first one; without a rename the panel title still applies |
 | `routes_merge.rs` | `import_routes` replace vs `merge: true` |
 | `engines_rpc.rs` | `engines_status`, user `engines/` paths; `engines_update_live_xray` is `#[ignore]` unless `V2OPEN_LIVE_ENGINE_UPDATE=1` |
 
@@ -54,7 +55,7 @@ RPC coverage (one temp library per test, loopback mocks only):
 | `src/zipper.rs` (unit) | in-process `.v2box` zip: round trip with and without password, wrong password, CRC / DOS date, interop with the system `zip` / `unzip` when installed |
 | `rpc_routing_dns.rs` | presets, `toggle_route`, `delete_route`, `import_routes` (replace + flags), export → import round trip, `delete_route_set` guards, `import_hosts`, DNS items (`save_dns_item`, `set_active_dns`, `delete_dns_item`), `save_xray_advanced`, Xray balancers |
 | `rpc_backup_share.rs` | backup rename / export / delete / import / restore, raw payload import, `backup_payload` + `restore_file` (Android cloud folder), `seal` / `unseal`, password `.v2box` round trip, device / allowed-ids / expiry locks, `share_locked` for one profile |
-| `rpc_system.rs` | geo assets (download from a mock server, tiny download, file import, delete, built-in guard), logs + `clear_logs`, sidecar logs with the fronting `xray-*.log`, `about` vs `VERSION`, `processes`, `diagnostics`, `prepare` (+ `sing-box check`), WARP chain guard, `mark_connected` / `disconnect`, connect error phase, Clash RPC errors |
+| `rpc_system.rs` | `fp=unsafe` never reaches sing-box (`mobile_config`, Smart, REALITY, `prepare` + `sing-box check`), geo assets (download from a mock server, tiny download, file import, delete, built-in guard), logs + `clear_logs`, sidecar logs with the fronting `xray-*.log`, `about` vs `VERSION`, `processes`, `diagnostics`, `prepare` (+ `sing-box check`), WARP chain guard, `mark_connected` / `disconnect`, connect error phase, Clash RPC errors |
 
 Unit tests also cover `vault.rs` (seal / open / tamper / lock hash) and `xray_balancers.rs` (legacy migration, export, rules). Security unit tests: `platform.rs` (`shell_quote_tests`: hostile values such as `$(…)` and backticks stay literal in bash and in a real root-style script), `app/geo.rs` (`safe_geo_name`), `app/groups.rs` (header links must be `http(s)://`), `npv.rs` (PBKDF2 round cap), `zipper.rs` (a zip bomb is refused), `local_auth.rs`, `app/logs.rs` (tail reads only the end), `elevate.rs` (the one-prompt root helper, started with plain bash: runs commands, refuses a wrong secret, a replayed sequence number and a changed command, exits with the app). `platform.rs` `a_new_start_survives_the_old_supervisor` starts two TUN supervisors over one hold with real sing-box (no root): the old one must not stop the new tunnel.
 

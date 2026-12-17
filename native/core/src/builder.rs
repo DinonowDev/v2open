@@ -710,14 +710,12 @@ fn tls(profile: &Value, settings: &Value) -> Option<Value> {
     if !alpn.is_empty() {
         tls["alpn"] = json!(alpn);
     }
-    let fp = s(profile, "fp");
-    if !fp.is_empty() {
+    if let Some(fp) = utls_fingerprint(&s(profile, "fp"), false) {
         tls["utls"] = json!({"enabled": true, "fingerprint": fp});
     }
     if mode == "reality" {
-        let fp = s(profile, "fp");
         tls["reality"] = json!({"enabled": true, "public_key": s(profile, "pbk"), "short_id": s(profile, "sid")});
-        tls["utls"] = json!({"enabled": true, "fingerprint": if fp.is_empty() { "chrome".to_string() } else { fp }});
+        tls["utls"] = json!({"enabled": true, "fingerprint": utls_fingerprint(&s(profile, "fp"), true)});
     } else if let Some(ech) = ech(profile) {
         tls["ech"] = ech;
     }
@@ -813,7 +811,7 @@ fn shadowtls(profile: &Value, tag: &str, settings: &Value) -> Value {
             "enabled": true,
             "server_name": if sni.is_empty() { address.clone() } else { sni },
             "insecure": truthy(profile, "insecure") || settings["allow_insecure"].as_bool().unwrap_or(false),
-            "utls": {"enabled": true, "fingerprint": if fp.is_empty() { "chrome".to_string() } else { fp }}
+            "utls": {"enabled": true, "fingerprint": utls_fingerprint(&fp, true)}
         }
     });
     if version > 1 {
@@ -1707,3 +1705,42 @@ mod tests {
         assert_eq!(pieces[0]["port"], 443);
     }
 }
+
+/// uTLS fingerprints sing-box knows (`common/tls/utls_client.go`).
+const SINGBOX_FINGERPRINTS: &[&str] = &[
+    "chrome", "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk",
+    "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized",
+];
+
+/// The uTLS fingerprint to give sing-box for a link's `fp`. Links from Xray panels can carry
+/// values sing-box refuses at start ("unknown uTLS fingerprint: unsafe" stopped the whole tunnel,
+/// also Smart Connect with one such config in the group): Xray's `unsafe` / `none` mean plain TLS,
+/// so no uTLS (None) unless it is `required` (REALITY, ShadowTLS), then `chrome`; other unknown
+/// values become `chrome`. Case is ignored.
+pub(crate) fn utls_fingerprint(fp: &str, required: bool) -> Option<String> {
+    let fp = fp.trim().to_ascii_lowercase();
+    if SINGBOX_FINGERPRINTS.contains(&fp.as_str()) {
+        return Some(fp);
+    }
+    if !required && (fp.is_empty() || fp == "unsafe" || fp == "none") {
+        return None;
+    }
+    Some("chrome".into())
+}
+
+#[cfg(test)]
+mod utls_tests {
+    use super::utls_fingerprint;
+
+    #[test]
+    fn unknown_fingerprints_never_reach_sing_box() {
+        assert_eq!(utls_fingerprint("firefox", false).as_deref(), Some("firefox"));
+        assert_eq!(utls_fingerprint(" Chrome ", false).as_deref(), Some("chrome"));
+        assert_eq!(utls_fingerprint("unsafe", false), None, "Xray's plain TLS");
+        assert_eq!(utls_fingerprint("", false), None);
+        assert_eq!(utls_fingerprint("unsafe", true).as_deref(), Some("chrome"), "REALITY needs uTLS");
+        assert_eq!(utls_fingerprint("", true).as_deref(), Some("chrome"));
+        assert_eq!(utls_fingerprint("hellogolang", false).as_deref(), Some("chrome"));
+    }
+}
+

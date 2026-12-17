@@ -215,6 +215,27 @@ fn tunnel_taken_over(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -
     own_pid > 0 && file_pid > 0 && file_pid != own_pid && alive(file_pid)
 }
 
+/// A library profile for a parsed node, with a new id and no test results yet.
+pub(crate) fn new_profile(mut data: Value) -> Value {
+    if data["link"].as_str().unwrap_or("").is_empty() {
+        data["link"] = json!(build_link(&data));
+    }
+    json!({
+        "id": id(),
+        "remark": data["remark"],
+        "protocol": data["protocol"],
+        "address": data["address"],
+        "port": data["port"],
+        "ping": -1,
+        "download_bps": -1,
+        "upload_bps": -1,
+        "locked": false,
+        "created_at": now(),
+        "link": data["link"],
+        "data": data
+    })
+}
+
 fn id() -> String {
     let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{:x}{:x}{:x}", now(), std::process::id(), seq)
@@ -1558,30 +1579,15 @@ impl Core {
         Ok(())
     }
 
-    fn insert_profile(&mut self, group_id: &str, mut data: Value) {
-        if data["link"].as_str().unwrap_or("").is_empty() {
-            data["link"] = json!(build_link(&data));
-        }
-        let link = data["link"].as_str().unwrap_or("").to_string();
+    fn insert_profile(&mut self, group_id: &str, data: Value) {
+        let profile = new_profile(data);
+        let link = profile["link"].as_str().unwrap_or("").to_string();
         if let Some(group) = self.groups.iter_mut().find(|g| g["id"].as_str() == Some(group_id)) {
             let profiles = group["profiles"].as_array_mut().unwrap();
             if !link.is_empty() && profiles.iter().any(|p| p["link"].as_str() == Some(link.as_str())) {
                 return;
             }
-            profiles.push(json!({
-                "id": id(),
-                "remark": data["remark"],
-                "protocol": data["protocol"],
-                "address": data["address"],
-                "port": data["port"],
-                "ping": -1,
-                "download_bps": -1,
-                "upload_bps": -1,
-                "locked": false,
-                "created_at": now(),
-                "link": data["link"],
-                "data": data
-            }));
+            profiles.push(profile);
         }
         self.save();
     }

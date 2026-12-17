@@ -56,7 +56,7 @@ Import menu:
 | File (JSON, links, Clash YAML, `.ovpn`, `.npvt`, `.npvs`, `.v2box`) | `import` / `import_package` / `import_backup` |
 | OpenVPN (`.ovpn`, several at once) | files next to the config are inlined by `OvpnFile`, then `import` |
 
-Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename_group`), pin (`pin_group`), lock (`lock_group` / `unlock_group`), export (`export_group`, `share_locked`).
+Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename_group`; a name you set is kept when the subscription refreshes, instead of the panel's title), and a refresh keeps the selected config and each config's ping results; pin (`pin_group`), lock (`lock_group` / `unlock_group`), export (`export_group`, `share_locked`).
 
 **Share** (on each group row) opens a menu: **Copy subscription link** (groups with a URL), **Copy all links** (the configs from the last update), **Export group** (links as a `.txt`), and **Export original file** for every file imported into that group, saved byte-for-byte so another app can import it (`group_share`, `save_group_file`). Locked groups must be unlocked first.
 

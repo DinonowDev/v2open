@@ -221,7 +221,7 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier, power: Boolean = false
         exit = scaleOut(targetScale = 0.6f) + fadeOut(),
     ) {
         PowerConnectButton(
-            model, model.runtimeConnected, model.connecting || model.runtimePhase == "connecting",
+            model, model.runtimeConnected, model.showConnecting,
             tabBar = true, modifier = Modifier.fillMaxHeight().aspectRatio(1f),
         ) { model.toggleConnection() }
     }

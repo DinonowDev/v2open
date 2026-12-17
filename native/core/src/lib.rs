@@ -10,6 +10,8 @@ mod builder;
 mod engines;
 pub(crate) mod geosite;
 mod diagnostics;
+#[cfg(target_os = "macos")]
+mod elevate;
 mod dns_items;
 mod migrate;
 mod npv;

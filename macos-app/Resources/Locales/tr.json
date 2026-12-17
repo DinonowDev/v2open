@@ -606,6 +606,7 @@
   "updatePromptHint": "V2Open'ın yeni bir sürümü çıktı. Şimdi yükleyin veya ne zaman hatırlatılacağını seçin.",
   "menuConnectedTo": "{name} sunucusuna bağlı",
   "menuDisconnected": "Bağlı değil",
+  "menuReconnecting": "Yeniden bağlanıyor…",
   "viewRelease": "Sürümü görüntüle",
   "updateDevSkipped": "Geliştirme derlemeleri kendi kendine güncellenmez",
   "updateNoAsset": "Bu sürümde bu Mac için dosya yok",

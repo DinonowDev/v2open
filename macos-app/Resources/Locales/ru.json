@@ -606,6 +606,7 @@
   "updatePromptHint": "Вышла новая версия V2Open. Установите её сейчас или выберите, когда напомнить.",
   "menuConnectedTo": "Подключено к {name}",
   "menuDisconnected": "Нет подключения",
+  "menuReconnecting": "Переподключение…",
   "viewRelease": "Открыть выпуск",
   "updateDevSkipped": "Сборки для разработки не обновляются сами",
   "updateNoAsset": "В этом выпуске нет сборки для этого Mac",

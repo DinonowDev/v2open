@@ -606,6 +606,7 @@
   "updatePromptHint": "V2Open 已推出新版本。立即安裝，或選擇何時提醒。",
   "menuConnectedTo": "已連線到 {name}",
   "menuDisconnected": "未連線",
+  "menuReconnecting": "正在重新連線…",
   "viewRelease": "查看版本",
   "updateDevSkipped": "開發版本不會自動更新",
   "updateNoAsset": "此版本沒有適用這台 Mac 的檔案",

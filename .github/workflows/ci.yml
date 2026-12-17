@@ -5,8 +5,16 @@ on:
   push:
     branches: [dev, stage, production]
 
+# A newer push to the same PR or branch cancels the older run (a release used to queue ~20
+# macOS runs, most of them testing the same code).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
+    # Tier promotion PRs (dev -> stage, stage -> production) carry code already tested on dev; skip.
+    if: ${{ !(github.event_name == 'pull_request' && ((github.head_ref == 'dev' && github.base_ref == 'stage') || (github.head_ref == 'stage' && github.base_ref == 'production'))) }}
     name: Docs and version
     runs-on: ubuntu-latest
     steps:
@@ -17,6 +25,7 @@ jobs:
         run: ./scripts/test-branch-flow.sh
 
   test:
+    if: ${{ !(github.event_name == 'pull_request' && ((github.head_ref == 'dev' && github.base_ref == 'stage') || (github.head_ref == 'stage' && github.base_ref == 'production'))) }}
     name: macOS tests
     runs-on: macos-latest
     timeout-minutes: 45

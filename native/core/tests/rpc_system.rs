@@ -205,3 +205,32 @@ fn sidecar_logs_include_the_xray_that_fronts_the_tunnel() {
     assert_eq!(out["exists"].as_bool(), Some(true));
     cleanup(&dir);
 }
+
+/// Xray panels hand out `fp=unsafe`; sing-box refused the whole config ("unknown uTLS
+/// fingerprint: unsafe"), so Smart Connect failed when one such config was in the group.
+#[test]
+fn unsafe_fingerprint_never_reaches_sing_box() {
+    let (mut core, dir) = open_core();
+    let tls = "vless://b1a2c3d4-1111-2222-3333-444455556666@example.com:443?encryption=none&security=tls&sni=example.com&fp=unsafe&type=tcp#Plain";
+    let reality = "vless://b1a2c3d4-1111-2222-3333-444455556666@example.com:443?encryption=none&security=reality&sni=example.com&fp=unsafe&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=6ba85179e30d4fc2&type=tcp#Reality";
+    let ids = import_links(&mut core, &[tls, reality]);
+    for (smart, id) in [(true, ""), (false, ids[0].as_str()), (false, ids[1].as_str())] {
+        let out = core.call("mobile_config", &json!({"smart": smart, "id": id})).expect("mobile_config");
+        let config: serde_json::Value = serde_json::from_str(out["config"].as_str().unwrap()).unwrap();
+        let text = config.to_string();
+        assert!(!text.contains("\"fingerprint\":\"unsafe\""), "{text}");
+    }
+    core.call("select", &json!({"id": ids[1]})).unwrap();
+    let out = core.call("prepare", &json!({})).unwrap();
+    let path = out["sing_path"].as_str().unwrap();
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(!text.contains("unsafe"), "{text}");
+    if singbox_available() {
+        let check = std::process::Command::new(common::core_harness::workspace_root().join("binaries/macos/sing-box"))
+            .args(["check", "-c", path])
+            .output()
+            .unwrap();
+        assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    }
+    cleanup(&dir);
+}

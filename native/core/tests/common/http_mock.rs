@@ -48,6 +48,24 @@ pub fn serve_once(body: &str, headers: MockHeaders) -> (String, Arc<Mutex<String
     (url, captured, handle)
 }
 
+/// Like [`serve_once`], but answers one request per `(body, headers)` in turn on the same URL
+/// (a subscription fetched, then refreshed).
+pub fn serve_seq(responses: Vec<(String, MockHeaders)>) -> (String, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock");
+    let port = listener.local_addr().unwrap().port();
+    let url = format!("http://127.0.0.1:{port}/sub");
+    let handle = thread::spawn(move || {
+        for (body, headers) in responses {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+            let mut buf = vec![0u8; 16_384];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(headers.block(&body).as_bytes());
+        }
+    });
+    (url, handle)
+}
+
 pub fn wait(handle: JoinHandle<()>) {
     let _ = handle.join();
 }

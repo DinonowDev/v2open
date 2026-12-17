@@ -231,7 +231,7 @@ private class DiagData(val model: Model, val data: JSONObject, wifi: Pair<String
         return (0 until array.length()).map { array.optString(it) }.filter { it.isNotEmpty() }
     }
 
-    val connected = if (data.has("connected")) data.optBoolean("connected") else model.runtime.optBoolean("connected")
+    val connected = if (data.has("connected")) data.optBoolean("connected") else model.runtimeConnected
     val connecting = (str("phase").ifEmpty { model.runtime.optString("phase", "idle") }) == "connecting"
     val healthTitle = when {
         connected -> model.t("connected")

@@ -606,6 +606,7 @@
   "updatePromptHint": "Versi baru V2Open sudah tersedia. Pasang sekarang, atau pilih kapan diingatkan.",
   "menuConnectedTo": "Terhubung ke {name}",
   "menuDisconnected": "Tidak terhubung",
+  "menuReconnecting": "Menyambung ulang…",
   "viewRelease": "Lihat rilis",
   "updateDevSkipped": "Build pengembangan tidak memperbarui diri",
   "updateNoAsset": "Rilis ini tidak punya build untuk Mac ini",

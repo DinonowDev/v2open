@@ -25,7 +25,7 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 | Method | Args | Result |
 | --- | --- | --- |
 | `state` | `{}` | Full snapshot. Each group has `families` (distinct config kinds: `v2ray`, `openvpn`, `wireguard`, `npv`, `ssh`, `dnstt`), `source_file_count` and `usage` (see below); each profile has `family` and, when a file import added it, `source_file` (the file name) |
-| `tick` | `{}` | Snapshot after traffic / due jobs. When the core stops while connected, `runtime.phase` is `error` and `runtime.error` is `the tunnel stopped unexpectedly`, or (macOS TUN) `another V2Open copy took over the tunnel` when `core.pid` now names another live sing-box (a second V2Open copy sharing the data folder connected); in that case it does not reconnect, even with the kill switch on |
+| `tick` | `{}` | Snapshot after traffic / due jobs. When sing-box dies by itself while connected and `auto_reconnect` is on (default), `tick` reconnects at once; a failed try leaves `runtime.phase` `reconnecting` and `runtime.error` `the tunnel stopped; reconnecting (n/5): <error>` until the next try (5, 10, 20, 40, 60 s later), and after 5 tries (or with `auto_reconnect` off) `runtime.phase` is `error` and `runtime.error` is `the tunnel stopped unexpectedly` (plus `: <last FATAL / exit line of core.log>` when there is one), or (macOS TUN) `another V2Open copy took over the tunnel` when `core.pid` now names another live sing-box (a second V2Open copy sharing the data folder connected); in that case it does not reconnect, even with the kill switch on |
 | `runtime` | `{}` | Only the `runtime` object of `state` (connected, phase, speeds, totals, `connected_at`, …), after the same traffic read. Android polls it every second while connected and reads the full `state` every 30 s, so the poll does not serialize the whole library. |
 | `set` | `{key, value}` | Writes `settings[key]`, saves library |
 | `recover` | `{}` | `{proxy, kill_switch}`. macOS, run at launch: with no session connected, restores the system proxy from `proxy-backup.json` when nothing listens on `socks_port` / `http_port`, and removes the kill switch's blackhole routes when the pid in `kill-switch.on` is gone (one admin prompt). Both stay as they are while the background agent's session runs. |
@@ -62,12 +62,12 @@ Do not rename or remove a method without a **MAJOR** version bump. Add new metho
 
 WARP keys are X25519 pairs made in Rust. `mobile_config` keeps WireGuard `amnezia` blocks (noise and full AmneziaWG): the phone's libbox is the same sing-box extended as the Mac.
 | `warp_license` | `{id, license}` | Applies a WARP+ license to the account behind a WARP profile |
-| `select` | `{id}` | `selected_id` |
+| `select` | `{id}` | `selected_id`. Only selects: the apps then call `connect` themselves when a tunnel is up (not Smart Connect) and the pick differs, to switch to it |
 | `delete` | `{id}` | Delete profile or group (id) |
 | `clear_group` | `{id}` | Remove the group and its profiles; ensures a local group exists for new imports. |
 | `restore_group` | `{group}` | Re-insert a group snapshot (undo delete). |
-| `update_group` | `{id}` | Refresh subscription from group URL |
-| `rename_group` | `{id, name}` | Display name (local or custom label) |
+| `update_group` | `{id}` | Refresh subscription from group URL. Configs still in the subscription keep their `id`, ping / speed results and lock (matched by link, then by protocol + address + port + name, so a rotated UUID keeps the id); `selected_id` survives, and when the selected config left the subscription the group's first config is selected instead of none. `profile-title` renames the group only if the user never renamed it. One library write per refresh |
+| `rename_group` | `{id, name}` | Display name (local or custom label). Sets `custom_name: true` on the group, so later refreshes keep it |
 | `set_group_url` | `{id, url}` | Subscription URL |
 | `pin_group` | `{id, pinned}` | Pin |
 | `lock_group` / `unlock_group` | `{id, password}` | Password gate |
@@ -221,3 +221,10 @@ Every listener the tunnel opens on `127.0.0.1` is protected with a random secret
 ## Root helper scripts (macOS)
 
 The ping tunnel, the tun supervisor and OpenVPN start as root through a generated bash script (`platform::bash_detach_script`, `bash_supervised_script`, `sidecar::openvpn_script`). Every path and profile value in them is quoted with `platform::sh_quote` (single quotes); never use Rust `{:?}`, which produces a double-quoted string in which bash still expands `$(…)`.
+
+## Root commands (macOS)
+
+Every root action of the core (TUN supervisor start, `kill` of a stuck tunnel, kill-switch routes, ping tunnel and OpenVPN start/stop) goes through `src/elevate.rs`: the first one of a run starts a root helper with **one** admin prompt, the rest reuse it until the app quits. Requests are files in `$TMPDIR/v2open-root-<pid>/` signed with a per-run secret (SHA-256 over secret, sequence number and command hash); answers are written to its root-owned `out/`. Errors: `admin permission was denied` (prompt cancelled; `connect` still reports `VPN permission was denied`, the ping tunnel `ping tunnel permission was denied`, OpenVPN `OpenVPN permission was denied`), `the admin helper stopped`, `the admin helper did not answer`.
+
+Each TUN start writes its own token into `core.hold`; the supervisor keeps sing-box running only while the hold holds that token, and on exit removes the hold and `core.pid` only when they are still its own (a reconnect's new start is left alone).
+

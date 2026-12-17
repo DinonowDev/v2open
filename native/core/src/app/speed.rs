@@ -31,6 +31,13 @@ pub(super) const SPEED_DOWNLOAD_URLS: &[&str] = &[
 ];
 
 pub(super) const SPEED_DOWNLOAD_SECS: u64 = 20;
+/// The whole download phase, retries on other URLs and proxies included: a stalled server used
+/// to keep Download on 0 for minutes (each try waited for its own long timeout).
+pub(super) const SPEED_DOWNLOAD_BUDGET_SECS: u64 = SPEED_DOWNLOAD_SECS + 10;
+/// No byte for this long ends a transfer (connect, read or write).
+pub(super) const SPEED_STALL_SECS: u64 = 6;
+/// Latency samples after the warm-up request.
+pub(super) const SPEED_PING_SAMPLES: usize = 4;
 pub(super) const SPEED_UPLOAD_SECS: u64 = 20;
 
 #[derive(Clone, Default)]
@@ -154,16 +161,24 @@ pub(super) fn speed_transfer_timeout() -> Duration {
     Duration::from_secs(SPEED_DOWNLOAD_SECS + SPEED_UPLOAD_SECS + 8)
 }
 
+/// An agent that gives up on a connection that stalls ([`SPEED_STALL_SECS`], or `timeout` if
+/// shorter, without progress). No overall timeout: ureq ignores the read timeout when one is set,
+/// and a stalled read then waited the whole transfer timeout. The phases bound their own time.
+pub(super) fn speed_builder(timeout: Duration) -> ureq::AgentBuilder {
+    let stall = Duration::from_secs(SPEED_STALL_SECS).min(timeout);
+    ureq::AgentBuilder::new().timeout_connect(stall).timeout_read(stall).timeout_write(stall)
+}
+
 pub(super) fn speed_agent(plan: &SpeedPlan, kind: SpeedProxyKind, timeout: Duration) -> Result<ureq::Agent, String> {
     match kind {
-        SpeedProxyKind::Direct => Ok(ureq::AgentBuilder::new().timeout(timeout).build()),
+        SpeedProxyKind::Direct => Ok(speed_builder(timeout).build()),
         SpeedProxyKind::Http if plan.connected && plan.http_enabled => {
             let proxy = ureq::Proxy::new(&format!("http://127.0.0.1:{}", plan.http_port)).map_err(|e| e.to_string())?;
-            Ok(ureq::AgentBuilder::new().proxy(proxy).timeout(timeout).build())
+            Ok(speed_builder(timeout).proxy(proxy).build())
         }
         SpeedProxyKind::Socks if plan.connected && plan.socks_enabled => {
             let proxy = ureq::Proxy::new(&format!("socks5://127.0.0.1:{}", plan.socks_port)).map_err(|e| e.to_string())?;
-            Ok(ureq::AgentBuilder::new().proxy(proxy).timeout(timeout).build())
+            Ok(speed_builder(timeout).proxy(proxy).build())
         }
         _ => Err("proxy unavailable".into()),
     }
@@ -224,17 +239,25 @@ pub(super) fn speed_transfer_candidates(plan: &SpeedPlan) -> Vec<ureq::Agent> {
     agents
 }
 
-pub(super) fn probe_download(transfer: &ureq::Agent, report: bool, concurrency: usize) -> (u64, u64) {
+pub(super) fn probe_download(transfer: &ureq::Agent, report: bool, concurrency: usize, deadline: Instant) -> (u64, u64) {
+    probe_download_from(SPEED_DOWNLOAD_URLS, transfer, report, concurrency, deadline)
+}
+
+/// Tries `urls` in turn until one gives bytes, never past `deadline`.
+pub(super) fn probe_download_from(urls: &[&str], transfer: &ureq::Agent, report: bool, concurrency: usize, deadline: Instant) -> (u64, u64) {
     speed_touch(report, |p| {
         p.phase = "download".into();
         p.live_bps = 0;
     });
     let n = concurrency.max(1).min(8);
-    for url in SPEED_DOWNLOAD_URLS {
+    for url in urls {
+        if Instant::now() >= deadline {
+            break;
+        }
         let (bytes, rate) = if n <= 1 {
-            download_from_url(transfer, url, report)
+            download_from_url(transfer, url, report, deadline)
         } else {
-            download_parallel(transfer, url, report, n)
+            download_parallel(transfer, url, report, n, deadline)
         };
         if bytes > 0 {
             return (bytes, rate);
@@ -243,7 +266,7 @@ pub(super) fn probe_download(transfer: &ureq::Agent, report: bool, concurrency: 
     (0, 0)
 }
 
-pub(super) fn download_parallel(transfer: &ureq::Agent, url: &str, report: bool, n: usize) -> (u64, u64) {
+pub(super) fn download_parallel(transfer: &ureq::Agent, url: &str, report: bool, n: usize, deadline: Instant) -> (u64, u64) {
     let began = Instant::now();
     let total = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut handles = Vec::new();
@@ -252,7 +275,7 @@ pub(super) fn download_parallel(transfer: &ureq::Agent, url: &str, report: bool,
         let url = url.to_string();
         let total = total.clone();
         handles.push(thread::spawn(move || {
-            stream_download(&agent, &url, report, Some(total), began);
+            stream_download(&agent, &url, report, Some(total), began, deadline);
         }));
     }
     for handle in handles {
@@ -285,6 +308,7 @@ pub(super) fn stream_download(
     report: bool,
     shared_total: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     began: Instant,
+    deadline: Instant,
 ) -> u64 {
     let limit = Duration::from_secs(SPEED_DOWNLOAD_SECS);
     let mut bytes = 0u64;
@@ -293,7 +317,7 @@ pub(super) fn stream_download(
     };
     let mut reader = response.into_reader();
     let mut buf = [0u8; 32 * 1024];
-    while began.elapsed() < limit {
+    while began.elapsed() < limit && Instant::now() < deadline {
         match reader.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
@@ -311,9 +335,9 @@ pub(super) fn stream_download(
     bytes
 }
 
-pub(super) fn download_from_url(transfer: &ureq::Agent, url: &str, report: bool) -> (u64, u64) {
+pub(super) fn download_from_url(transfer: &ureq::Agent, url: &str, report: bool, deadline: Instant) -> (u64, u64) {
     let began = Instant::now();
-    let bytes = stream_download(transfer, url, report, None, began);
+    let bytes = stream_download(transfer, url, report, None, began, deadline);
     (bytes, rate_bps(bytes, began.elapsed().max(Duration::from_millis(1))))
 }
 
@@ -333,15 +357,18 @@ pub(super) fn measure_speed(
     } else {
         plan.endpoint.trim()
     };
+    // The first request opens the connection (TCP + TLS, through the proxy): not a latency
+    // sample. Counting it made the jitter a whole handshake (e.g. 1244 ms next to a 138 ms ping).
     let mut samples = Vec::new();
-    for _ in 0..2 {
-        let began = Instant::now();
-        if quick.get(ping_url).call().is_ok() {
-            samples.push(began.elapsed().as_millis().max(1) as u64);
+    if quick.get(ping_url).call().is_ok() {
+        for _ in 0..SPEED_PING_SAMPLES {
+            let began = Instant::now();
+            if quick.get(ping_url).call().is_ok() {
+                samples.push(began.elapsed().as_millis().max(1) as u64);
+            }
         }
     }
-    let ping = samples.iter().copied().min().unwrap_or(0);
-    let jitter = samples.iter().copied().max().unwrap_or(ping).saturating_sub(ping);
+    let (ping, jitter) = latency_stats(&samples);
     let (icmp_host, _) = speed_target(ping_url);
     let icmp = icmp_ping_ms(&icmp_host);
     speed_touch(report, |p| {
@@ -352,8 +379,9 @@ pub(super) fn measure_speed(
 
     let mut bytes = 0u64;
     let mut download_bps = 0u64;
+    let download_deadline = Instant::now() + Duration::from_secs(SPEED_DOWNLOAD_BUDGET_SECS);
     for agent in speed_transfer_candidates(plan) {
-        let (got, rate) = probe_download(&agent, report, plan.concurrency);
+        let (got, rate) = probe_download(&agent, report, plan.concurrency, download_deadline);
         if got > bytes {
             bytes = got;
             download_bps = rate;
@@ -364,7 +392,7 @@ pub(super) fn measure_speed(
         }
     }
     if bytes == 0 {
-        let (got, rate) = probe_download(&transfer, report, plan.concurrency);
+        let (got, rate) = probe_download(&transfer, report, plan.concurrency, download_deadline);
         bytes = got;
         download_bps = rate;
     }
@@ -505,6 +533,17 @@ pub fn run_speed_probe(plan: &SpeedPlan) -> Result<Value, String> {
     run_speed_probe_inner(plan, false)
 }
 
+/// Ping (fastest sample) and jitter (mean difference between consecutive samples, as speed test
+/// sites report it) in ms; `(0, 0)` without samples.
+pub(super) fn latency_stats(samples: &[u64]) -> (u64, u64) {
+    let Some(ping) = samples.iter().copied().min() else { return (0, 0) };
+    if samples.len() < 2 {
+        return (ping, 0);
+    }
+    let diffs: u64 = samples.windows(2).map(|w| w[0].abs_diff(w[1])).sum();
+    (ping, diffs / (samples.len() as u64 - 1))
+}
+
 pub(super) fn rate_bps(bytes: u64, elapsed: Duration) -> u64 {
     if bytes == 0 {
         return 0;
@@ -540,6 +579,39 @@ mod speed_probe_tests {
         assert_eq!(super::speed_target("https://www.gstatic.com/generate_204"), ("www.gstatic.com".into(), 443));
         assert_eq!(super::speed_target("http://example.com:8080/path"), ("example.com".into(), 8080));
         assert_eq!(super::speed_target("1.1.1.1"), ("1.1.1.1".into(), 443));
+    }
+
+    #[test]
+    fn jitter_is_the_spread_between_samples_not_a_handshake() {
+        assert_eq!(super::latency_stats(&[]), (0, 0));
+        assert_eq!(super::latency_stats(&[140]), (140, 0));
+        assert_eq!(super::latency_stats(&[140, 150, 138, 142]), (138, (10 + 12 + 4) / 3));
+    }
+
+    /// A server that sends headers and then nothing: Download used to wait out the agent's whole
+    /// timeout for every URL and proxy (minutes on 0).
+    #[test]
+    fn a_stalled_download_ends_by_its_deadline() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/big", listener.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut buf = [0u8; 2048];
+                    let _ = stream.read(&mut buf);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000000\r\n\r\nabc");
+                    std::thread::sleep(Duration::from_secs(60));
+                });
+            }
+        });
+        let agent = super::speed_builder(Duration::from_secs(48)).build();
+        let started = std::time::Instant::now();
+        let urls = [url.as_str(), url.as_str(), url.as_str()];
+        let (bytes, _) = super::probe_download_from(&urls, &agent, false, 2, started + Duration::from_secs(4));
+        assert!(started.elapsed() < Duration::from_secs(12), "took {:?}", started.elapsed());
+        assert!(bytes > 0, "the bytes that did arrive count");
     }
 
     #[test]

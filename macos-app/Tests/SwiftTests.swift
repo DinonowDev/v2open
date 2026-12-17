@@ -301,6 +301,10 @@ enum SwiftTests {
         failed += check("ui lock: missing file releases", UILockOwner.mayRelease(text: nil, me: 42))
         failed += check("ui lock: junk releases", UILockOwner.mayRelease(text: "junk", me: 42))
         failed += check("ui lock: pid parse", UILockOwner.pid(in: " 99\n") == 99)
+failed += check("select: switches a running tunnel", SelectSwitch.shouldSwitch(connected: true, smart: false, current: "a", picked: "b"))
+failed += check("select: not connected", !SelectSwitch.shouldSwitch(connected: false, smart: false, current: "a", picked: "b"))
+failed += check("select: smart connect keeps its pick", !SelectSwitch.shouldSwitch(connected: true, smart: true, current: "a", picked: "b"))
+failed += check("select: same config", !SelectSwitch.shouldSwitch(connected: true, smart: false, current: "a", picked: "a"))
         return failed
     }
 

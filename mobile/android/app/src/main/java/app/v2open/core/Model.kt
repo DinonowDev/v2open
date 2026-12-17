@@ -16,6 +16,7 @@ import app.v2open.vpn.Tunnel
 import app.v2open.vpn.UpdateCheck
 import app.v2open.vpn.V2Widget
 import app.v2open.vpn.VpnState
+import app.v2open.vpn.switchOnSelect
 import app.v2open.vpn.VpnStatus
 import kotlinx.coroutines.Job
 import androidx.compose.material.icons.Icons
@@ -88,6 +89,21 @@ const val LIBRARY_CONFIRM = "library import needs confirmation"
 
 /** Android counterpart of `Model.swift`: holds core state and navigation, calls the core off the main thread. */
 private const val AUTO_PING_MS = 60_000L
+/** Longest a config build (`mobile_config`, best-server pick) may take before Connect gives up. */
+internal const val PLAN_TIMEOUT_MS = 60_000L
+
+internal enum class PlanOutcome { Start, StopHelpers, Ignore }
+
+/**
+ * What to do with a config build that just finished: start it if it is still the current Connect;
+ * after a Cancel (or timeout) stop the helpers it started; leave them when a newer Connect is
+ * already building its own (`mobile_config` replaces them).
+ */
+internal fun planOutcome(connecting: Boolean, gen: Int, currentGen: Int): PlanOutcome = when {
+    connecting && gen == currentGen -> PlanOutcome.Start
+    connecting -> PlanOutcome.Ignore
+    else -> PlanOutcome.StopHelpers
+}
 
 /**
  * Every field Compose reads is snapshot state, so screens that get the same Model can be skipped
@@ -131,6 +147,13 @@ class Model(private val context: Context) {
     var requestVpnPermission: ((Intent) -> Unit)? = null
     private var pendingSmart: Boolean? = null
     private var pollJob: Job? = null
+    /**
+     * Bumped by every Connect and every Disconnect: a config that finishes building after the user
+     * cancelled (or after a newer Connect) is not started.
+     */
+    private var connectGen = 0
+    /** Gives up on a config build that hangs (best-server ping, WARP sign-up, a helper that never listens). */
+    private var planWatch: Job? = null
 
     val settings: JSONObject get() = state.optJSONObject("settings") ?: JSONObject()
     /**
@@ -139,8 +162,17 @@ class Model(private val context: Context) {
      */
     private var runtimeValue by mutableStateOf(JSONObject())
     val runtime: JSONObject get() = runtimeValue
+    /**
+     * The VPN service's state, Android's source of truth for the tunnel. The core's
+     * `runtime.connected` lags behind it (the service tells the core after sing-box is up, and its
+     * `disconnect` after the UI's last refresh), which left Home on Connected after a disconnect.
+     */
+    var vpnStatus by mutableStateOf<VpnStatus>(VpnState.status.value)
+        private set
     // Derived: readers recompose only when the value changes, not on every runtime poll.
-    val runtimeConnected: Boolean by derivedStateOf { runtimeValue.optBoolean("connected") }
+    val runtimeConnected: Boolean by derivedStateOf { vpnStatus == VpnStatus.Started }
+    /** The connect button's Connecting look: from the tap until the service reports Started or a stop. */
+    val showConnecting: Boolean by derivedStateOf { connecting || vpnStatus == VpnStatus.Starting }
     val runtimePhase: String by derivedStateOf { runtimeValue.optString("phase") }
     val runtimeError: String by derivedStateOf { runtimeValue.optString("error") }
     val runtimeConnectedAt: Long by derivedStateOf { runtimeValue.optLong("connected_at") }
@@ -471,9 +503,14 @@ class Model(private val context: Context) {
     val selectedProfile: JSONObject? get() = selectedProfileState
 
     fun select(id: String) {
+        val previous = settings.optString("selected_id")
+        val running = VpnState.status.value == VpnStatus.Started
         scope.launch {
             merge(io { V2Core.rpc("select", JSONObject().put("id", id)) })
             V2Widget.update(context)
+            // As on the Mac: picking another config while connected moves the tunnel to it, so the
+            // notification, tile and Home show the config that is really in use.
+            if (switchOnSelect(running, settings.optBoolean("smart_connect"), previous, id)) startTunnel(false)
         }
     }
 
@@ -1001,7 +1038,7 @@ class Model(private val context: Context) {
         scope.launch { done(io { V2Core.rpc(method, args) }) }
     }
 
-    val connected: Boolean get() = runtime.optBoolean("connected")
+    val connected: Boolean get() = vpnStatus == VpnStatus.Started
 
     fun toggleConnection() {
         // A tap while connecting cancels, like the Mac's button.
@@ -1041,22 +1078,44 @@ class Model(private val context: Context) {
 
     fun disconnect() {
         // The button flips at once; the service reports Stopped as soon as it starts closing.
+        val cancelled = connecting && VpnState.status.value != VpnStatus.Started
         connecting = false
+        connectGen++
+        planWatch?.cancel()
         BoxVpnService.stop(context)
+        if (cancelled) showToast(t("connectCancelled"), ToastTone.Warning)
     }
 
     private fun startTunnel(smart: Boolean) {
         connecting = true
+        val gen = ++connectGen
         showToast(t(if (smart) "smartConnectProgress" else "connecting"))
+        planWatch?.cancel()
+        planWatch = scope.launch {
+            delay(PLAN_TIMEOUT_MS)
+            if (connecting && gen == connectGen) {
+                connecting = false
+                connectGen++
+                BoxVpnService.stop(context)
+                showToast(t("connectTimedOut"), ToastTone.Error)
+            }
+        }
         scope.launch {
-            io { Tunnel.plan(context, smart) }.fold(
-                // Disconnect tapped while the config was being built: do not start it after all.
+            val plan = io { Tunnel.plan(context, smart) }
+            // Disconnect tapped (or timed out, or a newer Connect) while the config was being built.
+            val outcome = planOutcome(connecting, gen, connectGen)
+            if (outcome == PlanOutcome.Start) planWatch?.cancel()
+            plan.fold(
                 onSuccess = {
-                    if (connecting) BoxVpnService.start(context, it)
-                    // Cancelled while planning: the plan already started xray / helpers; stop them.
-                    else io { runCatching { V2Core.rpc("disconnect") } }
+                    when (outcome) {
+                        PlanOutcome.Start -> BoxVpnService.start(context, it)
+                        // The plan already started xray / helpers; stop them.
+                        PlanOutcome.StopHelpers -> io { runCatching { V2Core.rpc("disconnect") } }
+                        PlanOutcome.Ignore -> {}
+                    }
                 },
                 onFailure = {
+                    if (outcome != PlanOutcome.Start) return@fold
                     connecting = false
                     showToast(it.message?.let { m -> Tunnel.localizeError(context, m) } ?: t("failed"), ToastTone.Error)
                 },
@@ -1065,6 +1124,9 @@ class Model(private val context: Context) {
     }
 
     private fun onVpnStatus(status: VpnStatus) {
+        // Right away, on the main thread: the button and timer follow the service, not the next poll.
+        vpnStatus = status
+        if (status == VpnStatus.Stopped || status is VpnStatus.Failed) runtimeValue = stoppedRuntime(runtimeValue)
         when (status) {
             VpnStatus.Starting -> connecting = true
             // The service reports mark_connected / disconnect to the core; here the UI only follows.
@@ -1085,6 +1147,9 @@ class Model(private val context: Context) {
                 pollJob?.cancel()
                 connecting = false
                 refresh()
+                // The service sends `disconnect` to the core after it stopped: read the result too.
+                delay(STOP_SETTLE_MS)
+                if (vpnStatus == VpnStatus.Stopped) refresh()
             }
         }
     }
@@ -1136,6 +1201,17 @@ class Model(private val context: Context) {
 internal const val OPEN_PING_GAP_MS = 30_000L
 
 internal fun autoPingDueOnOpen(lastRoundAt: Long, now: Long): Boolean = now - lastRoundAt >= OPEN_PING_GAP_MS
+
+/** After a stop, when the core has its `disconnect` (sent by the service) and is read once more. */
+internal const val STOP_SETTLE_MS = 1_500L
+
+/** The runtime as the UI shows it once the tunnel stopped: no speeds, not connected (errors kept). */
+internal fun stoppedRuntime(runtime: JSONObject): JSONObject = JSONObject(runtime.toString()).apply {
+    put("connected", false)
+    put("upload_speed", 0)
+    put("download_speed", 0)
+    if (optString("phase") == "connecting" || optString("phase") == "connected") put("phase", "idle")
+}
 
 /** How often the poll while connected reads the whole `state` instead of just `runtime`. */
 internal const val FULL_REFRESH_MS = 30_000L

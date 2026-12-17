@@ -94,6 +94,10 @@ pub(super) fn icmp_echo(addr: SocketAddr, echo_type: u8, reply_type: u8, timeout
         (Domain::IPV6, Protocol::ICMPV6)
     };
     let socket = Socket::new(domain, Type::DGRAM, Some(proto)).ok()?;
+    #[cfg(target_os = "android")]
+    if !addr.ip().is_loopback() && !leave_android_vpn(&socket) {
+        return None;
+    }
     if !addr.ip().is_loopback() {
         match physical_bind_index() {
             // Leave the VPN tunnel: inside it the TUN stack answers ICMP locally (fake ~1 ms).
@@ -157,6 +161,11 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
     }
     // Fallback when ICMP sockets are refused. Android's toybox ping takes the wait as `-W` (`-t` is TTL there).
     let output = if cfg!(target_os = "android") {
+        // The system `ping` can't be kept out of the VPN, where the tun stack answers locally.
+        #[cfg(target_os = "android")]
+        if crate::android::protect(-1) != crate::android::Protect::NoVpn {
+            return -1;
+        }
         Command::new("/system/bin/ping").args(["-c", "1", "-W", "2", host]).output()
     } else {
         if tunnel_active() && physical_bind_index().is_none() {
@@ -220,6 +229,10 @@ pub(super) fn tcp_connect_addr(addr: SocketAddr, timeout: Duration, bind_index: 
     let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
     let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
     let loopback = addr.ip().is_loopback();
+    #[cfg(target_os = "android")]
+    if !loopback && !leave_android_vpn(&socket) {
+        return Err(std::io::Error::new(std::io::ErrorKind::Other, "refusing tun-local ping"));
+    }
     if let (Some(idx), false) = (bind_index, loopback) {
         bind_socket_iface(&socket, addr.is_ipv4(), idx)?;
     } else if bind_index.is_none() && !loopback && crate::platform::is_tunnel_iface(&crate::platform::status().iface) {
@@ -227,6 +240,13 @@ pub(super) fn tcp_connect_addr(addr: SocketAddr, timeout: Duration, bind_index: 
     }
     socket.connect_timeout(&addr.into(), timeout)?;
     Ok(socket.into())
+}
+
+/// Android: whether `socket` may measure: it was taken out of the app's own VPN, or no VPN runs.
+#[cfg(target_os = "android")]
+fn leave_android_vpn(socket: &socket2::Socket) -> bool {
+    use std::os::unix::io::AsRawFd;
+    crate::android::protect(socket.as_raw_fd()) != crate::android::Protect::Failed
 }
 
 /// Android has no IP_BOUND_IF: the app keeps probes off the tunnel with `VpnService.protect` instead.

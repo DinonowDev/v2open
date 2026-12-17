@@ -153,11 +153,15 @@ final class MenuBarCenter: NSObject, NSMenuDelegate {
             disabled(menu, "↑ \(up)    ↓ \(down)")
         } else if phase == "connecting" {
             disabled(menu, model.t("connecting"))
+        } else if phase == "reconnecting" {
+            // The tunnel dropped and the core is restarting it (see `auto_reconnect`).
+            disabled(menu, model.t("menuReconnecting"))
         } else {
             disabled(menu, model.t("menuDisconnected"))
         }
 
-        if connected {
+        if connected || phase == "reconnecting" {
+            // While reconnecting, Disconnect stops the retries.
             add(menu, model.t("disconnect")) { model.disconnectTunnel() }
         } else if phase != "connecting" {
             add(menu, model.t("connect")) { model.connectTunnel() }

@@ -27,6 +27,7 @@ object Tunnel {
         message == PERMISSION_DENIED -> text(context, "vpnPermissionDenied")
         message == INTERFACE_FAILED -> text(context, "vpnInterfaceFailed")
         message == NO_PROFILE -> text(context, "none")
+        message == START_TIMEOUT -> text(context, "connectTimedOut")
         else -> message
     }
 
@@ -34,6 +35,8 @@ object Tunnel {
     const val INTERFACE_FAILED = "android: the VPN interface could not be created"
     /** `mobile_config` with no selected config (native/core/src/app/mobile.rs). */
     const val NO_PROFILE = "no profile"
+    /** [BoxVpnService] gave up on a sing-box start that never finished. */
+    const val START_TIMEOUT = "android: the tunnel did not start in time"
 
     data class Plan(val path: String, val title: String, val id: String)
 

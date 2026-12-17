@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   apk:
+    # Tier promotion PRs (dev -> stage, stage -> production) carry code already tested on dev; skip.
+    if: ${{ !(github.event_name == 'pull_request' && ((github.head_ref == 'dev' && github.base_ref == 'stage') || (github.head_ref == 'stage' && github.base_ref == 'production'))) }}
     name: Android APKs
     runs-on: macos-latest
     timeout-minutes: 90

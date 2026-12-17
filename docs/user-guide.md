@@ -31,6 +31,11 @@ Subpages are pushed on `Model.stack` (back button pops). A fixed connect button 
 
 - Connect uses the selected profile (`selected_id`). With **Auto connect to best** it calls `pick_best` first. With **Smart Connect** it can rotate using `smart_strategy` (`winner` or `urltest`).
 - `legacy_slider` restores slide-to-connect instead of the power button.
+- Android: while the button says **Connecting**, tap it (or the slider, the tile or the widget) to cancel. An attempt that takes too long stops by itself with **Connecting took too long and was stopped**: 60 s to build the config (including **Auto connect to best**), then 45 s for the tunnel to start. On macOS the button is disabled while connecting.
+- macOS: run one copy of V2Open at a time. Copies share their data folder, so connecting in a second copy (for example a dev build next to the installed app) replaces the first copy's tunnel, and the first copy shows **another V2Open copy took over the tunnel**. Quitting the second copy does not stop the first one's tunnel.
+- Picking another config (Configs page) while connected switches the tunnel to it on macOS and Android; with Smart Connect the tunnel keeps its own pick.
+- macOS TUN mode asks for your Mac password **once per run**: the first root action (starting the tunnel, the kill switch, a ping tunnel or OpenVPN) starts a small root helper, and later connects, switches, disconnects and kill-switch changes reuse it without asking. It stops when you quit V2Open, so the next run asks once again. (The Packet Tunnel extension, where available, asks for no password at all.)
+- Android: the VPN notification shows **Connecting · {name}** while the tunnel starts or switches and **Connected to {name}** once it is up.
 - Stats: memory, upload/download rate and totals from `tick`.
 - Stop on sleep is on by default. Persist-tunnel and reconnect-after-wake are off by default.
 - The menu bar icon is on by default. It connects, disconnects, and switches servers. **Quit V2Open** is in that menu. With the icon on, closing the window does not quit.
@@ -51,7 +56,7 @@ Import menu:
 | File (JSON, links, Clash YAML, `.ovpn`, `.npvt`, `.npvs`, `.v2box`) | `import` / `import_package` / `import_backup` |
 | OpenVPN (`.ovpn`, several at once) | files next to the config are inlined by `OvpnFile`, then `import` |
 
-Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename_group`), pin (`pin_group`), lock (`lock_group` / `unlock_group`), export (`export_group`, `share_locked`).
+Groups can have a URL (`set_group_url`, `update_group`), a display name (`rename_group`; a name you set is kept when the subscription refreshes, instead of the panel's title), and a refresh keeps the selected config and each config's ping results; pin (`pin_group`), lock (`lock_group` / `unlock_group`), export (`export_group`, `share_locked`).
 
 **Share** (on each group row) opens a menu: **Copy subscription link** (groups with a URL), **Copy all links** (the configs from the last update), **Export group** (links as a `.txt`), and **Export original file** for every file imported into that group, saved byte-for-byte so another app can import it (`group_share`, `save_group_file`). Locked groups must be unlocked first.
 
@@ -124,6 +129,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `reconnect_after_wake` | `false` | Connect after wake |
 | `fake_dns` | `false` | Fake DNS: answers DNS inside the tunnel with fake IPs so sites resolve through the proxy (Mac and Android: Advanced) |
 | `kill_switch` | `false` | Mac: block traffic if the tunnel drops (`strict_route`). Android uses the system's Always-on VPN + Block connections without VPN instead; Advanced → Kill switch opens that screen |
+| `auto_reconnect` | `true` | Mac: when sing-box stops by itself (not Disconnect, sleep or On Demand), reconnect at once and then after 5, 10, 20, 40 and 60 s; after 5 failed tries it shows **the tunnel stopped unexpectedly** with sing-box's last word from `core.log` (the TUN supervisor now writes `v2open: sing-box exited by itself (status N)`, 128+N meaning signal N). Meanwhile Home shows the try and the menu bar **Reconnecting…** with **Disconnect** to stop. No password prompt (the root helper is still running). With the kill switch on, its own reconnect-or-block applies instead. Not on Android: sing-box runs inside the app's VPN service there, which only Android or the user stops. No UI toggle yet (`set`). |
 | `mux_enabled` | `false` | Mux |
 | `mux_concurrency` | `8` | Mux streams |
 | `send_hwid` | `false` | Send `X-HWID` when refreshing subscription URLs (Hiddify / Marzban panels) |
@@ -229,6 +235,10 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 ## Speed test
 
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
+
+Ping is the fastest of four requests after a warm-up request that opens the connection (not counted); jitter is the average difference between consecutive requests. Download tries the next test file or proxy when one stalls (6 s without data) and gives up after 30 s in all, so it never sits on 0.
+
+Config pings always measure the server itself, outside V2Open's own tunnel (macOS: bound to the physical interface; Android: `VpnService.protect`). A config whose server can't be reached shows a timeout, not a few ms.
 
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
 

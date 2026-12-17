@@ -61,6 +61,41 @@ pub(super) fn fetch_group(url: &str, agent: &FetchAgent) -> Result<GroupFetch, S
     })
 }
 
+/// The group's profiles after a refresh. A config that is still there keeps its id (so the
+/// selection, Smart Connect's pick and pinned rows survive a refresh, which runs at every app
+/// launch), its ping and speed results and its lock; it is matched by link, then by protocol,
+/// address, port and name (servers often rotate a UUID or path). Duplicate links are dropped.
+pub(crate) fn refreshed_profiles(old: &[Value], nodes: Vec<Value>) -> Vec<Value> {
+    let key = |p: &Value| {
+        let s = |k: &str| p[k].as_str().map(str::to_string).unwrap_or_else(|| p[k].to_string());
+        format!("{}|{}|{}|{}", s("protocol"), s("address"), s("port"), s("remark"))
+    };
+    let mut used = std::collections::HashSet::new();
+    let mut out: Vec<Value> = Vec::new();
+    for node in nodes {
+        let mut profile = super::new_profile(node);
+        let link = profile["link"].as_str().unwrap_or("").to_string();
+        if !link.is_empty() && out.iter().any(|p| p["link"].as_str() == Some(link.as_str())) {
+            continue;
+        }
+        let same = old
+            .iter()
+            .enumerate()
+            .find(|(i, p)| !used.contains(i) && !link.is_empty() && p["link"].as_str() == Some(link.as_str()))
+            .or_else(|| old.iter().enumerate().find(|(i, p)| !used.contains(i) && key(p) == key(&profile)));
+        if let Some((i, prev)) = same {
+            used.insert(i);
+            for field in ["id", "ping", "download_bps", "upload_bps", "locked", "created_at"] {
+                if !prev[field].is_null() {
+                    profile[field] = prev[field].clone();
+                }
+            }
+        }
+        out.push(profile);
+    }
+    out
+}
+
 /// Links a subscription server sends in its headers (user page, support, new address) are kept
 /// only when they are web links: the apps open them, and `smb://` or `file://` would not be safe.
 pub(crate) fn web_url(url: &str) -> bool {
@@ -193,11 +228,21 @@ impl Core {
         if nodes.is_empty() {
             return Err("the group url did not include any configs".into());
         }
+        let selected = self.settings["selected_id"].as_str().unwrap_or("").to_string();
+        let mut keep_selected = None;
         if let Some(group) = self.groups.iter_mut().find(|g| g["id"].as_str() == Some(group_id)) {
-            group["profiles"] = json!([]);
+            let old = group["profiles"].as_array().cloned().unwrap_or_default();
+            let fresh = refreshed_profiles(&old, nodes);
+            let had_selected = old.iter().any(|p| p["id"].as_str() == Some(selected.as_str()));
+            if had_selected && !fresh.iter().any(|p| p["id"].as_str() == Some(selected.as_str())) {
+                // The selected config left the subscription: stay on this group instead of
+                // leaving nothing selected ("no config selected" at the next Connect).
+                keep_selected = fresh.first().and_then(|p| p["id"].as_str()).map(str::to_string);
+            }
+            group["profiles"] = json!(fresh);
             group["updated_at"] = json!(now());
             group["kind"] = json!("remote");
-            if !fetch.title.is_empty() {
+            if !fetch.title.is_empty() && !group["custom_name"].as_bool().unwrap_or(false) {
                 group["name"] = json!(fetch.title.clone());
             }
             if !fetch.announce.is_empty() {
@@ -227,10 +272,11 @@ impl Core {
                 group["support_url"] = json!(fetch.support_url.clone());
             }
         }
-        self.save();
-        for node in nodes {
-            self.insert_profile(group_id, node);
+        if let Some(id) = keep_selected {
+            self.settings["selected_id"] = json!(id);
         }
+        // One write for the whole refresh (it used to write the library once per config).
+        self.save();
         Ok(())
     }
 
@@ -283,6 +329,8 @@ impl Core {
             return Err("group not found".into());
         };
         group["name"] = json!(name);
+        // A refresh no longer puts the server's `profile-title` back over the user's name.
+        group["custom_name"] = json!(true);
         group["updated_at"] = json!(now());
         self.save();
         Ok(())

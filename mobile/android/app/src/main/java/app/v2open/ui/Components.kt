@@ -1,5 +1,7 @@
 package app.v2open.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -219,7 +221,7 @@ fun TabStrip(model: Model, modifier: Modifier = Modifier, power: Boolean = false
         exit = scaleOut(targetScale = 0.6f) + fadeOut(),
     ) {
         PowerConnectButton(
-            model, model.runtimeConnected, model.connecting || model.runtimePhase == "connecting",
+            model, model.runtimeConnected, model.showConnecting,
             tabBar = true, modifier = Modifier.fillMaxHeight().aspectRatio(1f),
         ) { model.toggleConnection() }
     }
@@ -254,7 +256,9 @@ fun PowerConnectButton(
                 .clip(CircleShape)
                 .background(Brush.radialGradient(if (connected) listOf(C.accent, C.accentDeep) else listOf(C.powerOffTop, C.powerOffBottom)))
                 .border(1.dp, (if (connected) C.lime else C.overlay).copy(alpha = if (connected) 0.25f else 0.08f), CircleShape)
-                .quietClick(enabled = !connecting, onClick = onClick),
+                // Tappable while connecting too: the tap cancels the attempt.
+                .quietClick(onClick = onClick)
+                .then(if (connecting) Modifier.semantics { contentDescription = model.t("cancel") } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (connecting) CircularProgressIndicator(color = glyphColor, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -275,7 +279,10 @@ fun PowerConnectButton(
     val rings = if (dock) 0 else 3
     val glyph = if (connected || !light) Color.White else C.text
     Column(
-        Modifier.quietClick(enabled = !connecting, onClick = onClick),
+        // Tappable while connecting too: the tap cancels the attempt (the Mac disables it instead,
+        // since its `connect` holds the core until it ends).
+        Modifier.quietClick(onClick = onClick)
+            .then(if (connecting) Modifier.semantics(mergeDescendants = true) { contentDescription = model.t("cancel") } else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact || dock) 0.dp else 10.dp),
     ) {
@@ -313,6 +320,7 @@ fun PowerConnectButton(
                 },
                 size = 15, weight = FontWeight.SemiBold, color = if (connected) C.lime else C.muted,
             )
+            if (connecting) Mix(model.t("tapToCancel"), size = 12, color = C.muted)
         }
     }
 }

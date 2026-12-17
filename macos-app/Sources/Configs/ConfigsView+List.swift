@@ -169,8 +169,14 @@ extension ConfigsView {
                     .padding(.trailing, 10)
 
                 Button {
+                    let current = model.settings["selected_id"] as? String ?? ""
+                    let connected = model.runtime["connected"] as? Bool == true
+                    let smart = model.runtime["smart"] as? Bool == true
                     _ = model.call("select", ["id": pid])
                     model.refresh()
+                    if SelectSwitch.shouldSwitch(connected: connected, smart: smart, current: current, picked: pid) {
+                        model.connectTunnel(id: pid)
+                    }
                 } label: {
                     HStack(spacing: 10) {
                         Text(protocolBadge(proto))

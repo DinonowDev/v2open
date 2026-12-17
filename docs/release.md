@@ -29,6 +29,8 @@ git push origin "vX.Y.Z"
    The same run's **Android** job runs `mobile/android/build-release.sh` and attaches `V2Open-{version}-build{N}-android-arm64-v8a.apk`, `…-armeabi-v7a.apk`, `…-x86_64.apk` and `…-universal.apk` (skipped, with a warning, when the Android signing secrets are not set).
 10. Smoke-test About → version plate matches `x.y.z (build)`, on the Mac and on an Android phone.
 
+CI and Android skip the tier promotion PRs (`dev` → `stage`, `stage` → `production`): that code already ran on `dev`, and the push to `production` runs both again. A newer push to the same PR or branch cancels the older run.
+
 After every push to `production`, CI uploads **`V2Open-macos-arm64`** and **`V2Open-macos-x86_64`** zip artifacts, and the [Android workflow](../.github/workflows/android.yml) uploads **`V2Open-android`** (the four APKs and the signing report), each kept 14 days. Run the Android workflow by hand (**Actions → Android → Run workflow**) to get APKs from any branch; only `production` builds use the release key.
 
 The README download banner (`docs/screenshots/download-cta*.png`) shows the Mac and Android home screens; after you replace `docs/screenshots/home.png` or `android-home.png`, regenerate it with `python3 scripts/render-download-cta.py` (needs Pillow).

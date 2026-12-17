@@ -34,7 +34,7 @@ fun HomeScreen(model: Model) {
     // Only values that change on connect / disconnect are read here; the speeds (every second)
     // are read inside the stats and the config card, so the whole page no longer recomposes.
     val connected = model.runtimeConnected
-    val connecting = model.connecting || model.runtimePhase == "connecting"
+    val connecting = model.showConnecting
     val profile = model.selectedProfile
     // Fills the screen like the Mac window, but scrolls when the screen is short (landscape, large
     // font): the column is never shorter than what the button, card and stats need.
@@ -112,7 +112,7 @@ private fun SmartConnectRow(model: Model) {
 @Composable
 fun SelectedConfigCard(model: Model, profile: JSONObject, showPower: Boolean = false) {
     val runtime = model.runtime
-    val connected = runtime.optBoolean("connected")
+    val connected = model.runtimeConnected
     val ping = profile.optInt("ping", -1)
     val proto = profile.optString("protocol").uppercase()
     val address = profile.optString("address")
@@ -145,7 +145,7 @@ fun SelectedConfigCard(model: Model, profile: JSONObject, showPower: Boolean = f
                 SpeedLine(Icons.Filled.ArrowUpward, formatBps(runtime.optLong("upload_speed")))
             }
             if (showPower) {
-                val connecting = model.connecting || runtime.optString("phase") == "connecting"
+                val connecting = model.showConnecting
                 PowerConnectButton(model, connected, connecting, dock = true) { model.toggleConnection() }
             }
         }
@@ -211,12 +211,14 @@ private fun ConnectSlider(model: Model, connected: Boolean, connecting: Boolean,
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(56.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-            .background(if (connected) C.lime.copy(alpha = 0.22f) else C.fieldFill),
+            .background(if (connected) C.lime.copy(alpha = 0.22f) else C.fieldFill)
+            // While connecting the knob can't be dragged; a tap anywhere cancels instead.
+            .then(if (connecting) Modifier.quietClick(onClick = action) else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         val travel = with(density) { (maxWidth - 56.dp).toPx() }.coerceAtLeast(1f)
         Mix(
-            model.t(if (connecting) "connecting" else if (connected) "slideOff" else "slideOn"),
+            if (connecting) model.t("connecting") + " · " + model.t("tapToCancel") else model.t(if (connected) "slideOff" else "slideOn"),
             size = 13, weight = FontWeight.SemiBold, color = C.muted,
             modifier = Modifier.align(Alignment.Center),
         )

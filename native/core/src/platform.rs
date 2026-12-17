@@ -204,7 +204,11 @@ pub fn bash_detach_script(bin: &std::path::Path, args: &[&str], log: &std::path:
 
 /// Root tunnel that exits when `watch_pid` dies or `hold` is removed.
 /// Closing the app, including a force quit, deletes the tunnel without a second password prompt.
-pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path, watch_pid: u32, hold: &std::path::Path) -> String {
+/// The supervisor keeps sing-box running while `hold` holds `token`. A newer start writes its own
+/// token there: the old supervisor then stops its sing-box but leaves the new start's hold, pid
+/// file and xray bridges alone (it used to delete them, and the new tunnel stopped seconds later
+/// with "the tunnel stopped unexpectedly").
+pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path, watch_pid: u32, hold: &std::path::Path, token: &str) -> String {
     let mut exec = sh_path(bin);
     for arg in args {
         exec.push(' ');
@@ -213,7 +217,7 @@ pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::p
     let support = hold.parent().unwrap_or(std::path::Path::new("."));
     // `reload_routing` drops this file to make the running sing-box re-read its config (SIGHUP).
     let reload = sh_path(&support.join("core.reload"));
-    let (bin, log, pidfile, hold, support) = (sh_path(bin), sh_path(log), sh_path(pidfile), sh_path(hold), sh_path(support));
+    let (bin, log, pidfile, hold, support, token) = (sh_path(bin), sh_path(log), sh_path(pidfile), sh_path(hold), sh_path(support), sh_quote(token));
     format!(
         r#"#!/bin/bash
 export NO_COLOR=1 CLICOLOR=0 TERM=dumb
@@ -224,6 +228,12 @@ HOLD={hold}
 APP_PID={watch_pid}
 SUPPORT={support}
 RELOAD={reload}
+TOKEN={token}
+ours() {{
+  local cur=""
+  IFS= read -r cur < "$HOLD" 2>/dev/null
+  [ "$cur" = "$TOKEN" ]
+}}
 stop_one() {{
   local pid="$1"
   [ -n "$pid" ] || return 0
@@ -248,7 +258,7 @@ fi
   {exec} >>"$LOG" 2>&1 &
   SB=$!
   echo "$SB" > "$PIDFILE"
-  while kill -0 "$APP_PID" 2>/dev/null && kill -0 "$SB" 2>/dev/null && [ -f "$HOLD" ]; do
+  while kill -0 "$APP_PID" 2>/dev/null && kill -0 "$SB" 2>/dev/null && ours; do
     if [ -f "$RELOAD" ]; then
       rm -f "$RELOAD"
       kill -HUP "$SB" 2>/dev/null || true
@@ -256,11 +266,22 @@ fi
     sleep 0.5
   done
   stop_one "$SB"
-  pkill -f "$SUPPORT/xray-" 2>/dev/null || true
-  rm -f "$PIDFILE" "$HOLD"
+  # The app died: nobody else stops its xray bridges. Otherwise the core stops its own, and a
+  # reconnect may already have started new ones.
+  kill -0 "$APP_PID" 2>/dev/null || pkill -f "$SUPPORT/xray-" 2>/dev/null || true
+  # A newer start's token in the hold: its pid file and hold are not ours to touch.
+  CUR=""
+  IFS= read -r CUR < "$HOLD" 2>/dev/null
+  if [ -z "$CUR" ] || [ "$CUR" = "$TOKEN" ]; then
+    rm -f "$HOLD"
+    CUR=""
+    IFS= read -r CUR < "$PIDFILE" 2>/dev/null
+    [ "$CUR" = "$SB" ] && rm -f "$PIDFILE"
+  fi
 ) >/dev/null 2>&1 &
 disown || true
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+# Up to 8 s for sing-box to come up (a slow or busy Mac took longer than the old 3 s).
+for _ in $(seq 1 80); do
   PID=$(tr -d '[:space:]' < "$PIDFILE" 2>/dev/null || true)
   if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
     exit 0
@@ -293,6 +314,7 @@ mod tests {
             std::path::Path::new("/tmp/v2 open/core.pid"),
             1,
             std::path::Path::new("/tmp/v2 open/core.hold"),
+            "tok'en",
         );
         std::fs::write(&path, &script).unwrap();
         let status = Command::new("bash").arg("-n").arg(&path).status().unwrap();
@@ -333,7 +355,7 @@ mod tests {
         let hold = dir.join("core.hold");
         std::fs::write(&hold, b"1").unwrap();
         let cfg_s = cfg.display().to_string();
-        let script = bash_supervised_script(&singbox, &["run", "-c", &cfg_s], &dir.join("core.log"), &dir.join("core.pid"), std::process::id(), &hold);
+        let script = bash_supervised_script(&singbox, &["run", "-c", &cfg_s], &dir.join("core.log"), &dir.join("core.pid"), std::process::id(), &hold, "1");
         let path = dir.join("tun.sh");
         std::fs::write(&path, script).unwrap();
         assert!(Command::new("bash").arg(&path).status().unwrap().success(), "supervisor started sing-box");
@@ -349,6 +371,47 @@ mod tests {
 
         std::fs::remove_file(&hold).unwrap();
         assert!(wait_until(|| !listening(second)), "removing the hold stops sing-box");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Reconnecting (another config) starts a new supervisor over the same hold and pid file. The
+    /// old one must stop only its own sing-box: it used to delete the new hold and pid file, and
+    /// the new tunnel died a moment later ("the tunnel stopped unexpectedly").
+    #[test]
+    fn a_new_start_survives_the_old_supervisor() {
+        let Some(singbox) = crate::app::locate_core() else {
+            eprintln!("skip: no bundled sing-box");
+            return;
+        };
+        let port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let (first, second) = (port(), port());
+        let dir = std::env::temp_dir().join(format!("v2open-switch-{}-{}", std::process::id(), first));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = |p: u16| format!(r#"{{"log":{{"level":"info"}},"inbounds":[{{"type":"mixed","listen":"127.0.0.1","listen_port":{p}}}]}}"#);
+        let (hold, pidfile, log) = (dir.join("core.hold"), dir.join("core.pid"), dir.join("core.log"));
+        let start = |n: u16, token: &str| {
+            let cfg = dir.join(format!("config-{n}.json"));
+            std::fs::write(&cfg, config(n)).unwrap();
+            std::fs::write(&hold, token).unwrap();
+            let cfg_s = cfg.display().to_string();
+            let path = dir.join(format!("tun-{n}.sh"));
+            std::fs::write(&path, bash_supervised_script(&singbox, &["run", "-c", &cfg_s], &log, &pidfile, std::process::id(), &hold, token)).unwrap();
+            assert!(Command::new("bash").arg(&path).status().unwrap().success(), "supervisor {token} started");
+        };
+        start(first, "a");
+        assert!(wait_until(|| listening(first)), "first tunnel is up");
+        start(second, "b");
+        assert!(wait_until(|| listening(second)), "second tunnel is up");
+        assert!(wait_until(|| !listening(first)), "the old sing-box was stopped");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(listening(second), "the old supervisor must not stop the new tunnel");
+        assert_eq!(std::fs::read_to_string(&hold).unwrap(), "b", "the new hold is kept");
+        let pid: u32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        assert!(alive(pid), "the pid file names the live sing-box");
+
+        std::fs::write(&hold, "someone-else").unwrap();
+        assert!(wait_until(|| !listening(second)), "a hold that is no longer ours stops the tunnel");
+        assert_eq!(std::fs::read_to_string(&hold).unwrap(), "someone-else", "and is left alone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

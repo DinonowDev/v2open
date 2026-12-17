@@ -114,6 +114,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 connectId = intent.getStringExtra(EXTRA_ID).orEmpty()
                 userStop = false
                 stopping = false
+                // A switch or reload while connected: the old speed updater must not post the old
+                // notification (or speeds) over the new start.
+                stopTraffic()
                 val mine = ++session
                 goForeground(title)
                 setState(VpnStatus.Starting)
@@ -179,6 +182,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             if (session != mine) return
             setState(VpnStatus.Started)
+            // Connecting → Connected to {name} now, not at the first speed update (which never
+            // comes while the screen is off).
+            main.post { if (session == mine && !stopping) notifyForeground(null) }
             startTraffic()
         } catch (e: Throwable) {
             if (session == mine) fail(e)
@@ -238,8 +244,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun shutdown(keepStatus: Boolean = false) {
         session++
         stopping = true
-        traffic?.interrupt()
-        traffic = null
+        stopTraffic()
         if (!keepStatus) setState(VpnStatus.Stopped)
         removeNotification()
         val mine = session
@@ -276,8 +281,13 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
      * Speeds in the notification every 2 s, from the core's light `traffic` call. Skipped while
      * the screen is off: nobody sees the notification then, and it woke the core all night.
      */
-    private fun startTraffic() {
+    private fun stopTraffic() {
         traffic?.interrupt()
+        traffic = null
+    }
+
+    private fun startTraffic() {
+        stopTraffic()
         val power = getSystemService(android.os.PowerManager::class.java)
         traffic = Thread({
             try {
@@ -287,7 +297,10 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     val data = V2Core.rpc("traffic").optJSONObject("data") ?: continue
                     if (!data.optBoolean("connected")) continue
                     val line = "↓ ${app.v2open.ui.formatBps(data.optLong("download_speed"))}   ↑ ${app.v2open.ui.formatBps(data.optLong("upload_speed"))}"
-                    main.post { if (traffic != null && !stopping) notifyForeground(line) }
+                    val me = Thread.currentThread()
+                    // Only the current updater of a running tunnel: a stale one would show old speeds
+                    // (or Connected) over a new start.
+                    main.post { if (traffic === me && !stopping && VpnState.status.value == VpnStatus.Started) notifyForeground(line) }
                 }
             } catch (_: InterruptedException) {}
         }, "vpn-traffic").apply { isDaemon = true; start() }
@@ -296,8 +309,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun onDestroy() {
         session++
         stopping = true
-        traffic?.interrupt()
-        traffic = null
+        stopTraffic()
         removeNotification()
         // Closing sing-box can take seconds; on the main thread it froze the app (and could ANR).
         if (server != null || tun != null) Thread({ closeServer(); runCatching { V2Core.rpc("disconnect") } }, "libbox-stop").start()
@@ -315,8 +327,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setContentTitle("V2Open")
-            // The Mac menu bar's "Connected to {name}" / "Connecting".
-            .setContentText(if (title.isEmpty()) Tunnel.text(this, "connecting") else Tunnel.text(this, "menuConnectedTo", mapOf("name" to title)))
+            // The Mac menu bar's "Connected to {name}" / "Connecting": from the tunnel's real state,
+            // so a start (or a switch to another config) never shows Connected before it is.
+            .setContentText(notificationText(VpnState.status.value == VpnStatus.Started, title) { key, args -> Tunnel.text(this, key, args) })
             .apply { if (speeds != null) setSubText(speeds) }
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, Tunnel.text(this, "disconnect"), stop).build())
@@ -325,7 +338,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             .build()
     }
 
-    private fun notifyForeground(speeds: String) {
+    private fun notifyForeground(speeds: String?) {
         if (stopping) return
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(speeds)) }
     }

@@ -46,6 +46,31 @@ pub fn adapt_all(profiles: &[Value], singbox: &Path, work: &Path, settings: &Val
     Ok((out, running))
 }
 
+/// Error of [`root_script`] when the admin prompt was cancelled.
+#[cfg(target_os = "macos")]
+const ROOT_DENIED: &str = crate::elevate::DENIED;
+#[cfg(not(target_os = "macos"))]
+const ROOT_DENIED: &str = "admin permission was denied";
+
+/// Runs a helper's start script as root (one admin prompt per run, see `elevate`). Errors with the
+/// script's stderr when it fails.
+fn root_script(script: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = crate::elevate::run(&format!("bash {}", crate::platform::sh_path(script)))?;
+        if out.success() {
+            return Ok(());
+        }
+        let err = out.stderr.trim();
+        Err(if err.is_empty() { format!("{} failed", script.display()) } else { err.to_string() })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = script;
+        Err(ROOT_DENIED.into())
+    }
+}
+
 pub fn stop(running: &mut Running) {
     for hold in running.holds.drain(..) {
         let _ = fs::remove_file(hold);
@@ -58,7 +83,8 @@ pub fn stop(running: &mut Running) {
         let _ = child.wait();
     }
     for pid in running.elevated.drain(..) {
-        let _ = Command::new("osascript").arg("-e").arg(format!("do shell script \"kill {pid}\" with administrator privileges with prompt \"V2Open needs permission to stop the ping tunnel.\"")).status();
+        #[cfg(target_os = "macos")]
+        let _ = crate::elevate::run(&format!("kill {pid}"));
     }
     running.children.clear();
     running.stops.clear();
@@ -386,11 +412,10 @@ fn ping(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running)
     );
     fs::write(&script, body).map_err(|e| e.to_string())?;
     let _ = Command::new("chmod").arg("+x").arg(&script).status();
-    let osa = crate::platform::osa_run_bash_script(&script, "V2Open needs permission for the ping tunnel.");
-    let result = Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
-    if !result.status.success() {
-        let err = String::from_utf8_lossy(&result.stderr);
-        return Err(if err.trim().is_empty() { "ping tunnel permission was denied".into() } else { err.trim().to_string() });
+    match root_script(&script) {
+        Err(err) if err == ROOT_DENIED => return Err("ping tunnel permission was denied".into()),
+        Err(err) => return Err(err),
+        Ok(_) => {}
     }
     thread::sleep(Duration::from_millis(400));
     let pid = fs::read_to_string(&pidfile).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
@@ -499,15 +524,15 @@ fn openvpn(profile: &Value, singbox: &Path, base: &Path) -> Result<(Value, Runni
     let body = openvpn_script(&bin, &conf, &log, &pidfile, &ready, &hold, &auth, &hosts, &phys, std::process::id());
     fs::write(&script, body).map_err(|e| e.to_string())?;
     let _ = Command::new("chmod").arg("+x").arg(&script).status();
-    let osa = crate::platform::osa_run_bash_script(&script, "V2Open needs permission to start OpenVPN.");
-    let result = Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
+    let result = root_script(&script);
     let fail = |msg: String| {
         let _ = fs::remove_file(&hold);
         Err(msg)
     };
-    if !result.status.success() {
-        let err = String::from_utf8_lossy(&result.stderr);
-        return fail(if err.trim().is_empty() { "OpenVPN permission was denied".into() } else { err.trim().to_string() });
+    match result {
+        Err(err) if err == ROOT_DENIED => return fail("OpenVPN permission was denied".into()),
+        Err(err) => return fail(err),
+        Ok(_) => {}
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(45);
     let device = loop {

@@ -134,7 +134,7 @@ private fun groupLabel(group: JSONObject): String {
 
 @Composable
 private fun HeroCard(model: Model, ssid: String) {
-    val connected = model.runtime.optBoolean("connected")
+    val connected = model.runtimeConnected
     val tint = if (connected) C.green else C.cyan
     SettingsCard {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

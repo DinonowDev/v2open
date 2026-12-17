@@ -107,6 +107,9 @@ pub struct Core {
     bridges: crate::sidecar::Running,
     unlocked: HashSet<String>,
     hold_routes: bool,
+    /// What our TUN start wrote to `core.hold` (see `platform::bash_supervised_script`); empty
+    /// before the first TUN start.
+    hold_token: String,
     /// A background scheduler job (geo/group auto update) is running outside the lock.
     scheduler_busy: bool,
     /// When the library was last written, and whether ping results still wait for a write
@@ -184,6 +187,32 @@ static ID_SEQ: AtomicU64 = AtomicU64::new(0);
 /// just killed and reaped, and not when it is already gone (avoids "kill: No such process").
 fn needs_kill(pid: u32, reaped: Option<u32>, alive: impl Fn(u32) -> bool) -> bool {
     pid > 0 && reaped != Some(pid) && alive(pid)
+}
+
+/// `runtime.error` when the TUN core died because another V2Open copy sharing the data folder
+/// (e.g. the installed app and a dev build) started its own tunnel in its place.
+pub const TUNNEL_TAKEN_OVER: &str = "another V2Open copy took over the tunnel";
+
+/// The sing-box pid the TUN supervisor wrote to `core.pid` (0 when missing or unreadable).
+fn tunnel_pidfile_pid(dir: &Path) -> u32 {
+    fs::read_to_string(dir.join("core.pid")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Whether this core may delete `core.hold` (which stops the TUN supervisor). The data folder can
+/// be shared by two V2Open copies; deleting the hold of the other copy's live tunnel kills it.
+/// Allowed when no live tunnel is recorded, or the recorded one is ours.
+fn may_release_hold(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
+    file_pid == 0 || (own_pid > 0 && file_pid == own_pid) || !alive(file_pid)
+}
+
+/// [`may_release_hold`], or the hold holds our own start's token (`core.hold`'s content).
+fn hold_releasable(content: &str, own_token: &str, own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
+    (!own_token.is_empty() && content.trim() == own_token) || may_release_hold(own_pid, file_pid, alive)
+}
+
+/// Whether our dead TUN core was replaced by another copy's live one (see `TUNNEL_TAKEN_OVER`).
+fn tunnel_taken_over(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
+    own_pid > 0 && file_pid > 0 && file_pid != own_pid && alive(file_pid)
 }
 
 fn id() -> String {
@@ -367,6 +396,7 @@ impl Core {
             bridges: crate::sidecar::Running { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() },
             unlocked: HashSet::new(),
             hold_routes: false,
+            hold_token: String::new(),
             scheduler_busy: false,
             last_save: std::cell::Cell::new(None),
             save_pending: std::cell::Cell::new(false),
@@ -2394,20 +2424,32 @@ impl Core {
             let script = dir.join("tun.sh");
             let hold = dir.join("core.hold");
             let cfg_s = cfg.display().to_string();
-            fs::write(&hold, b"1").map_err(|e| e.to_string())?;
-            let body = crate::platform::bash_supervised_script(&self.singbox, &["run", "-c", &cfg_s], &log, &pidfile, std::process::id(), &hold);
+            // Our own token: an older supervisor still stopping leaves this start's files alone.
+            self.hold_token = id();
+            fs::write(&hold, self.hold_token.as_bytes()).map_err(|e| e.to_string())?;
+            let body = crate::platform::bash_supervised_script(&self.singbox, &["run", "-c", &cfg_s], &log, &pidfile, std::process::id(), &hold, &self.hold_token);
             fs::write(&script, body).map_err(|e| e.to_string())?;
             let _ = Command::new("chmod").args(["+x"]).arg(&script).status();
-            let osa = crate::platform::osa_run_bash_script(&script, "V2Open needs permission to create the VPN tunnel.");
-            let result = Command::new("osascript").arg("-e").arg(osa).output().map_err(|e| e.to_string())?;
-            if !result.status.success() {
-                let _ = fs::remove_file(&hold);
-                let err = String::from_utf8_lossy(&result.stderr);
-                return Err(if err.trim().is_empty() { "VPN permission was denied".into() } else { err.trim().to_string() });
+            // One admin prompt per run: later starts, stops and kill-switch changes reuse it.
+            let result = crate::elevate::run(&format!("bash {}", crate::platform::sh_path(&script)));
+            let failed = match result {
+                Err(err) if err == crate::elevate::DENIED => Some("VPN permission was denied".to_string()),
+                Err(err) => Some(err),
+                // sing-box did not come up: the reason is the last line of its log.
+                Ok(out) if !out.success() => {
+                    let detail = fs::read_to_string(&log).unwrap_or_default();
+                    let last = detail.lines().rev().find(|l| !l.trim().is_empty()).map(str::to_string);
+                    Some(last.unwrap_or_else(|| if out.stderr.trim().is_empty() { "tunnel did not start".into() } else { out.stderr.trim().to_string() }))
+                }
+                Ok(_) => None,
+            };
+            if let Some(err) = failed {
+                self.release_hold();
+                return Err(err);
             }
             self.runtime.pid = fs::read_to_string(&pidfile).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
             if self.runtime.pid == 0 || !crate::platform::alive(self.runtime.pid) {
-                let _ = fs::remove_file(&hold);
+                self.release_hold();
                 let detail = fs::read_to_string(&log).unwrap_or_default();
                 let last = detail.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("tunnel did not start");
                 return Err(last.to_string());
@@ -2416,13 +2458,21 @@ impl Core {
         Ok(())
     }
 
+    /// Deletes `core.hold` unless it belongs to another V2Open copy's live tunnel (`may_release_hold`).
+    #[cfg(target_os = "macos")]
+    fn release_hold(&self) {
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        let hold = dir.join("core.hold");
+        let content = fs::read_to_string(&hold).unwrap_or_default();
+        if hold_releasable(&content, &self.hold_token, self.runtime.pid, tunnel_pidfile_pid(dir), crate::platform::alive) {
+            let _ = fs::remove_file(hold);
+        }
+    }
+
     fn disconnect(&mut self) -> Result<(), String> {
         *self.stop_traffic.lock().unwrap() = true;
         #[cfg(target_os = "macos")]
-        {
-            let dir = self.path.parent().unwrap_or(Path::new("."));
-            let _ = fs::remove_file(dir.join("core.hold"));
-        }
+        self.release_hold();
         crate::sidecar::stop(&mut self.bridges);
         let mut reaped = None;
         if let Some(mut child) = self.child.take() {
@@ -2433,15 +2483,14 @@ impl Core {
         if self.runtime.elevated && self.runtime.pid > 0 {
             #[cfg(target_os = "macos")]
             {
-                let dir = self.path.parent().unwrap_or(Path::new("."));
-                let _ = fs::remove_file(dir.join("core.hold"));
+                self.release_hold();
                 let pid = self.runtime.pid;
                 let deadline = Instant::now() + Duration::from_secs(3);
                 while crate::platform::alive(pid) && Instant::now() < deadline {
                     thread::sleep(Duration::from_millis(100));
                 }
                 if crate::platform::alive(pid) {
-                    let _ = Command::new("osascript").arg("-e").arg(format!("do shell script \"kill {}\" with administrator privileges with prompt \"V2Open needs permission to stop the VPN tunnel.\"", pid)).status();
+                    let _ = crate::elevate::run(&format!("kill {pid}"));
                 }
             }
         } else if needs_kill(self.runtime.pid, reaped, crate::platform::alive) {
@@ -2659,6 +2708,20 @@ impl Core {
         let previous = self.runtime.seen_iface.clone();
         let iface = self.runtime.net_iface.clone();
         self.runtime.seen_iface = iface.clone();
+        if self.runtime.connected
+            && self.runtime.pid > 0
+            && now().saturating_sub(self.runtime.connected_at) > 3
+            && !crate::platform::alive(self.runtime.pid)
+            && tunnel_taken_over(self.runtime.pid, tunnel_pidfile_pid(self.path.parent().unwrap_or(Path::new("."))), crate::platform::alive)
+        {
+            // Another copy owns the tunnel now: do not reconnect (that would kill it in turn).
+            self.runtime.connected = false;
+            self.runtime.pid = 0;
+            self.runtime.elevated = false;
+            self.runtime.phase = "error".into();
+            self.runtime.error = TUNNEL_TAKEN_OVER.into();
+            return Ok(false);
+        }
         if self.runtime.connected && self.settings["kill_switch"].as_bool().unwrap_or(false) && self.runtime.pid > 0 && now().saturating_sub(self.runtime.connected_at) > 3 && !crate::platform::alive(self.runtime.pid) {
             let id = self.settings["selected_id"].as_str().unwrap_or("").to_string();
             let smart = self.runtime.smart;
@@ -2970,8 +3033,7 @@ impl Core {
         #[cfg(target_os = "macos")]
         {
             let script = "route -n add -inet -blackhole 0.0.0.0/1; route -n add -inet -blackhole 128.0.0.0/1";
-            let osa = format!("do shell script \"{script}\" with administrator privileges with prompt \"V2Open kill switch needs permission to block traffic.\"");
-            if Command::new("osascript").arg("-e").arg(osa).status().map(|s| s.success()).unwrap_or(false) {
+            if crate::elevate::run(script).map(|out| out.success()).unwrap_or(false) {
                 self.runtime.blackhole = true;
                 // A crash leaves the routes in place; `recover` removes them at the next launch.
                 let _ = fs::write(self.support_dir().join(recover::KILL_SWITCH_MARKER), std::process::id().to_string());
@@ -2986,8 +3048,7 @@ impl Core {
         #[cfg(target_os = "macos")]
         {
             let script = "route -n delete -inet -blackhole 0.0.0.0/1; route -n delete -inet -blackhole 128.0.0.0/1";
-            let osa = format!("do shell script \"{script}\" with administrator privileges with prompt \"V2Open needs permission to remove the kill switch.\"");
-            let _ = Command::new("osascript").arg("-e").arg(osa).status();
+            let _ = crate::elevate::run(script);
         }
         let _ = fs::remove_file(self.support_dir().join(recover::KILL_SWITCH_MARKER));
         self.runtime.blackhole = false;
@@ -3378,6 +3439,55 @@ mod disconnect_kill_tests {
         assert!(!needs_kill(42, None, dead), "the process is already gone");
         assert!(needs_kill(42, None, alive), "a detached core is still running");
         assert!(needs_kill(42, Some(7), alive), "a different child was reaped");
+    }
+}
+
+#[cfg(test)]
+mod shared_hold_tests {
+    use super::{hold_releasable, may_release_hold, tunnel_pidfile_pid, tunnel_taken_over};
+
+    #[test]
+    fn our_token_releases_the_hold_even_while_the_tunnel_runs() {
+        let alive = |_: u32| true;
+        assert!(hold_releasable("tok", "tok", 0, 7, alive), "our start's hold");
+        assert!(!hold_releasable("other", "tok", 0, 7, alive), "another copy's (or start's) live tunnel");
+        assert!(!hold_releasable("tok", "", 0, 7, alive), "we never started a tunnel");
+        assert!(hold_releasable("other", "tok", 0, 7, |_| false), "stale hold");
+    }
+
+    #[test]
+    fn hold_is_released_only_for_our_or_dead_tunnel() {
+        let alive = |_: u32| true;
+        let dead = |_: u32| false;
+        assert!(may_release_hold(0, 0, alive), "no tunnel recorded");
+        assert!(may_release_hold(42, 42, alive), "our own tunnel");
+        assert!(may_release_hold(42, 7, dead), "the recorded tunnel is gone");
+        assert!(may_release_hold(0, 7, dead), "stale pidfile, we never connected");
+        assert!(!may_release_hold(0, 7, alive), "another copy's live tunnel, we never connected");
+        assert!(!may_release_hold(42, 7, alive), "another copy replaced our tunnel");
+    }
+
+    #[test]
+    fn takeover_needs_a_different_live_recorded_tunnel() {
+        let alive = |_: u32| true;
+        let dead = |_: u32| false;
+        assert!(tunnel_taken_over(42, 7, alive));
+        assert!(!tunnel_taken_over(42, 42, alive), "same pid: our tunnel");
+        assert!(!tunnel_taken_over(42, 7, dead), "nobody is running: a plain stop");
+        assert!(!tunnel_taken_over(42, 0, alive), "no pidfile");
+        assert!(!tunnel_taken_over(0, 7, alive), "we had no tunnel");
+    }
+
+    #[test]
+    fn pidfile_parse() {
+        let dir = std::env::temp_dir().join(format!("v2open-pidfile-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(tunnel_pidfile_pid(&dir), 0, "missing");
+        std::fs::write(dir.join("core.pid"), "1234\n").unwrap();
+        assert_eq!(tunnel_pidfile_pid(&dir), 1234);
+        std::fs::write(dir.join("core.pid"), "junk").unwrap();
+        assert_eq!(tunnel_pidfile_pid(&dir), 0, "unreadable");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

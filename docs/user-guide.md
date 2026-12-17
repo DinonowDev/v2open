@@ -9,7 +9,8 @@ V2Open runs on **macOS** (13+) and **Android** (8.0+). Both apps use the same co
 ## Install
 
 - **macOS** — download `V2Open-*-macos-arm64.zip` (Apple Silicon) or `…-x86_64.zip` (Intel) from [GitHub Releases](https://github.com/DinonowDev/v2open/releases/latest), unzip and move **V2Open.app** to Applications.
-- **Android** — download the APK from the same release: `V2Open-*-android-arm64-v8a.apk` for most phones, `…-armeabi-v7a.apk` for older 32-bit phones, `…-universal.apk` if unsure (`…-x86_64.apk` for emulators). Open it, allow **Install unknown apps** for the browser or file manager, then open V2Open and allow the VPN request on the first connect. Updates install over the old app because every release is signed with the same key; the app checks for them at launch and every 6 hours (`app_update_check`), notifies you, and downloads and installs the APK that matches the phone from the update banner.
+- **Android** — download the APK from the same release: `V2Open-*-android-arm64-v8a.apk` for most phones, `…-armeabi-v7a.apk` for older 32-bit phones, `…-universal.apk` if unsure (`…-x86_64.apk` for emulators). Open it, allow **Install unknown apps** for the browser or file manager, then open V2Open and allow the VPN request on the first connect. The same APK runs on **Android TV** (it shows in the TV launcher, and every control can be reached with the remote's D-pad). Updates install over the old app because every release is signed with the same key; the app checks for them at launch and every 6 hours (`app_update_check`), notifies you, and downloads and installs the APK that matches the phone from the update banner.
+- **Windows and Linux** — an early Tauri app lives in [desktop/](../desktop/README.md) (Home, Configs and basic Settings; build it from source, CI artifacts `V2Open-windows-x64` / `V2Open-linux-x64`). Proxy mode sets the Windows system proxy (registry) or GNOME's (`gsettings`); TUN mode needs the app run as administrator on Windows and asks polkit (`pkexec`) on Linux. Status and limits: [desktop/README.md](../desktop/README.md).
 - **Test builds** — every push to `production` uploads `V2Open-macos-arm64`, `V2Open-macos-x86_64` and `V2Open-android` artifacts on [Actions](https://github.com/DinonowDev/v2open/actions) (14 days, GitHub login needed).
 
 ---
@@ -129,7 +130,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `reconnect_after_wake` | `false` | Connect after wake |
 | `fake_dns` | `false` | Fake DNS: answers DNS inside the tunnel with fake IPs so sites resolve through the proxy (Mac and Android: Advanced) |
 | `kill_switch` | `false` | Mac: block traffic if the tunnel drops (`strict_route`). Android uses the system's Always-on VPN + Block connections without VPN instead; Advanced → Kill switch opens that screen |
-| `auto_reconnect` | `true` | Mac: when sing-box stops by itself (not Disconnect, sleep or On Demand), reconnect at once and then after 5, 10, 20, 40 and 60 s; after 5 failed tries it shows **the tunnel stopped unexpectedly** with sing-box's last word from `core.log` (the TUN supervisor now writes `v2open: sing-box exited by itself (status N)`, 128+N meaning signal N). Meanwhile Home shows the try and the menu bar **Reconnecting…** with **Disconnect** to stop. No password prompt (the root helper is still running). With the kill switch on, its own reconnect-or-block applies instead. Not on Android: sing-box runs inside the app's VPN service there, which only Android or the user stops. No UI toggle yet (`set`). |
+| `auto_reconnect` | `true` | Mac and Android (**Settings → Reconnect if the tunnel drops**): when sing-box stops by itself (not Disconnect, sleep or On Demand), reconnect at once and then after 5, 10, 20, 40 and 60 s; after 5 failed tries it shows **the tunnel stopped unexpectedly** with sing-box's last word from `core.log` (the TUN supervisor now writes `v2open: sing-box exited by itself (status N)`, 128+N meaning signal N). Meanwhile Home shows the try and the menu bar **Reconnecting…** with **Disconnect** to stop. No password prompt (the root helper is still running). With the kill switch on, its own reconnect-or-block applies instead. On Android the same schedule runs when libbox stops by itself or a helper (xray, DNSTT, MasterDNS, ping tunnel) dies; the tun stays open between tries so apps never go out in the clear, and the notification says **Reconnecting…**. |
 | `mux_enabled` | `false` | Mux |
 | `mux_concurrency` | `8` | Mux streams |
 | `send_hwid` | `false` | Send `X-HWID` when refreshing subscription URLs (Hiddify / Marzban panels) |
@@ -145,6 +146,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `auto_connect_best` | `false` | `pick_best` on connect (Android: also from the tile, widget and boot) |
 | `smart_connect` | `false` | Observatory-style switching |
 | `smart_strategy` | `winner` | `winner` / `urltest` |
+| `smart_use_history` | `true` | **Use connection history**: Smart Connect and **Auto connect to best server** rank configs by ping weighed with each server's recent reliability, so a fast server that keeps failing loses to a slightly slower one that works. Config rows show **Reliability N%** once a server has 3 samples (pings, connects and drops; kept in `quality.json`) |
 | `smart_interval` | `1m` | Probe cadence |
 | `smart_tolerance` | `50` | Switch hysteresis |
 | `probe_url` | gstatic generate_204 | Health URL |
@@ -273,6 +275,9 @@ This is **not** a guarantee of line speed and does not send results to the devel
 ## Tools
 
 **Settings → More**: live paths to `config.json` and `core.log`, shortcuts into logs/diagnostics/apps, catalog lock/unlock helpers.
+
+- **Clean IP scanner** (Mac and Android): tests a sample of Cloudflare edge IPs (or your own CIDR ranges) from this network: two TCP connects on the port you pick, then `/cdn-cgi/trace` on port 80 to prove the IP is a working edge and show its data centre. The 20 fastest are listed; **Use** puts one into the selected config, keeping its old domain as SNI and WebSocket/HTTP host, which is what CDN configs (WebSocket, gRPC, XHTTP behind Cloudflare) need. Probes do not go through a running tunnel.
+- **Find fragment settings** (Mac and Android): sends the selected config's TLS handshake to its server whole, then cut in 8 different ways, and shows which fragment settings get through. **Turn on with the best settings** sets `fragment_enabled`, `fragment_packets`, `fragment_length` and `fragment_interval`; reconnect to use them. Needs a TCP config with TLS or REALITY.
 
 ---
 

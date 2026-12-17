@@ -29,7 +29,6 @@ V2Open.app.bak-release-test/
 .dart_tool/
 .flutter-plugins-dependencies
 .pub/
-desktop/
 web/
 /v2open/
 macos/
@@ -38,3 +37,10 @@ binaries/linux/
 binaries/windows/
 binaries/macos-x86_64/
 bin/
+
+# Windows / Linux desktop app (Tauri): build output, fetched engines, synced UI assets
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/binaries/*
+!desktop/src-tauri/binaries/README.md
+desktop/ui/assets/

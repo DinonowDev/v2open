@@ -7,6 +7,9 @@ mod logs;
 mod mobile;
 mod offlock;
 mod ping;
+mod fragment;
+mod quality;
+mod scanner;
 mod recover;
 mod speed;
 pub(crate) use offlock::Plan;
@@ -93,6 +96,8 @@ impl Default for Runtime {
 
 pub struct Core {
     path: PathBuf,
+    /// Connection quality history per server (`quality.json`, see `app/quality.rs`).
+    quality: quality::Store,
     singbox: PathBuf,
     bundled_singbox: PathBuf,
     rules: PathBuf,
@@ -225,9 +230,9 @@ fn tunnel_taken_over(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -
 /// `runtime.error` while a dropped tunnel is being restarted (followed by the try and the error).
 pub const RECONNECTING: &str = "the tunnel stopped; reconnecting";
 /// Tries before giving up with "the tunnel stopped unexpectedly".
-const RECONNECT_MAX_TRIES: u32 = 5;
+pub(crate) const RECONNECT_MAX_TRIES: u32 = 5;
 /// A tunnel that stayed up this long after a reconnect starts a new streak of tries.
-const RECONNECT_STABLE_SECS: u64 = 120;
+pub(crate) const RECONNECT_STABLE_SECS: u64 = 120;
 
 /// Seconds before try `tries + 1` after try `tries` failed: 5, 10, 20, 40, then 60.
 pub(crate) fn reconnect_delay(tries: u32) -> u64 {
@@ -338,6 +343,7 @@ fn defaults() -> Value {
         "fake_dns": false,
         "kill_switch": false,
         "auto_reconnect": true,
+        "smart_use_history": true,
         "on_demand": false,
         "on_demand_text": "",
         "net_combiner": false,
@@ -432,6 +438,7 @@ impl Core {
         seed_geo_files(&data_dir, &singbox);
         let path = data_dir.join("library.json");
         let mut core = Self {
+            quality: quality::Store::load(&data_dir),
             path,
             singbox: bundled_singbox.clone(),
             bundled_singbox,
@@ -597,6 +604,7 @@ impl Core {
     }
 
     fn save(&self) {
+        self.quality.flush();
         self.last_save.set(Some(Instant::now()));
         self.save_pending.set(false);
         if let Some(parent) = self.path.parent() {
@@ -761,11 +769,13 @@ impl Core {
                     args["smart"].as_bool().unwrap_or(false),
                     args["group_id"].as_str().unwrap_or(""),
                 ) {
+                    self.quality_session(args["id"].as_str().unwrap_or(""), "connect_fail");
                     self.runtime.error = err.clone();
                     self.runtime.phase = "error".into();
                     self.runtime.connected = false;
                     return Err(err);
                 }
+                self.quality_session(args["id"].as_str().unwrap_or(""), "connect");
                 Ok(self.state())
             }
             "disconnect" => {
@@ -1114,6 +1124,7 @@ impl Core {
             "erase" => {
                 self.groups = vec![json!({"id": id(), "name":"Local","kind":"local","url":"","pinned":false,"expanded":true,"locked":false,"announcement":"","expire":0,"upload":0,"download":0,"total":0,"updated_at":0,"profiles":[]})];
                 self.settings["selected_id"] = json!("");
+                self.quality.clear();
                 self.save();
                 Ok(self.state())
             }
@@ -1377,7 +1388,12 @@ impl Core {
                 self.runtime.connected_at = now();
                 self.runtime.tunnel = "system".into();
                 self.runtime.error.clear();
+                // A reconnect try worked: a drop within RECONNECT_STABLE_SECS continues the streak.
+                if self.reconnect_tries > 0 {
+                    self.reconnect_ok_at = now();
+                }
                 let id = args["id"].as_str().unwrap_or("");
+                self.quality_session(id, "connect");
                 if id.is_empty() && self.runtime.smart {
                     self.runtime.profile_name = "Smart".into();
                 } else if let Some(profile) = self.find_profile(if id.is_empty() { self.settings["selected_id"].as_str().unwrap_or("") } else { id }) {
@@ -1385,6 +1401,24 @@ impl Core {
                 }
                 self.watch_traffic();
                 Ok(self.state())
+            }
+            "tunnel_dropped" => Ok(self.tunnel_dropped(args["reason"].as_str().unwrap_or(""))),
+            "tunnel_health" => Ok(self.tunnel_health()),
+            "quality" => self.quality_info(args["id"].as_str().unwrap_or("")),
+            // Split in `offlock.rs` (the probes run without the lock); this path is for completeness.
+            "scan_clean_ips" => Ok(self.scan_plan(&args)?.run()),
+            "find_fragment" => Ok(self.fragment_plan(&args)?.run()),
+            "fragment_apply" => {
+                self.fragment_apply(&args)?;
+                Ok(self.state())
+            }
+            "clean_ip_apply" => {
+                self.clean_ip_apply(args["id"].as_str().unwrap_or(""), args["ip"].as_str().unwrap_or(""))?;
+                Ok(self.state())
+            }
+            "quality_reset" => {
+                self.quality.clear();
+                Ok(json!({}))
             }
             "processes" => Ok(json!({"names": process_names()})),
             "tick" => {
@@ -2080,7 +2114,8 @@ impl Core {
                 }
             }
         }
-        profiles.sort_by(|a, b| Self::cmp_asc_metric(a["ping"].as_i64().unwrap_or(-1), b["ping"].as_i64().unwrap_or(-1)));
+        // Live pings weighed with each server's history (`smart_use_history`, app/quality.rs).
+        profiles.sort_by(|a, b| Self::cmp_asc_metric(self.ranked_ping(a), self.ranked_ping(b)));
         if profiles.iter().any(|p| p["ping"].as_i64().unwrap_or(-1) > 0) {
             profiles.retain(|p| p["ping"].as_i64().unwrap_or(-1) > 0);
         }
@@ -2438,7 +2473,7 @@ impl Core {
         let log_path = self.path.parent().unwrap_or(Path::new(".")).join("core.log");
         let log = File::create(&log_path).map_err(|e| e.to_string())?;
         let err = log.try_clone().map_err(|e| e.to_string())?;
-        let child = Command::new(&self.singbox)
+        let child = crate::platform::quiet(&mut Command::new(&self.singbox))
             .args(["run", "-c"])
             .arg(cfg)
             .stdout(Stdio::from(log))
@@ -2497,6 +2532,10 @@ impl Core {
                 return Err(last.to_string());
             }
         }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.runtime.pid = crate::desktop_os::start_tun(&self.singbox, cfg, &log, &pidfile)?;
+        }
         Ok(())
     }
 
@@ -2525,6 +2564,8 @@ impl Core {
             let _ = child.wait();
         }
         if self.runtime.elevated && self.runtime.pid > 0 {
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            crate::desktop_os::stop_tun(&self.support_dir(), self.runtime.pid);
             #[cfg(target_os = "macos")]
             {
                 self.release_hold();
@@ -2640,6 +2681,8 @@ impl Core {
         let host = "127.0.0.1";
         let socks = self.settings["socks_port"].as_u64().unwrap_or(10808).to_string();
         let http = self.settings["http_port"].as_u64().unwrap_or(10807).to_string();
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        crate::desktop_os::enable_system_proxy(&self.support_dir(), host, &socks, &http, self.settings["socks_enabled"].as_bool().unwrap_or(true), self.settings["http_enabled"].as_bool().unwrap_or(true));
         #[cfg(target_os = "macos")]
         {
             if let Ok(out) = Command::new("networksetup").arg("-listallnetworkservices").output() {
@@ -2674,6 +2717,8 @@ impl Core {
     }
 
     fn disable_proxy(&self) {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        crate::desktop_os::disable_system_proxy(&self.support_dir());
         #[cfg(target_os = "macos")]
         {
             let backup_path = self.path.parent().unwrap_or(Path::new(".")).join("proxy-backup.json");
@@ -2705,6 +2750,7 @@ impl Core {
                         families.push(family);
                     }
                     profile["family"] = json!(family);
+                    profile["reliability"] = self.reliability_of(profile);
                 }
             }
             group["families"] = json!(families);
@@ -2800,6 +2846,9 @@ impl Core {
                 self.runtime.error = format!("the tunnel stopped and the kill switch is blocking traffic: {err}");
             }
             return Ok(false);
+        }
+        if tunnel_dead {
+            self.quality_session("", "drop");
         }
         if tunnel_dead && !self.settings["kill_switch"].as_bool().unwrap_or(false) {
             self.runtime.connected = false;

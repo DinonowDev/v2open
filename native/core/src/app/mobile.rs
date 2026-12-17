@@ -117,6 +117,7 @@ fn kill_stale_xray(dir: &std::path::Path) {
         let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
         let cmdline = String::from_utf8_lossy(&cmdline);
         if HELPER_NAMES.iter().any(|name| cmdline.contains(name)) {
+            #[cfg(unix)]
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
     }
@@ -265,6 +266,59 @@ impl Core {
             "smart": profiles.len() > 1,
             "engine": self.runtime.engine,
         }))
+    }
+
+    /// `tunnel_dropped {reason?}` → `{reconnect, try, max, delay_ms, smart, error}`. A platform whose
+    /// tunnel runs outside the core (Android's libbox) reports that it stopped without a Disconnect,
+    /// or that a reconnect try failed. With `auto_reconnect` on (default) the core keeps the Mac's
+    /// streak: try at once, then after 5, 10, 20, 40, 60 s; a drop within 2 min of a reconnect
+    /// continues the streak; after 5 tries `reconnect` is false and `runtime.error` says why.
+    pub(super) fn tunnel_dropped(&mut self, reason: &str) -> Value {
+        use super::{now, reconnect_delay, RECONNECTING, RECONNECT_MAX_TRIES, RECONNECT_STABLE_SECS};
+        let was_up = self.runtime.connected;
+        let reason: String = reason.trim().chars().take(300).collect();
+        // A first Connect that failed is not a drop: nothing to retry.
+        if !was_up && self.reconnect_tries == 0 {
+            return json!({"reconnect": false, "try": 0, "max": RECONNECT_MAX_TRIES, "delay_ms": 0, "smart": false, "error": self.runtime.error});
+        }
+        crate::sidecar::stop(&mut self.bridges);
+        self.runtime.connected = false;
+        self.runtime.upload_speed = 0;
+        self.runtime.download_speed = 0;
+        if was_up {
+            self.quality_session("", "drop");
+            self.reconnect_smart = self.runtime.smart;
+            if now().saturating_sub(self.reconnect_ok_at) > RECONNECT_STABLE_SECS {
+                self.reconnect_tries = 0;
+            }
+        }
+        let auto = self.settings["auto_reconnect"].as_bool().unwrap_or(true);
+        if !auto || self.reconnect_tries >= RECONNECT_MAX_TRIES {
+            self.reconnect_tries = 0;
+            self.reconnect_ok_at = 0;
+            self.runtime.phase = "error".into();
+            self.runtime.error = if reason.is_empty() { "the tunnel stopped unexpectedly".into() } else { format!("the tunnel stopped unexpectedly: {reason}") };
+            return json!({"reconnect": false, "try": 0, "max": RECONNECT_MAX_TRIES, "delay_ms": 0, "smart": self.reconnect_smart, "error": self.runtime.error});
+        }
+        self.reconnect_tries += 1;
+        let tries = self.reconnect_tries;
+        let delay = if tries <= 1 { 0 } else { reconnect_delay(tries - 1) * 1000 };
+        self.runtime.phase = "reconnecting".into();
+        self.runtime.error = if reason.is_empty() { format!("{RECONNECTING} ({tries}/{RECONNECT_MAX_TRIES})") } else { format!("{RECONNECTING} ({tries}/{RECONNECT_MAX_TRIES}): {reason}") };
+        json!({"reconnect": true, "try": tries, "max": RECONNECT_MAX_TRIES, "delay_ms": delay, "smart": self.reconnect_smart, "error": self.runtime.error})
+    }
+
+    /// `tunnel_health` → `{helpers_alive, dead}`: whether every helper process the phone's tunnel
+    /// runs (xray, DNSTT, MasterDNS, ping tunnel) is still up. libbox keeps running when one dies,
+    /// but its traffic then goes nowhere, so the app treats a dead helper as a dropped tunnel.
+    pub(super) fn tunnel_health(&mut self) -> Value {
+        let mut dead = Vec::new();
+        for child in self.bridges.children.iter_mut() {
+            if let Ok(Some(status)) = child.try_wait() {
+                dead.push(format!("helper {} exited ({status})", child.id()));
+            }
+        }
+        json!({"helpers_alive": dead.is_empty(), "dead": dead.first().cloned().unwrap_or_default()})
     }
 }
 

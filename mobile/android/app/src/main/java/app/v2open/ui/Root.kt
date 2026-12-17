@@ -58,6 +58,8 @@ fun Root(model: Model) {
                     "more" -> ToolsScreen(model)
                     "network_settings" -> NetworkScreen(model)
                     "warp" -> WarpScreen(model)
+                    "clean_ip" -> CleanIpScreen(model)
+                    "fragment_finder" -> FragmentFinderScreen(model)
                     "clash_status" -> ClashScreen(model)
                     "on_demand" -> OnDemandScreen(model)
                     "advanced" -> AdvancedScreen(model)

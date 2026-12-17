@@ -19,6 +19,14 @@ pub fn status() -> NetStatus {
     if cfg!(target_os = "android") {
         return NetStatus::default();
     }
+    // Windows / desktop Linux: only the default-route interface for now (no Wi-Fi SSID).
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let iface = crate::desktop_os::default_iface().unwrap_or_default();
+        let kind = if iface.starts_with("wl") { "wifi" } else if iface.is_empty() { "other" } else { "ethernet" };
+        return NetStatus { kind: kind.into(), has_wifi: kind == "wifi", has_ethernet: kind == "ethernet", iface, ..NetStatus::default() };
+    }
+    #[allow(unreachable_code)]
     mac_status()
 }
 
@@ -43,6 +51,9 @@ pub fn process_rss_bytes(pid: u32) -> u64 {
     if pid == 0 {
         return 0;
     }
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::rss_bytes(pid);
+    #[allow(unreachable_code)]
     let out = command(&["ps", "-o", "rss=", "-p", &pid.to_string()]);
     let kb = out.trim().parse::<u64>().unwrap_or(0);
     kb * 1024
@@ -52,6 +63,9 @@ pub fn alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::alive(pid);
+    #[allow(unreachable_code)]
     Command::new("ps").args(["-p", &pid.to_string()]).output().map(|out| out.status.success()).unwrap_or(false)
 }
 
@@ -72,6 +86,9 @@ pub fn is_tunnel_iface(name: &str) -> bool {
 }
 
 pub fn physical_iface() -> Option<String> {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::default_iface();
+    #[allow(unreachable_code)]
     let text = command(&["ifconfig"]);
     let mut current = String::new();
     let mut fallback = None;
@@ -96,6 +113,9 @@ pub fn physical_iface() -> Option<String> {
 }
 
 pub fn iface_names() -> Vec<String> {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::iface_names();
+    #[allow(unreachable_code)]
     let text = command(&["ifconfig", "-l"]);
     text.split_whitespace()
         .map(|s| s.to_string())
@@ -159,14 +179,49 @@ fn mac_status() -> NetStatus {
 
 fn command(args: &[&str]) -> String {
     let Some((bin, rest)) = args.split_first() else { return String::new() };
-    Command::new(bin).args(rest).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+    quiet(&mut Command::new(bin)).args(rest).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
 }
 
+/// A `Command` that opens no console window on Windows (see `desktop_os::quiet`); no-op elsewhere.
+pub fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(target_os = "windows")]
+    crate::desktop_os::quiet(cmd);
+    cmd
+}
+
+/// Interface index for `name` (0 when unknown; always 0 on Windows).
+#[allow(dead_code)]
+pub fn iface_index(name: &str) -> u32 {
+    #[cfg(unix)]
+    {
+        let Ok(c) = std::ffi::CString::new(name) else { return 0 };
+        unsafe { libc::if_nametoindex(c.as_ptr()) }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = name;
+        0
+    }
+}
+
+/// Stops process `pid` (SIGTERM; `taskkill` on Windows). Best effort.
+#[allow(dead_code)]
+pub fn kill_pid(pid: u32) {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    crate::desktop_os::kill(pid);
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn osa_escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// AppleScript `do shell script` that runs a bash script path (handles spaces in `Application Support`, etc.).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn osa_run_bash_script(script: &std::path::Path, prompt: &str) -> String {
     let path = osa_escape(&script.display().to_string());
     let prompt = osa_escape(prompt);
@@ -189,6 +244,7 @@ pub fn sh_path(path: &std::path::Path) -> String {
 
 /// Launch `bin args` so it survives AppleScript `do shell script`.
 /// `nohup` fails there with "can't detach from console: Inappropriate ioctl for device".
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn bash_detach_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path) -> String {
     let mut exec = sh_path(bin);
     for arg in args {
@@ -208,6 +264,7 @@ pub fn bash_detach_script(bin: &std::path::Path, args: &[&str], log: &std::path:
 /// token there: the old supervisor then stops its sing-box but leaves the new start's hold, pid
 /// file and xray bridges alone (it used to delete them, and the new tunnel stopped seconds later
 /// with "the tunnel stopped unexpectedly").
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path, watch_pid: u32, hold: &std::path::Path, token: &str) -> String {
     let mut exec = sh_path(bin);
     for arg in args {

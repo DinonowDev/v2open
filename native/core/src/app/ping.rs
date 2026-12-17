@@ -59,7 +59,7 @@ pub(super) fn tcp_connect_ms(host: &str, port: u16, timeout: Duration, prefer_ip
 pub(super) fn physical_bind_index() -> Option<u32> {
     let name = crate::platform::physical_iface()?;
     let c = std::ffi::CString::new(name).ok()?;
-    let idx = unsafe { libc::if_nametoindex(c.as_ptr()) };
+    let idx = crate::platform::iface_index(c.to_str().unwrap_or(""));
     if idx == 0 { None } else { Some(idx) }
 }
 
@@ -250,12 +250,12 @@ fn leave_android_vpn(socket: &socket2::Socket) -> bool {
 }
 
 /// Android has no IP_BOUND_IF: the app keeps probes off the tunnel with `VpnService.protect` instead.
-#[cfg(target_os = "android")]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub(super) fn bind_socket_iface(_socket: &socket2::Socket, _ipv4: bool, _index: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(super) fn bind_socket_iface(socket: &socket2::Socket, ipv4: bool, index: u32) -> std::io::Result<()> {
     use std::os::unix::io::AsRawFd;
     let fd = socket.as_raw_fd();
@@ -420,6 +420,7 @@ impl Core {
     }
 
     pub(super) fn set_metrics(&mut self, id: &str, ping: i64, download_bps: Option<i64>, upload_bps: Option<i64>) {
+        self.quality_ping(id, ping);
         for group in &mut self.groups {
             if let Some(arr) = group["profiles"].as_array_mut() {
                 for profile in arr {
@@ -578,7 +579,7 @@ impl Core {
             .flat_map(|g| g["profiles"].as_array().cloned().unwrap_or_default())
             .collect();
         items.sort_by(|a, b| {
-            let ping = Self::cmp_asc_metric(a["ping"].as_i64().unwrap_or(-1), b["ping"].as_i64().unwrap_or(-1));
+            let ping = Self::cmp_asc_metric(self.ranked_ping(a), self.ranked_ping(b));
             if ping != std::cmp::Ordering::Equal {
                 return ping;
             }

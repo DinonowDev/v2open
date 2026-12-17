@@ -491,9 +491,10 @@ fn is_server_reset(reply: &[u8]) -> bool {
 fn udp_socket(addr: std::net::SocketAddr, bind_index: Option<u32>) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::DGRAM, Some(Protocol::UDP))?;
-    #[cfg(target_os = "android")]
+    // Android keeps probes off its VPN with `protect`; Windows / Linux have no IP_BOUND_IF (TODO).
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let _ = bind_index;
-    #[cfg(not(target_os = "android"))]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let (Some(index), false) = (bind_index, addr.ip().is_loopback()) {
         use std::os::unix::io::AsRawFd;
         let (level, opt) = if addr.is_ipv4() { (libc::IPPROTO_IP, libc::IP_BOUND_IF) } else { (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF) };
@@ -1058,7 +1059,7 @@ mod tests {
     fn live_udp_probe() {
         let Ok(input) = std::env::var("V2OPEN_OVPN_IN") else { return };
         let node = parse_conf(&std::fs::read_to_string(input).unwrap(), "live").unwrap();
-        let bound = crate::platform::physical_iface().and_then(|n| std::ffi::CString::new(n).ok()).map(|c| unsafe { libc::if_nametoindex(c.as_ptr()) }).filter(|i| *i != 0);
+        let bound = crate::platform::physical_iface().map(|n| crate::platform::iface_index(&n)).filter(|i| *i != 0);
         println!("default route: {:?}", udp_probe_ms(&node, std::time::Duration::from_millis(2500), None));
         let ms = udp_probe_ms(&node, std::time::Duration::from_millis(2500), bound);
         println!("physical interface {bound:?}: {ms:?}");

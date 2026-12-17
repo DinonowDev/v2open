@@ -16,7 +16,10 @@ pub(super) fn local_port_open(port: u64) -> bool {
 }
 
 pub(super) fn pid_alive(pid: i32) -> bool {
-    pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+    #[cfg(unix)]
+    return pid > 0 && unsafe { libc::kill(pid, 0) } == 0;
+    #[cfg(not(unix))]
+    return pid > 0 && crate::platform::alive(pid as u32);
 }
 
 impl Core {

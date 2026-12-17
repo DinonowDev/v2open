@@ -166,6 +166,15 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # The Play bundle stays a workflow artifact (users install the APKs from the Release).
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.skip != 'true'
+        with:
+          name: release-android-aab
+          path: dist/*.aab
+          retention-days: 30
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         if: steps.key.outputs.skip != 'true'
         with:

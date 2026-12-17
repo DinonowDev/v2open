@@ -14,7 +14,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 ./build-xray.sh            # builds jniLibs/<abi>/libxray.so from Xray-core (the Mac's tag), once per version
 ./build-helpers.sh         # builds jniLibs/<abi>/libdnstt.so, libmasterdns.so, libpingtunnel.so (the Mac's sidecars)
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
-./build-release.sh         # signed release APKs (per ABI + universal) in dist/, as the release workflow builds them
+./build-release.sh         # signed release APKs (per ABI + universal) and the Play .aab in dist/, as the release workflow builds them
 ```
 
 Releases: the `Android` job in `.github/workflows/release.yml` runs `build-release.sh` on each `v*` tag and
@@ -49,6 +49,11 @@ Download steps for users: [README.md#android](../../README.md#android).
 | Network page (`NetworkScreen`, Settings → Network → Network): tunnel MTU, enforce routes, include local, XHTTP optimization, logging, MTU optimizer (on connect, last result, run). No SOCKS/HTTP/LAN/Clash port (no local listeners on the phone) | done (phase 5g) |
 | OpenVPN (libbox `openvpn-client`, userspace), NaiveProxy, SSR (core bridge), DNSTT / MasterDNS / Ping tunnel (`build-helpers.sh`); App tunnel edits restart the running tunnel | done |
 | Subscription usage card (data and days left) on Configs groups | done |
+| Auto-reconnect when the tunnel drops by itself (libbox stop or a dead helper; core `tunnel_dropped` schedule, tun kept open between tries) | done |
+| Connection quality history (**Reliability N%** on config rows, Smart Connect / best server weigh it) | done |
+| Tools: Clean IP scanner (`CleanIpScreen`) and Find fragment settings (`FragmentFinderScreen`) | done |
+| Android TV: leanback launcher entry and banner, D-pad focus ring on every `quietClick` control | done |
+| Play bundle (`.aab`) from `build-release.sh` | done (not published to Play yet) |
 | Engine updates and stock/extended sing-box choice | Mac only: the APK ships its engines |
 
 ## Layout

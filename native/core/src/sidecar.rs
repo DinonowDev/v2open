@@ -85,6 +85,8 @@ pub fn stop(running: &mut Running) {
     for pid in running.elevated.drain(..) {
         #[cfg(target_os = "macos")]
         let _ = crate::elevate::run(&format!("kill {pid}"));
+        #[cfg(not(target_os = "macos"))]
+        crate::platform::kill_pid(pid);
     }
     running.children.clear();
     running.stops.clear();
@@ -596,8 +598,14 @@ pub fn openvpn_bridge_document(device: &str, dns: &str, port: u16) -> Value {
 }
 
 fn write_private(path: &Path, body: &str) -> Result<(), String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|e| e.to_string())?;
     file.write_all(body.as_bytes()).map_err(|e| e.to_string())
 }
 

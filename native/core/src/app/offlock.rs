@@ -36,6 +36,10 @@ pub(crate) enum Job {
     Clash(super::clash::ClashCall),
     /// `reload_routing`: `sing-box check`, then SIGHUP and (TUN) up to 3 s waiting for the supervisor.
     Reload(ReloadJob),
+    /// `scan_clean_ips`: TCP + trace probes of sampled CDN edge IPs (app/scanner.rs).
+    Scan(super::scanner::ScanJob),
+    /// `find_fragment`: TLS handshakes with each fragment candidate (app/fragment.rs).
+    Fragment(super::fragment::FragmentJob),
 }
 
 pub(crate) enum Done {
@@ -47,6 +51,8 @@ pub(crate) enum Done {
     Mtu { best: Option<usize>, on_connect: bool },
     Clash(Result<Value, String>),
     Reload(Result<(), String>),
+    Scan(Value),
+    Fragment(Value),
 }
 
 /// At most this many TCP/ICMP probes run at once.
@@ -92,6 +98,8 @@ impl Job {
             Job::Mtu { probe, on_connect } => Done::Mtu { best: run_mtu_probe(&probe), on_connect },
             Job::Clash(call) => Done::Clash(call.run()),
             Job::Reload(job) => Done::Reload(job.run()),
+            Job::Scan(job) => Done::Scan(job.run()),
+            Job::Fragment(job) => Done::Fragment(job.run()),
         }
     }
 }
@@ -149,6 +157,8 @@ impl Core {
                 Ok(Plan::Job(Job::Geo(items)))
             }
             "reload_routing" => Ok(Plan::Job(Job::Reload(self.reload_plan()?))),
+            "scan_clean_ips" => Ok(Plan::Job(Job::Scan(self.scan_plan(args)?))),
+            "find_fragment" => Ok(Plan::Job(Job::Fragment(self.fragment_plan(args)?))),
             "optimize_mtu" => Ok(Plan::Job(Job::Mtu { probe: self.mtu_probe(), on_connect: false })),
             "clash_status" | "clash_select" | "clash_close" | "clash_delay" => Ok(Plan::Job(Job::Clash(self.clash_call(method, args)?))),
             "mark_connected" if self.mtu_on_connect() => {
@@ -171,6 +181,7 @@ impl Core {
         match done {
             // Nothing to store: the Clash API answer is the result.
             Done::Clash(result) => return result,
+            Done::Scan(result) | Done::Fragment(result) => return Ok(result),
             Done::Ping(results) => {
                 for (id, ms) in results {
                     self.set_ping(&id, ms);

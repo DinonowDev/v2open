@@ -139,7 +139,9 @@ struct ToolsView: View {
             ("square.stack.3d.up.fill", model.t("apps"), C.pingWarn, { model.push("apps") }),
             ("bolt.horizontal.circle", model.t("onDemandTitle"), C.cyan, { model.push("on_demand") }),
             ("icloud", model.t("icloudTitle"), C.speedUp, { model.push("backup_settings") }),
-            ("antenna.radiowaves.left.and.right", model.t("inbounds"), C.green, { model.push("network_settings") })
+            ("antenna.radiowaves.left.and.right", model.t("inbounds"), C.green, { model.push("network_settings") }),
+            ("dot.radiowaves.left.and.right", model.t("cleanIpTitle"), C.accent, { model.push("clean_ip") }),
+            ("scissors", model.t("fragmentFinder"), C.pingWarn, { model.push("fragment_finder") })
         ]
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in

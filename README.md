@@ -1,6 +1,6 @@
 # V2Open
 
-Local VPN / proxy client for **macOS** and **Android**. Configs, routes, DNS items, and backups stay on your device unless you export them or turn on optional iCloud sync (Mac) or a cloud folder (Android).
+Local VPN / proxy client for **macOS** and **Android**, with a **Windows and Linux** app in early development ([desktop/](desktop/README.md)). Configs, routes, DNS items, and backups stay on your device unless you export them or turn on optional iCloud sync (Mac) or a cloud folder (Android).
 
 V2Open is **not** a VPN service. It does not sell bandwidth and does not operate the servers in your configs. It runs [sing-box](https://github.com/SagerNet/sing-box) or [Xray](https://github.com/XTLS/Xray-core) on your device and lets you manage a local catalog of share links, subscriptions, and routing rules. Both apps share the same Rust core, so configs, routing and backups work the same on both.
 
@@ -55,8 +55,8 @@ Persian overview: [README.fa.md](README.fa.md)
 | | |
 | --- | --- |
 | **Current version** | `1.9.0` (build `17`) — see [`VERSION`](VERSION) |
-| **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) |
-| **UI** | SwiftUI desktop client · Jetpack Compose Android app |
+| **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) · Windows 10/11 and Linux x64 (Tauri, first milestone: [desktop/README.md](desktop/README.md)) |
+| **UI** | SwiftUI desktop client · Jetpack Compose Android app · Tauri 2 + plain HTML/JS on Windows and Linux |
 | **Core** | Rust `v2core` static library |
 | **Engines** | Bundled `sing-box` and `xray` (Android: sing-box `libbox` + `libxray`) |
 | **Source** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
@@ -163,6 +163,7 @@ Runtime data lives in `~/Library/Application Support/V2Open/` (`library.json`, `
 ```
 macos-app/          SwiftUI app, Packet Tunnel extension, locales, icons
 mobile/android/     Android app (Kotlin + Compose, VpnService, libbox)
+desktop/            Windows and Linux app (Tauri 2 shell + static web UI over v2core)
 native/core/        Rust library v2core (parser, builder, RPC, sidecars)
 binaries/macos/     Bundled engines and geo databases
 assets/             Fonts, routing presets, rulesets
@@ -195,6 +196,7 @@ CHANGELOG.md        User-facing history
 | [docs/binaries.md](docs/binaries.md) | Bundled engines and how to replace them |
 | [docs/signing.md](docs/signing.md) | Codesign and Packet Tunnel |
 | [mobile/android/README.md](mobile/android/README.md) | Android app: build, status, layout |
+| [desktop/README.md](desktop/README.md) | Windows and Linux app (Tauri): build, status, roadmap |
 | [docs/github.md](docs/github.md) | Protect `main` and repo settings |
 | [NOTICE](NOTICE) | Third-party licenses |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute (required reading) |

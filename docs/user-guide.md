@@ -129,6 +129,7 @@ If you add a protocol, update this section, URL schemes below, `Info.plist`, `pa
 | `reconnect_after_wake` | `false` | Connect after wake |
 | `fake_dns` | `false` | Fake DNS: answers DNS inside the tunnel with fake IPs so sites resolve through the proxy (Mac and Android: Advanced) |
 | `kill_switch` | `false` | Mac: block traffic if the tunnel drops (`strict_route`). Android uses the system's Always-on VPN + Block connections without VPN instead; Advanced → Kill switch opens that screen |
+| `auto_reconnect` | `true` | Mac: when sing-box stops by itself (not Disconnect, sleep or On Demand), reconnect at once and then after 5, 10, 20, 40 and 60 s; after 5 failed tries it shows **the tunnel stopped unexpectedly** with sing-box's last word from `core.log` (the TUN supervisor now writes `v2open: sing-box exited by itself (status N)`, 128+N meaning signal N). Meanwhile Home shows the try and the menu bar **Reconnecting…** with **Disconnect** to stop. No password prompt (the root helper is still running). With the kill switch on, its own reconnect-or-block applies instead. Not on Android: sing-box runs inside the app's VPN service there, which only Android or the user stops. No UI toggle yet (`set`). |
 | `mux_enabled` | `false` | Mux |
 | `mux_concurrency` | `8` | Mux streams |
 | `send_hwid` | `false` | Send `X-HWID` when refreshing subscription URLs (Hiddify / Marzban panels) |

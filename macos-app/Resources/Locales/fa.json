@@ -618,6 +618,7 @@
   "updatePromptHint": "نسخهٔ جدید V2Open منتشر شده است. همین حالا نصب کنید یا انتخاب کنید کی یادآوری شود.",
   "menuConnectedTo": "متصل به {name}",
   "menuDisconnected": "متصل نیست",
+  "menuReconnecting": "در حال اتصال دوباره…",
   "viewRelease": "دیدن نسخه",
   "updateDevSkipped": "بیلد توسعه خودکار به‌روز نمی‌شود",
   "updateNoAsset": "این نسخه فایلی برای این مک ندارد",

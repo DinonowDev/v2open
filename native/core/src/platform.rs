@@ -265,6 +265,11 @@ fi
     fi
     sleep 0.5
   done
+  if ! kill -0 "$SB" 2>/dev/null; then
+    # sing-box ended by itself: say how, for "the tunnel stopped unexpectedly" (128+N: signal N).
+    wait "$SB" 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S') v2open: sing-box exited by itself (status $?)" >>"$LOG"
+  fi
   stop_one "$SB"
   # The app died: nobody else stops its xray bridges. Otherwise the core stops its own, and a
   # reconnect may already have started new ones.

@@ -606,6 +606,7 @@
   "updatePromptHint": "Đã có phiên bản V2Open mới. Cài đặt ngay hoặc chọn khi nào được nhắc lại.",
   "menuConnectedTo": "Đã kết nối tới {name}",
   "menuDisconnected": "Chưa kết nối",
+  "menuReconnecting": "Đang kết nối lại…",
   "viewRelease": "Xem bản phát hành",
   "updateDevSkipped": "Bản phát triển không tự cập nhật",
   "updateNoAsset": "Bản phát hành này không có tệp cho máy Mac này",

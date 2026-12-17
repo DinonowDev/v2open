@@ -110,6 +110,13 @@ pub struct Core {
     /// What our TUN start wrote to `core.hold` (see `platform::bash_supervised_script`); empty
     /// before the first TUN start.
     hold_token: String,
+    /// Auto-reconnect after the tunnel died by itself (see [`reconnect_delay`]): the tries so far
+    /// in this streak, when the next one is due (0: none pending) and when one last worked.
+    reconnect_tries: u32,
+    reconnect_at: u64,
+    reconnect_ok_at: u64,
+    /// Whether the dropped tunnel was Smart Connect (a failed try's own disconnect clears `runtime.smart`).
+    reconnect_smart: bool,
     /// A background scheduler job (geo/group auto update) is running outside the lock.
     scheduler_busy: bool,
     /// When the library was last written, and whether ping results still wait for a write
@@ -215,6 +222,28 @@ fn tunnel_taken_over(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -
     own_pid > 0 && file_pid > 0 && file_pid != own_pid && alive(file_pid)
 }
 
+/// `runtime.error` while a dropped tunnel is being restarted (followed by the try and the error).
+pub const RECONNECTING: &str = "the tunnel stopped; reconnecting";
+/// Tries before giving up with "the tunnel stopped unexpectedly".
+const RECONNECT_MAX_TRIES: u32 = 5;
+/// A tunnel that stayed up this long after a reconnect starts a new streak of tries.
+const RECONNECT_STABLE_SECS: u64 = 120;
+
+/// Seconds before try `tries + 1` after try `tries` failed: 5, 10, 20, 40, then 60.
+pub(crate) fn reconnect_delay(tries: u32) -> u64 {
+    (5u64 << tries.saturating_sub(1).min(4)).min(60)
+}
+
+/// The most useful line about why sing-box stopped, from `core.log`: the supervisor's own exit
+/// note, a FATAL or a panic.
+pub(crate) fn tunnel_exit_reason(log: &str) -> Option<String> {
+    log.lines()
+        .rev()
+        .take(400)
+        .find(|l| l.contains("v2open: sing-box exited") || l.contains("FATAL") || l.contains("panic:"))
+        .map(|l| l.trim().chars().take(300).collect())
+}
+
 /// A library profile for a parsed node, with a new id and no test results yet.
 pub(crate) fn new_profile(mut data: Value) -> Value {
     if data["link"].as_str().unwrap_or("").is_empty() {
@@ -308,6 +337,7 @@ fn defaults() -> Value {
         "per_app_domains": {},
         "fake_dns": false,
         "kill_switch": false,
+        "auto_reconnect": true,
         "on_demand": false,
         "on_demand_text": "",
         "net_combiner": false,
@@ -418,6 +448,10 @@ impl Core {
             unlocked: HashSet::new(),
             hold_routes: false,
             hold_token: String::new(),
+            reconnect_tries: 0,
+            reconnect_at: 0,
+            reconnect_ok_at: 0,
+            reconnect_smart: false,
             scheduler_busy: false,
             last_save: std::cell::Cell::new(None),
             save_pending: std::cell::Cell::new(false),
@@ -721,6 +755,7 @@ impl Core {
                 Ok(self.state())
             }
             "connect" => {
+                self.reconnect_tries = 0;
                 if let Err(err) = self.connect(
                     args["id"].as_str().unwrap_or(""),
                     args["smart"].as_bool().unwrap_or(false),
@@ -734,6 +769,7 @@ impl Core {
                 Ok(self.state())
             }
             "disconnect" => {
+                self.reconnect_tries = 0;
                 self.disconnect()?;
                 Ok(self.state())
             }
@@ -2476,6 +2512,8 @@ impl Core {
     }
 
     fn disconnect(&mut self) -> Result<(), String> {
+        // Any disconnect (user, On Demand, a reconnect's own restart) ends a pending retry.
+        self.reconnect_at = 0;
         *self.stop_traffic.lock().unwrap() = true;
         #[cfg(target_os = "macos")]
         self.release_hold();
@@ -2702,6 +2740,26 @@ impl Core {
         self.runtime.net_at = now();
     }
 
+    /// Whether the running sing-box is still up. Proxy mode's sing-box is our child: once it dies
+    /// it stays a zombie (which `ps` still lists) until reaped, so a drop there was never seen.
+    fn tunnel_alive(&mut self) -> bool {
+        if let Some(child) = self.child.as_mut() {
+            if child.id() == self.runtime.pid {
+                return matches!(child.try_wait(), Ok(None));
+            }
+        }
+        crate::platform::alive(self.runtime.pid)
+    }
+
+    /// "the tunnel stopped unexpectedly", with sing-box's last word on it when `core.log` has one.
+    fn tunnel_stopped_error(&self) -> String {
+        let log = fs::read_to_string(self.support_dir().join("core.log")).unwrap_or_default();
+        match tunnel_exit_reason(&log) {
+            Some(reason) => format!("the tunnel stopped unexpectedly: {reason}"),
+            None => "the tunnel stopped unexpectedly".into(),
+        }
+    }
+
     /// Housekeeping every few seconds. Returns whether the auto-update schedulers may run
     /// (they do their downloads outside the lock, see `offlock`).
     fn tick(&mut self) -> Result<bool, String> {
@@ -2728,7 +2786,11 @@ impl Core {
             self.runtime.error = TUNNEL_TAKEN_OVER.into();
             return Ok(false);
         }
-        if self.runtime.connected && self.settings["kill_switch"].as_bool().unwrap_or(false) && self.runtime.pid > 0 && now().saturating_sub(self.runtime.connected_at) > 3 && !crate::platform::alive(self.runtime.pid) {
+        let tunnel_dead = self.runtime.connected
+            && self.runtime.pid > 0
+            && now().saturating_sub(self.runtime.connected_at) > 3
+            && !self.tunnel_alive();
+        if tunnel_dead && self.settings["kill_switch"].as_bool().unwrap_or(false) {
             let id = self.settings["selected_id"].as_str().unwrap_or("").to_string();
             let smart = self.runtime.smart;
             if let Err(err) = self.connect(&id, smart, "") {
@@ -2739,16 +2801,42 @@ impl Core {
             }
             return Ok(false);
         }
-        if self.runtime.connected
-            && self.runtime.pid > 0
-            && now().saturating_sub(self.runtime.connected_at) > 3
-            && !crate::platform::alive(self.runtime.pid)
-            && !self.settings["kill_switch"].as_bool().unwrap_or(false)
-        {
+        if tunnel_dead && !self.settings["kill_switch"].as_bool().unwrap_or(false) {
             self.runtime.connected = false;
-            self.runtime.phase = "error".into();
-            if self.runtime.error.is_empty() {
-                self.runtime.error = "the tunnel stopped unexpectedly".into();
+            if self.settings["auto_reconnect"].as_bool().unwrap_or(true) {
+                // A drop soon after a reconnect continues the same streak, so a tunnel that
+                // keeps dying is not restarted forever.
+                if now().saturating_sub(self.reconnect_ok_at) > RECONNECT_STABLE_SECS {
+                    self.reconnect_tries = 0;
+                }
+                self.reconnect_at = now();
+                self.reconnect_smart = self.runtime.smart;
+            } else {
+                self.runtime.phase = "error".into();
+                self.runtime.error = self.tunnel_stopped_error();
+                return Ok(false);
+            }
+        }
+        if self.reconnect_at > 0 && now() >= self.reconnect_at && !self.runtime.connected {
+            self.reconnect_at = 0;
+            if self.reconnect_tries >= RECONNECT_MAX_TRIES {
+                self.runtime.phase = "error".into();
+                self.runtime.error = self.tunnel_stopped_error();
+                return Ok(false);
+            }
+            self.reconnect_tries += 1;
+            let tries = self.reconnect_tries;
+            let smart = self.reconnect_smart;
+            let id = self.settings["selected_id"].as_str().unwrap_or("").to_string();
+            let group = if smart { self.settings["smart_group_id"].as_str().unwrap_or("").to_string() } else { String::new() };
+            match self.connect(&id, smart, &group) {
+                Ok(()) => self.reconnect_ok_at = now(),
+                Err(err) => {
+                    self.runtime.connected = false;
+                    self.runtime.phase = "reconnecting".into();
+                    self.runtime.error = format!("{RECONNECTING} ({tries}/{RECONNECT_MAX_TRIES}): {err}");
+                    self.reconnect_at = now() + reconnect_delay(tries);
+                }
             }
             return Ok(false);
         }
@@ -3445,6 +3533,25 @@ mod disconnect_kill_tests {
         assert!(!needs_kill(42, None, dead), "the process is already gone");
         assert!(needs_kill(42, None, alive), "a detached core is still running");
         assert!(needs_kill(42, Some(7), alive), "a different child was reaped");
+    }
+}
+
+#[cfg(test)]
+mod reconnect_tests {
+    use super::{reconnect_delay, tunnel_exit_reason};
+
+    #[test]
+    fn retries_back_off_to_a_minute() {
+        let delays: Vec<u64> = (1..=7).map(reconnect_delay).collect();
+        assert_eq!(delays, vec![5, 10, 20, 40, 60, 60, 60]);
+    }
+
+    #[test]
+    fn exit_reason_is_the_last_fatal_or_supervisor_note() {
+        let log = "+0330 INFO started\n+0330 ERROR connection: dial tcp: i/o timeout\n2026-12-18 v2open: sing-box exited by itself (status 137)\n";
+        assert_eq!(tunnel_exit_reason(log).as_deref(), Some("2026-12-18 v2open: sing-box exited by itself (status 137)"));
+        assert_eq!(tunnel_exit_reason("FATAL[0000] start service: bind: address in use\nnoise").as_deref(), Some("FATAL[0000] start service: bind: address in use"));
+        assert_eq!(tunnel_exit_reason("ERROR connection: refused"), None, "connection errors are not why sing-box stopped");
     }
 }
 

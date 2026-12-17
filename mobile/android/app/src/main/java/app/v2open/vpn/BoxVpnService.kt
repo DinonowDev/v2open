@@ -226,6 +226,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             // The tun first, as sing-box for Android does: Android drops the VPN at once, before
             // sing-box finishes closing its connections.
             if (!keepTun) {
+                V2Core.protector = null
                 runCatching { tun?.close() }
                 tun = null
             }
@@ -391,6 +392,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         // Android has moved the VPN to the new interface: now the old one can go.
         val old = tun
         tun = pfd
+        // From now on the core's pings must leave the VPN, or the tun stack answers them itself.
+        V2Core.protector = { fd -> protect(fd) }
         if (old != null && old !== pfd) runCatching { old.close() }
         return pfd.fd
     }

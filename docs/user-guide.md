@@ -235,6 +235,10 @@ Camera, photo library, and (for diagnostics BSSID) location usage strings are in
 
 Home tab **Speed** runs `speed` / `speed_start` / `speed_progress`. HTTP mode measures the configured endpoint through the core; TCP/ICMP modes probe the remote host directly. Concurrent streams and timeout are in Speed test settings.
 
+Ping is the fastest of four requests after a warm-up request that opens the connection (not counted); jitter is the average difference between consecutive requests. Download tries the next test file or proxy when one stalls (6 s without data) and gives up after 30 s in all, so it never sits on 0.
+
+Config pings always measure the server itself, outside V2Open's own tunnel (macOS: bound to the physical interface; Android: `VpnService.protect`). A config whose server can't be reached shows a timeout, not a few ms.
+
 On Android the Speed tab looks and works the same; while connected it measures through the VPN itself.
 
 On Android, share links (`vless://`, `hiddify://`, `sub://`, … the same schemes as the Mac) and config files open straight into V2Open from the browser, a file manager or a chat app, or can be sent to it from the share sheet. A config's menu (long press or **⋯**) has the Mac's share items: copy link, Xray / sing-box JSON, QR, **Share QR image**, **Copy Clash YAML**, **Export .ovpn file** (OpenVPN) and **Export original file**; the group share sheet lists the original files too.

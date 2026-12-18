@@ -833,5 +833,11 @@
   "fragmentPlain": "Không fragment",
   "fragmentApply": "Bật với cài đặt tốt nhất",
   "fragmentNone": "Không cài đặt nào vượt qua. Máy chủ có thể tắt hoặc mạng chặn theo cách khác.",
-  "fragmentApplied": "Đã bật fragment; kết nối lại để dùng"
+  "fragmentApplied": "Đã bật fragment; kết nối lại để dùng",
+  "dropFilesHint": "Thả tệp cấu hình hoặc ảnh QR vào đây",
+  "startAtLogin": "Khởi động khi đăng nhập",
+  "startAtLoginHint": "Mở V2Open khi bạn đăng nhập vào máy tính này",
+  "startMinimized": "Khởi động thu nhỏ vào khay",
+  "startMinimizedHint": "Khi khởi động chỉ hiện biểu tượng khay; đóng cửa sổ cũng giữ V2Open ở khay",
+  "updateNoBuild": "Bản phát hành này không có bản dựng cho hệ thống này"
 }

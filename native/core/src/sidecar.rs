@@ -3,7 +3,9 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+#[cfg(test)]
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -100,9 +102,18 @@ fn adapt_one(profile: &Value, singbox: &Path, work: &Path, settings: &Value) -> 
         "dnstt" => dnstt(profile, singbox, work),
         "ping" => ping(profile, singbox, work),
         "naive" => naive(profile, singbox, work),
+        // Windows / Linux: sing-box's own `openvpn-client` endpoint carries it (no sidecar).
+        "openvpn" if openvpn_in_singbox(std::env::consts::OS) => Ok((profile.clone(), Running::new())),
         "openvpn" => openvpn(profile, singbox, work),
         _ => Ok((profile.clone(), Running::new())),
     }
+}
+
+/// Whether OpenVPN profiles run inside sing-box (the extended build's userspace `openvpn-client`
+/// endpoint) instead of the bundled `openvpn` binary: Windows and Linux, which ship no openvpn
+/// binary. Android sets the same flag in `app/mobile.rs`; macOS keeps the root `openvpn` helper.
+pub fn openvpn_in_singbox(os: &str) -> bool {
+    matches!(os, "windows" | "linux")
 }
 
 fn ssr(profile: &Value) -> Result<(Value, Running), String> {
@@ -241,7 +252,7 @@ fn naive(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running
     fs::write(&cfg, serde_json::to_string_pretty(&naive_document(profile, port)).unwrap_or_default()).map_err(|e| e.to_string())?;
     let log = File::create(work.join("naive.log")).map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut child = Command::new(bin).arg("run").arg("-c").arg(&cfg).arg("-D").arg(work)
+    let mut child = crate::platform::cmd(bin).arg("run").arg("-c").arg(&cfg).arg("-D").arg(work)
         .stdout(Stdio::from(log)).stderr(Stdio::from(err)).spawn().map_err(|e| e.to_string())?;
     wait_port(port, &mut child)?;
     let mut running = Running::new();
@@ -277,7 +288,7 @@ fn masterdns_with(bin: &Path, profile: &Value, work: &Path, settings: &Value) ->
     fs::write(&resolvers, resolver_body).map_err(|e| e.to_string())?;
     let log = File::create(work.join("masterdns.log")).map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::platform::cmd(bin);
     cmd.arg("-config").arg(&cfg)
         .arg("-resolvers").arg(&resolvers)
         .arg("-listen-ip").arg("127.0.0.1")
@@ -332,7 +343,7 @@ fn dnstt_with(bin: &Path, profile: &Value, work: &Path) -> Result<(Value, Runnin
     let dns = text(profile, "dns_server");
     let log = File::create(work.join("dnstt.log")).map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::platform::cmd(bin);
     if dns.starts_with("https://") {
         cmd.arg("-doh").arg(&dns);
     } else if let Some(rest) = dns.strip_prefix("tls://") {
@@ -374,13 +385,21 @@ fn ping_args(profile: &Value, port: u16) -> Result<Vec<String>, String> {
 /// Phone: Android lets every app send ICMP echo over unprivileged datagram sockets
 /// (`ping_group_range`), so the helper runs as the app with `-nopriv` (patched build, `build-sidecars.sh`).
 fn ping_unprivileged(bin: &Path, profile: &Value, work: &Path) -> Result<(Value, Running), String> {
+    ping_child(bin, profile, work, true)
+}
+
+/// pingtunnel as the app's own child process; `nopriv` adds the patched build's `-nopriv`
+/// (unprivileged ICMP datagram sockets, Android and Linux `ping_group_range`).
+fn ping_child(bin: &Path, profile: &Value, work: &Path, nopriv: bool) -> Result<(Value, Running), String> {
     let _ = fs::create_dir_all(work);
     let port = free_port()?;
     let mut args = ping_args(profile, port)?;
-    args.push("-nopriv".into());
+    if nopriv {
+        args.push("-nopriv".into());
+    }
     let log = File::create(work.join("ping.log")).map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut child = Command::new(bin).args(&args).stdout(Stdio::from(log)).stderr(Stdio::from(err)).spawn().map_err(|e| e.to_string())?;
+    let mut child = crate::platform::cmd(bin).args(&args).stdout(Stdio::from(log)).stderr(Stdio::from(err)).spawn().map_err(|e| e.to_string())?;
     wait_port(port, &mut child)?;
     let mut running = Running::new();
     running.children.push(child);
@@ -389,6 +408,15 @@ fn ping_unprivileged(bin: &Path, profile: &Value, work: &Path) -> Result<(Value,
 
 fn ping(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running), String> {
     let bin = tool(singbox, "pingtunnel")?;
+    // Linux: the desktop build (desktop/scripts/build-engines.sh) tries an unprivileged ICMP
+    // socket first (`ping_group_range`, open on current distributions) and falls back to raw
+    // ICMP as root, so no flag and no polkit prompt. Stock pingtunnel has no `-nopriv` flag.
+    #[cfg(target_os = "linux")]
+    return ping_child(&bin, profile, work, false);
+    // Windows: raw ICMP needs an administrator process.
+    #[cfg(target_os = "windows")]
+    return if crate::desktop_os::elevated() { ping_child(&bin, profile, work, false) } else { Err(crate::desktop_os::PING_NEEDS_ADMIN.into()) };
+    #[allow(unreachable_code)]
     let _ = fs::create_dir_all(work);
     let port = free_port()?;
     let host = text(profile, "address");
@@ -413,7 +441,7 @@ fn ping(profile: &Value, singbox: &Path, work: &Path) -> Result<(Value, Running)
         &pidfile,
     );
     fs::write(&script, body).map_err(|e| e.to_string())?;
-    let _ = Command::new("chmod").arg("+x").arg(&script).status();
+    let _ = crate::platform::cmd("chmod").arg("+x").arg(&script).status();
     match root_script(&script) {
         Err(err) if err == ROOT_DENIED => return Err("ping tunnel permission was denied".into()),
         Err(err) => return Err(err),
@@ -525,7 +553,7 @@ fn openvpn(profile: &Value, singbox: &Path, base: &Path) -> Result<(Value, Runni
     let phys = crate::platform::physical_iface().unwrap_or_default();
     let body = openvpn_script(&bin, &conf, &log, &pidfile, &ready, &hold, &auth, &hosts, &phys, std::process::id());
     fs::write(&script, body).map_err(|e| e.to_string())?;
-    let _ = Command::new("chmod").arg("+x").arg(&script).status();
+    let _ = crate::platform::cmd("chmod").arg("+x").arg(&script).status();
     let result = root_script(&script);
     let fail = |msg: String| {
         let _ = fs::remove_file(&hold);
@@ -572,7 +600,7 @@ fn openvpn(profile: &Value, singbox: &Path, base: &Path) -> Result<(Value, Runni
     fs::write(&cfg, serde_json::to_string_pretty(&doc).unwrap_or_default()).map_err(|e| e.to_string())?;
     let blog = File::create(work.join("bridge.log")).map_err(|e| e.to_string())?;
     let berr = blog.try_clone().map_err(|e| e.to_string())?;
-    let mut child = match Command::new(singbox).arg("run").arg("-c").arg(&cfg).arg("-D").arg(work).stdout(Stdio::from(blog)).stderr(Stdio::from(berr)).spawn() {
+    let mut child = match crate::platform::cmd(singbox).arg("run").arg("-c").arg(&cfg).arg("-D").arg(work).stdout(Stdio::from(blog)).stderr(Stdio::from(berr)).spawn() {
         Ok(child) => child,
         Err(e) => return fail(e.to_string()),
     };
@@ -747,7 +775,8 @@ fn socks(profile: &Value, port: u16) -> Value {
 
 fn tool(singbox: &Path, name: &str) -> Result<PathBuf, String> {
     let dir = singbox.parent().unwrap_or_else(|| Path::new("."));
-    let path = dir.join(name);
+    // `dnstt.exe` on Windows.
+    let path = dir.join(crate::platform::exe_name(name));
     if path.exists() {
         return Ok(path);
     }
@@ -979,6 +1008,14 @@ mod tests {
         assert!(body.contains(std::env::var("V2OPEN_OVPN_EXPECT").as_deref().unwrap_or("vpn-ok")), "probe failed: {body:?} {}", String::from_utf8_lossy(&out.stderr));
         assert!(!run.join("openvpn.hold").exists());
         assert!(pid == 0 || !crate::platform::alive(pid), "openvpn still running");
+    }
+
+    #[test]
+    fn openvpn_runs_in_singbox_on_desktop() {
+        assert!(openvpn_in_singbox("windows"));
+        assert!(openvpn_in_singbox("linux"));
+        assert!(!openvpn_in_singbox("macos"), "the Mac keeps its openvpn helper");
+        assert!(!openvpn_in_singbox("android"), "Android sets the flag in mobile_connect");
     }
 
     #[test]

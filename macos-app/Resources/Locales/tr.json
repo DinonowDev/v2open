@@ -833,5 +833,11 @@
   "fragmentPlain": "Fragment yok",
   "fragmentApply": "En iyi ayarlarla aç",
   "fragmentNone": "Hiçbir ayar geçemedi. Sunucu kapalı olabilir veya ağ başka şekilde engelliyor.",
-  "fragmentApplied": "Fragment açık; kullanmak için yeniden bağlanın"
+  "fragmentApplied": "Fragment açık; kullanmak için yeniden bağlanın",
+  "dropFilesHint": "Yapılandırma dosyalarını veya QR görsellerini buraya bırakın",
+  "startAtLogin": "Oturum açılınca başlat",
+  "startAtLoginHint": "Bu bilgisayarda oturum açtığınızda V2Open'ı aç",
+  "startMinimized": "Sistem tepsisinde simge durumunda başlat",
+  "startMinimizedHint": "Başlangıçta yalnızca tepsi simgesi görünür; pencereyi kapatmak da V2Open'ı tepside tutar",
+  "updateNoBuild": "Bu sürümde bu sistem için bir derleme yok"
 }

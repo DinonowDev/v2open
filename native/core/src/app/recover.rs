@@ -1,5 +1,6 @@
-//! Clean-up after a crash or force quit (macOS): a system proxy that points at a dead local port,
-//! or kill-switch routes that block all traffic, are left behind when the app dies connected.
+//! Clean-up after a crash or force quit: a system proxy that points at a dead local port, or a
+//! kill-switch block (macOS / Linux blackhole routes, the Windows Firewall rule) that stops all
+//! traffic, are left behind when the app dies connected.
 
 use super::*;
 

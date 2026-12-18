@@ -491,21 +491,17 @@ fn is_server_reset(reply: &[u8]) -> bool {
 fn udp_socket(addr: std::net::SocketAddr, bind_index: Option<u32>) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::DGRAM, Some(Protocol::UDP))?;
-    // Android keeps probes off its VPN with `protect`; Windows / Linux have no IP_BOUND_IF (TODO).
-    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    let _ = bind_index;
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    // Pinned to the physical NIC (IP_BOUND_IF / SO_BINDTODEVICE / IP_UNICAST_IF); Android keeps
+    // probes off its VPN with `protect` instead.
     if let (Some(index), false) = (bind_index, addr.ip().is_loopback()) {
-        use std::os::unix::io::AsRawFd;
-        let (level, opt) = if addr.is_ipv4() { (libc::IPPROTO_IP, libc::IP_BOUND_IF) } else { (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF) };
-        let idx = index as libc::c_uint;
-        let rc = unsafe { libc::setsockopt(socket.as_raw_fd(), level, opt, &idx as *const _ as *const libc::c_void, std::mem::size_of::<libc::c_uint>() as libc::socklen_t) };
-        if rc != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        crate::platform::bind_socket_iface(&socket, addr.is_ipv4(), index)?;
     }
-    let any: std::net::SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
-    socket.bind(&any.into())?;
+    // Linux without CAP_NET_RAW may already have bound the NIC's source address.
+    let bound = socket.local_addr().ok().and_then(|a| a.as_socket()).map(|a| a.port() != 0 || !a.ip().is_unspecified()).unwrap_or(false);
+    if !bound {
+        let any: std::net::SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
+        socket.bind(&any.into())?;
+    }
     Ok(socket.into())
 }
 

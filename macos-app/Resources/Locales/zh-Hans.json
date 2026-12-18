@@ -833,5 +833,11 @@
   "fragmentPlain": "不分片",
   "fragmentApply": "使用最佳设置开启",
   "fragmentNone": "没有设置能通过。服务器可能已离线，或网络以其他方式阻断。",
-  "fragmentApplied": "已开启分片；重新连接后生效"
+  "fragmentApplied": "已开启分片；重新连接后生效",
+  "dropFilesHint": "将配置文件或二维码图片拖放到此处",
+  "startAtLogin": "登录时启动",
+  "startAtLoginHint": "登录此电脑时打开 V2Open",
+  "startMinimized": "启动时最小化到托盘",
+  "startMinimizedHint": "启动时只显示托盘图标；关闭窗口也会让 V2Open 留在托盘",
+  "updateNoBuild": "此版本没有适用于此系统的构建"
 }

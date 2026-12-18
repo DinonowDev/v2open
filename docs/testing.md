@@ -229,7 +229,9 @@ The Tauri app in `desktop/` has no automated UI test yet (roadmap phase 6). Chec
 # (ring's C code needs the MSVC headers); a Linux check needs a Linux C toolchain or runs on Linux CI.
 cargo xwin check -p v2core --target x86_64-pc-windows-msvc
 cargo check -p v2core --target x86_64-unknown-linux-gnu
-cargo test -p v2core --lib desktop_os          # reg.exe / tasklist / ip-route parsers (any OS)
+cargo test -p v2core --lib desktop_os          # reg.exe / tasklist / ip-route / IP Helper parsers, GNOME + KDE proxy,
+                                               # kill-switch and PowerShell supervisor builders (any OS)
+cargo test -p v2core --lib desktop_helper openvpn_runs_in_singbox   # exe_name, bind_socket_iface, OpenVPN-in-sing-box
 
 # The Tauri crate (own Cargo.lock, not in the native/ workspace)
 cd desktop/src-tauri && cargo check            # macOS / Windows / Linux
@@ -238,7 +240,7 @@ cargo tauri dev                                # runs the app (macOS works for U
 
 `.github/workflows/desktop.yml` runs `cargo test -p v2core --lib desktop_os` and `cargo tauri build` on `windows-latest` and `ubuntu-22.04` for pull requests that touch `desktop/`, `native/`, locales or fonts, and uploads the bundles. The integration tests in `native/core/tests/` are Unix-only (they use `std::os::unix`), so they do not run on Windows.
 
-Manual checks on a Windows 11 / Ubuntu VM: import a loopback Shadowsocks link (local sing-box server, like the E2E tests), connect in **System proxy** mode → Internet Options (Windows) or GNOME Settings → Network → Proxy shows `127.0.0.1`; disconnect → the old values are back; kill the app while connected and start it again → `recover` restores the proxy. Switch to **VPN tunnel**: on Windows without admin the error `tun mode needs administrator rights` shows; as administrator (or after the polkit prompt on Linux) a `tun` interface appears and disconnect removes it. Settings → Language → فارسی mirrors the layout.
+Manual checks on a Windows 11 / Ubuntu VM: import a loopback Shadowsocks link (local sing-box server, like the E2E tests), connect in **System proxy** mode → Internet Options (Windows) or GNOME Settings → Network → Proxy shows `127.0.0.1`; disconnect → the old values are back; kill the app while connected and start it again → `recover` restores the proxy. On KDE Plasma, System Settings → Network → Proxy shows the same values (a running Firefox / Chrome picks them up); on Windows an open Edge uses the proxy without a restart (WinINet refresh). Switch to **VPN tunnel**: on Windows without admin one UAC prompt appears (Cancel → `VPN permission was denied`), after Yes a `tun0` Wintun adapter appears (needs `wintun.dll` next to `sing-box.exe`) and disconnect removes it without a second prompt; on Linux the same with the polkit prompt. While connected in TUN mode, ping a config: the result must match the ping with the tunnel off (probes leave through the physical NIC), not ~1 ms. Kill switch on, TUN connected, kill `sing-box` from Task Manager / `sudo kill`: after the restart fails, the internet is blocked but the LAN works; disconnect (or start the app again after a crash, `recover`) lifts the block. Import an `.ovpn` and connect: it runs inside sing-box (extended build). No black console window must flash at any point (Windows). Settings → Language → فارسی mirrors the layout.
 
 ---
 

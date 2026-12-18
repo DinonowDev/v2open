@@ -7,16 +7,16 @@ The screens mirror the Mac ones (same locale keys, theme colours, Inter/Vazir, R
 | Phase | Scope | Done when |
 | --- | --- | --- |
 | 0 — Shell (done) | `v2core` builds for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`; Tauri 2 app with one `rpc` command over the C ABI; tab bar; Home (connect, status, timer, live speed); Configs (import text/clipboard, groups, select, ping, delete, update subscription); Settings (language, theme, mode, about); tray (show / connect / disconnect / quit); CI bundles | the app opens on both OSes and a config connects in proxy mode |
-| 1 — Connect hardening | Windows: no console windows for every child (`platform::quiet` on all `Command`s: xray, sidecars, `sing-box check`); WinINet refresh after registry change (`InternetSetOptionW`); elevation flow for TUN (relaunch elevated or a small elevated service instead of "run as administrator"); Linux: KDE system proxy (`kwriteconfig5/6`), NetworkManager-aware DNS; bind probes to the physical interface (`SO_BINDTODEVICE` / `IP_UNICAST_IF`) so pings are not measured through the tunnel; end-to-end loopback tests on CI runners | proxy and TUN mode work on clean Windows 11 / Ubuntu 24.04 VMs |
-| 2 — Configs parity | file import (dialog + drag-and-drop, `.npvt`, `.ovpn`, `.v2box`), QR import from screen, search / sort, row menu (share, copy, edit, QR), config editor, Smart Connect, group rename / pin / URL, `v2open://` deep links | everything on the Mac Configs page works |
-| 3 — Settings parity | routing (route sets, presets, geo assets), DNS items, Xray advanced, fragment / noise, MTU optimizer, backups and restore, logs, diagnostics (Windows `ipconfig` / `route print`; Linux `ip`) | Settings and sub-pages match the Mac |
-| 4 — Tools | speed test (`speed_start` / `speed_progress`), clean-IP scanner, WARP, Lock and Share | Tools page matches the Mac |
-| 5 — Platform features | kill switch (Windows Filtering Platform / nftables), per-app rules by process name, start at login, start minimized to tray, localized tray, OpenVPN on desktop, sidecars (dnstt / masterdns / pingtunnel) | — |
-| 6 — Release | code-signed Windows installer (Authenticode), signed AppImage / `.deb` + repository, Tauri updater with signed update manifests on GitHub Releases, ARM64 builds, screenshot tests (EN, FA/RTL, light) like `./scripts/test-ui.sh` | tagged release builds from CI |
+| 1 — Connect hardening (done in the core) | no console windows (`platform::cmd`), WinINet refresh, TUN through one UAC prompt per connect (PowerShell supervisor, `core.hold`), KDE system proxy, probes bound to the physical adapter (`IP_UNICAST_IF` / `SO_BINDTODEVICE`). Open: NetworkManager-aware DNS, loopback E2E on CI runners | proxy and TUN mode work on clean Windows 11 / Ubuntu 24.04 VMs (manual check pending) |
+| 2 — Configs parity (mostly done) | done: file dialog, drag-and-drop, QR from an image, reliability %, replace-library and password sheets. Open: QR from screen, search / sort, row menu (share, copy, edit, QR), config editor, group rename / pin / URL, `v2open://` deep links | everything on the Mac Configs page works |
+| 3 — Settings parity (partly done) | done: routing (route sets, presets, rule toggles / order / simple editor), DNS items and options, reconnect / Smart history / kill switch toggles. Open: matcher-chip rule editor, advanced route fields, geo assets, Xray advanced, MTU optimizer, backups, logs, diagnostics | Settings and sub-pages match the Mac |
+| 4 — Tools (partly done) | done: speed test, clean-IP scanner, fragment finder. Open: WARP, Lock and Share | Tools page matches the Mac |
+| 5 — Platform features (mostly done) | done: kill switch (Windows Firewall rule / blackhole routes), OpenVPN inside sing-box, sidecars, start at login, start minimized, close to tray, localized tray. Open: per-app rules by process name, NaiveProxy (cronet) | — |
+| 6 — Release (partly done) | done: CI x64 + ARM64 bundles, Authenticode / AppImage signing when the secrets exist (`WINDOWS_CERTIFICATE`, `APPIMAGE_SIGN_KEY`), release file names, in-app update check and download (SHA-256 from the release asset). Open: buy the code-signing certificate, signed update manifests, apt repository, screenshot tests (EN, FA/RTL, light) | tagged release builds from CI |
 
-Known limits of phase 0 (also in [README.md](README.md)):
+Known limits (also in [README.md](README.md)):
 
-- TUN on Windows needs the whole app started as administrator; on Linux each connect asks polkit once.
-- Probes (ping, speed) are not bound to the physical interface on Windows / Linux yet.
-- Stock sing-box / Xray releases; extended-only sing-box options are not available.
-- Tray labels are English.
+- Nothing is verified on real Windows / Linux machines yet (built and unit-tested from macOS).
+- Unsigned builds: Windows SmartScreen warns until a code-signing certificate is configured.
+- Windows: ping tunnel needs V2Open started as administrator; routing changes reconnect.
+- NaiveProxy is not built for desktop.

@@ -833,5 +833,11 @@
   "fragmentPlain": "No fragment",
   "fragmentApply": "Turn on with the best settings",
   "fragmentNone": "No fragment setting got through. The server may be down, or this network blocks it another way.",
-  "fragmentApplied": "Fragment is on; reconnect to use it"
+  "fragmentApplied": "Fragment is on; reconnect to use it",
+  "dropFilesHint": "Drop config files or QR images here",
+  "startAtLogin": "Start at login",
+  "startAtLoginHint": "Open V2Open when you sign in to this computer",
+  "startMinimized": "Start minimized to tray",
+  "startMinimizedHint": "Only the tray icon shows at start; closing the window also keeps V2Open in the tray",
+  "updateNoBuild": "This release has no build for this system"
 }

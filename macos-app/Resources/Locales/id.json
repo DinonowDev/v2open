@@ -833,5 +833,11 @@
   "fragmentPlain": "Tanpa fragment",
   "fragmentApply": "Aktifkan dengan setelan terbaik",
   "fragmentNone": "Tidak ada setelan yang lolos. Server mungkin mati, atau jaringan memblokir dengan cara lain.",
-  "fragmentApplied": "Fragment aktif; sambung ulang untuk memakainya"
+  "fragmentApplied": "Fragment aktif; sambung ulang untuk memakainya",
+  "dropFilesHint": "Letakkan file config atau gambar QR di sini",
+  "startAtLogin": "Mulai saat masuk",
+  "startAtLoginHint": "Buka V2Open saat Anda masuk ke komputer ini",
+  "startMinimized": "Mulai diminimalkan ke baki",
+  "startMinimizedHint": "Saat mulai hanya ikon baki yang tampil; menutup jendela juga menjaga V2Open di baki",
+  "updateNoBuild": "Rilis ini tidak punya build untuk sistem ini"
 }

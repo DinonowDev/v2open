@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SING_BOX_VERSION: &str = "1.14.4";
@@ -36,14 +36,15 @@ pub fn resolve_singbox(bundled: &Path, data: &Path, engine: &str) -> PathBuf {
 }
 
 pub fn resolve_xray(singbox: &Path, data: &Path) -> PathBuf {
-    let user = engines_dir(data).join("xray");
+    let xray = crate::platform::exe_name("xray");
+    let user = engines_dir(data).join(&xray);
     if user.is_file() {
         return user;
     }
     singbox
         .parent()
         .unwrap_or(Path::new("."))
-        .join("xray")
+        .join(xray)
 }
 
 pub fn is_extended_build(version: &str) -> bool {
@@ -54,7 +55,7 @@ pub fn core_version(bin: &Path) -> String {
     if !bin.exists() {
         return String::new();
     }
-    let Ok(out) = Command::new(bin).arg("version").output() else {
+    let Ok(out) = crate::platform::cmd(bin).arg("version").output() else {
         return String::new();
     };
     let text = String::from_utf8_lossy(&out.stdout);
@@ -80,7 +81,7 @@ pub fn status(bundled: &Path, data: &Path, singbox_engine: &str) -> Value {
     let dir = engines_dir(data);
     let active_sb = resolve_singbox(bundled, data, singbox_engine);
     let active_xr = resolve_xray(&active_sb, data);
-    let bundled_xr = bundled.parent().unwrap_or(Path::new(".")).join("xray");
+    let bundled_xr = bundled.parent().unwrap_or(Path::new(".")).join(crate::platform::exe_name("xray"));
     let bundled_ver = core_version(bundled);
     let upstream = dir.join(SINGBOX_UPSTREAM);
     json!({
@@ -100,7 +101,7 @@ pub fn status(bundled: &Path, data: &Path, singbox_engine: &str) -> Value {
             "active_version": core_version(&active_xr),
             "bundled": bundled_xr.display().to_string(),
             "bundled_version": core_version(&bundled_xr),
-            "user_installed": dir.join("xray").exists()
+            "user_installed": dir.join(crate::platform::exe_name("xray")).exists()
         },
         "arch": host_arch(),
         "catalog": {
@@ -187,7 +188,7 @@ fn extract_binary(archive: &Path, name: &str, ext: &str) -> Result<PathBuf, Stri
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     if ext == "zip" {
-        let status = Command::new("ditto")
+        let status = crate::platform::cmd("ditto")
             .args(["-x", "-k", &archive.display().to_string(), &work.display().to_string()])
             .status()
             .map_err(|e| e.to_string())?;
@@ -195,7 +196,7 @@ fn extract_binary(archive: &Path, name: &str, ext: &str) -> Result<PathBuf, Stri
             return Err("failed to unzip engine".into());
         }
     } else {
-        let status = Command::new("tar")
+        let status = crate::platform::cmd("tar")
             .args(["-xzf", &archive.display().to_string(), "-C", &work.display().to_string()])
             .status()
             .map_err(|e| e.to_string())?;
@@ -234,7 +235,7 @@ fn make_executable(path: &Path) -> Result<(), String> {
         perms.set_mode(0o755);
         fs::set_permissions(path, perms).map_err(|e| e.to_string())?;
     }
-    let _ = Command::new("xattr")
+    let _ = crate::platform::cmd("xattr")
         .args(["-cr", &path.display().to_string()])
         .status();
     Ok(())

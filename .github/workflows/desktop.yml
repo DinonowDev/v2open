@@ -10,6 +10,8 @@ on:
       - ".github/workflows/desktop.yml"
   push:
     branches: [production]
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -28,19 +30,40 @@ jobs:
           - name: Windows x64
             os: windows-latest
             engines: windows
+            arch: amd64
             artifact: V2Open-windows-x64
+            bundles: |
+              desktop/src-tauri/target/release/bundle/nsis/*.exe
+              desktop/src-tauri/target/release/bundle/msi/*.msi
+          - name: Windows ARM64
+            os: windows-11-arm
+            engines: windows
+            arch: arm64
+            artifact: V2Open-windows-arm64
             bundles: |
               desktop/src-tauri/target/release/bundle/nsis/*.exe
               desktop/src-tauri/target/release/bundle/msi/*.msi
           - name: Linux x64
             os: ubuntu-22.04
             engines: linux
+            arch: amd64
             artifact: V2Open-linux-x64
             bundles: |
               desktop/src-tauri/target/release/bundle/deb/*.deb
               desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+          - name: Linux ARM64
+            os: ubuntu-22.04-arm
+            engines: linux
+            arch: arm64
+            artifact: V2Open-linux-arm64
+            bundles: |
+              desktop/src-tauri/target/release/bundle/deb/*.deb
+              desktop/src-tauri/target/release/bundle/appimage/*.AppImage
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      HAS_APPIMAGE_KEY: ${{ secrets.APPIMAGE_SIGN_KEY != '' }}
     defaults:
       run:
         shell: bash
@@ -66,17 +89,56 @@ jobs:
       - name: Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Engines (official sing-box and Xray releases)
-        run: ./desktop/scripts/fetch-engines.sh ${{ matrix.engines }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Engines (sing-box extended, Xray, sidecars, built from source)
+        run: ./desktop/scripts/build-engines.sh ${{ matrix.engines }} ${{ matrix.arch }}
+
+      # Code signing runs only when the secrets exist (forks and PRs build unsigned).
+      # Windows: WINDOWS_CERTIFICATE = base64 .pfx, WINDOWS_CERTIFICATE_PASSWORD.
+      # Linux: APPIMAGE_SIGN_KEY = ASCII-armoured GPG private key, APPIMAGE_SIGN_PASSPHRASE.
+      - name: Windows signing certificate
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          echo "$WINDOWS_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/cert.pfx"
+          SIGNTOOL="$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/signtool.exe | sort -V | tail -1)"
+          CMD="\"$(cygpath -w "$SIGNTOOL")\" sign /fd SHA256 /f \"$(cygpath -w "$RUNNER_TEMP/cert.pfx")\" /p $WINDOWS_CERTIFICATE_PASSWORD /tr http://timestamp.digicert.com /td SHA256 %1"
+          python -c "import json,sys; print(json.dumps({'bundle':{'windows':{'signCommand':sys.argv[1]}}}))" "$CMD" > "$RUNNER_TEMP/sign.json"
+          echo "TAURI_SIGN_CONFIG=--config $RUNNER_TEMP/sign.json" >> "$GITHUB_ENV"
+
+      - name: AppImage signing key
+        if: runner.os == 'Linux' && env.HAS_APPIMAGE_KEY == 'true'
+        env:
+          APPIMAGE_SIGN_KEY: ${{ secrets.APPIMAGE_SIGN_KEY }}
+        run: |
+          echo "$APPIMAGE_SIGN_KEY" | gpg --batch --import
+          echo "SIGN=1" >> "$GITHUB_ENV"
+          echo "SIGN_KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')" >> "$GITHUB_ENV"
+          echo "APPIMAGETOOL_SIGN_PASSPHRASE=${{ secrets.APPIMAGE_SIGN_PASSPHRASE }}" >> "$GITHUB_ENV"
 
       - name: Build bundles
         working-directory: desktop/src-tauri
-        run: cargo tauri build
+        run: cargo tauri build ${TAURI_SIGN_CONFIG:-}
+
+      - name: Release file names
+        run: ./desktop/scripts/name-bundles.sh ${{ matrix.engines }} ${{ matrix.arch }} dist
 
       - name: Upload bundles
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.bundles }}
+          path: dist/*
           retention-days: 14
           if-no-files-found: error
+
+      - name: Attach to the GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber

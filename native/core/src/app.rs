@@ -109,7 +109,18 @@ pub struct Core {
     runtime: Runtime,
     child: Option<std::process::Child>,
     stop_traffic: Arc<Mutex<bool>>,
+    /// The latest `/traffic` sample of this core's Clash API watcher (see [`Core::watch_traffic`]).
+    /// In memory: it used to go through `$TMPDIR/v2open-traffic.json`, which Android apps cannot
+    /// write (no `TMPDIR`, so `/data/local/tmp`), and which every core on the machine shared.
+    traffic: Arc<Mutex<Option<TrafficSample>>>,
     bridges: crate::sidecar::Running,
+    /// Phone: the helpers (xray, sidecars) of the tunnel a switch is replacing. They keep the old
+    /// tunnel working while the new config is planned and started, and stop once the new one is
+    /// up (`mark_connected`) or on any disconnect.
+    retiring: crate::sidecar::Running,
+    /// First local SOCKS port of the xray fronts. A switch alternates it, so the new xray can listen
+    /// while the old one still serves the running tunnel.
+    xray_port_base: u16,
     unlocked: HashSet<String>,
     hold_routes: bool,
     /// What our TUN start wrote to `core.hold` (see `platform::bash_supervised_script` and
@@ -282,6 +293,29 @@ pub(crate) fn new_profile(mut data: Value) -> Value {
         "data": data
     })
 }
+
+/// One `/traffic` line from sing-box's Clash API: bytes per second, and the totals since connect.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct TrafficSample {
+    up: u64,
+    down: u64,
+    upload_total: u64,
+    download_total: u64,
+}
+
+/// Resident memory of this process from `/proc/self/statm` (0 where there is none, e.g. macOS).
+fn self_rss_bytes() -> u64 {
+    statm_rss_bytes(&fs::read_to_string("/proc/self/statm").unwrap_or_default())
+}
+
+/// The second field of `statm` is resident pages; Android and Linux use 4 KiB pages.
+fn statm_rss_bytes(statm: &str) -> u64 {
+    statm.split_whitespace().nth(1).and_then(|p| p.parse::<u64>().ok()).unwrap_or(0) * 4096
+}
+
+/// First local SOCKS port of the xray fronts; [`XRAY_PORT_ALT`] while a phone switch replaces them.
+pub(crate) const XRAY_PORT_BASE: u16 = 18080;
+pub(crate) const XRAY_PORT_ALT: u16 = 18180;
 
 fn id() -> String {
     let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -464,7 +498,10 @@ impl Core {
             runtime: Runtime::default(),
             child: None,
             stop_traffic: Arc::new(Mutex::new(false)),
+            traffic: Arc::new(Mutex::new(None)),
             bridges: crate::sidecar::Running { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() },
+            retiring: crate::sidecar::Running::new(),
+            xray_port_base: XRAY_PORT_BASE,
             unlocked: HashSet::new(),
             hold_routes: false,
             hold_token: String::new(),
@@ -1413,6 +1450,8 @@ impl Core {
                     self.runtime.profile_name = profile["remark"].as_str().unwrap_or("").to_string();
                 }
                 self.watch_traffic();
+                // A switch on the phone: the new tunnel runs, so the old one's helpers can go.
+                crate::sidecar::stop(&mut self.retiring);
                 Ok(self.state())
             }
             "tunnel_dropped" => Ok(self.tunnel_dropped(args["reason"].as_str().unwrap_or(""))),
@@ -2332,7 +2371,7 @@ impl Core {
             }
             let mut ports = Vec::new();
             for (bind_index, bind) in binds.iter().enumerate() {
-                let port = 18080 + (index * 4 + bind_index) as u16;
+                let port = self.xray_port_base + (index * 4 + bind_index) as u16;
                 let bin = self.xray_bin()?;
                 let cfg = dir.join(format!("xray-{index}-{bind_index}.json"));
                 let rendered = if owns_routing {
@@ -2587,6 +2626,7 @@ impl Core {
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         self.release_hold();
         crate::sidecar::stop(&mut self.bridges);
+        crate::sidecar::stop(&mut self.retiring);
         let mut reaped = None;
         if let Some(mut child) = self.child.take() {
             reaped = Some(child.id());
@@ -2617,7 +2657,7 @@ impl Core {
         self.runtime.pid = 0;
         self.runtime.elevated = false;
         self.disable_proxy();
-        let _ = fs::remove_file(std::env::temp_dir().join("v2open-traffic.json"));
+        *self.traffic.lock().unwrap() = None;
         self.runtime.connected = false;
         self.runtime.phase = "idle".into();
         self.runtime.smart = false;
@@ -2631,10 +2671,14 @@ impl Core {
     }
 
     fn watch_traffic(&mut self) {
-        *self.stop_traffic.lock().unwrap() = false;
-        let stop = self.stop_traffic.clone();
+        // A reconnect or reload without a disconnect: stop the previous watcher, then give the
+        // new one its own flag (re-arming the shared one used to leave the old one running too).
+        *self.stop_traffic.lock().unwrap() = true;
+        self.stop_traffic = Arc::new(Mutex::new(false));
+        *self.traffic.lock().unwrap() = None;
         let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-        let flag = stop.clone();
+        let flag = self.stop_traffic.clone();
+        let sink = self.traffic.clone();
         thread::spawn(move || {
             let mut stream = None;
             for _ in 0..40 {
@@ -2667,16 +2711,11 @@ impl Core {
                     let down = value["down"].as_u64().unwrap_or(0);
                     upload_total = upload_total.saturating_add(up);
                     download_total = download_total.saturating_add(down);
-                    let payload = json!({
-                        "up": up,
-                        "down": down,
-                        "upload_total": upload_total,
-                        "download_total": download_total
-                    });
-                    let _ = fs::write(
-                        std::env::temp_dir().join("v2open-traffic.json"),
-                        serde_json::to_string(&payload).unwrap_or_default(),
-                    );
+                    let mut slot = sink.lock().unwrap();
+                    if *flag.lock().unwrap() {
+                        break;
+                    }
+                    *slot = Some(TrafficSample { up, down, upload_total, download_total });
                 }
             }
         });
@@ -2686,26 +2725,22 @@ impl Core {
         if !self.runtime.connected {
             return;
         }
-        let path = std::env::temp_dir().join("v2open-traffic.json");
-        if let Ok(text) = fs::read_to_string(&path) {
-            if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                let up = value["up"].as_u64().unwrap_or(0);
-                let down = value["down"].as_u64().unwrap_or(0);
-                self.runtime.upload_speed = up;
-                self.runtime.download_speed = down;
-                if let Some(total) = value["upload_total"].as_u64() {
-                    self.runtime.upload_total = total;
-                }
-                if let Some(total) = value["download_total"].as_u64() {
-                    self.runtime.download_total = total;
-                }
-            }
+        let sample = *self.traffic.lock().unwrap();
+        if let Some(sample) = sample {
+            self.runtime.upload_speed = sample.up;
+            self.runtime.download_speed = sample.down;
+            self.runtime.upload_total = sample.upload_total;
+            self.runtime.download_total = sample.download_total;
         }
     }
 
     fn runtime_memory_bytes(&self) -> u64 {
         if self.runtime.pid > 0 {
             return crate::platform::process_rss_bytes(self.runtime.pid);
+        }
+        // The phone runs sing-box (libbox) inside the app: its memory is the app process's own.
+        if self.runtime.connected && self.runtime.mobile {
+            return self_rss_bytes();
         }
         0
     }
@@ -3737,5 +3772,77 @@ mod plain_http_tests {
         assert!(has_plain_http_url("vless://x@example.com:443\n  HTTP://example.com/sub  "));
         assert!(!has_plain_http_url("https://example.com/sub"));
         assert!(!has_plain_http_url("vless://x@example.com:443?path=http://a"));
+    }
+}
+
+#[cfg(test)]
+mod traffic_tests {
+    use super::{statm_rss_bytes, Core};
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    fn open(tag: &str) -> (Core, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("v2open-traffic-{}-{tag}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rulesets")).unwrap();
+        (Core::open(dir.clone(), dir.join("sing-box-stub"), dir.join("rulesets")), dir)
+    }
+
+    /// A stand-in for sing-box's Clash API: answers `/traffic` with one sample a line.
+    fn fake_clash(up: u64, down: u64) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n");
+            for _ in 0..50 {
+                if stream.write_all(format!("{{\"up\":{up},\"down\":{down}}}\n").as_bytes()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        port
+    }
+
+    /// The phone's speeds stayed at 0 ("—"): the watcher wrote them to `$TMPDIR`, which an
+    /// Android app cannot write. They now stay in the core, and each core only sees its own.
+    #[test]
+    fn speeds_reach_runtime_and_stay_per_core() {
+        let (mut watched, dir_a) = open("a");
+        let (mut other, dir_b) = open("b");
+        watched.settings["clash_port"] = json!(fake_clash(1200, 34000));
+        watched.runtime.connected = true;
+        watched.watch_traffic();
+        other.runtime.connected = true;
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while watched.runtime.download_speed == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+            watched.pull_traffic();
+        }
+        assert_eq!((watched.runtime.upload_speed, watched.runtime.download_speed), (1200, 34000));
+        assert!(watched.runtime.download_total >= 34000);
+
+        other.pull_traffic();
+        assert_eq!(other.runtime.download_speed, 0, "another core's traffic must not leak in");
+
+        watched.disconnect().unwrap();
+        watched.runtime.connected = true;
+        watched.pull_traffic();
+        assert_eq!(watched.runtime.download_speed, 0, "a disconnect clears the last sample");
+        let _ = std::fs::remove_dir_all(dir_a);
+        let _ = std::fs::remove_dir_all(dir_b);
+    }
+
+    #[test]
+    fn statm_resident_pages() {
+        assert_eq!(statm_rss_bytes("51234 12000 3000 10 0 9000 0"), 12000 * 4096);
+        assert_eq!(statm_rss_bytes(""), 0);
     }
 }

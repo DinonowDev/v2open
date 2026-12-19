@@ -574,6 +574,7 @@
   "selectInterface": "Arayüz Seç",
   "exportLog": "Günlüğü dışa aktar",
   "fileExists": "Diskte",
+  "logSize": "Boyut",
   "tunnelTitle": "Tünel Ayarları",
   "enforceRoutesHint": "Route rules for this tunnel take precedence over locally-defined routes.",
   "includeAllHint": "All network traffic is routed through the tunnel, with some exclusions.",

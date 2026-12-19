@@ -115,7 +115,7 @@ struct LogsView: View {
             .padding(14)
             HStack(spacing: 8) {
                 logStat(icon: "text.alignleft", title: model.t("logLines"), value: "\(lines)", tint: C.cyan)
-                logStat(icon: "internaldrive", title: model.t("memory"), value: size == 0 ? "—" : formatBytes(size), tint: C.speedUp)
+                logStat(icon: "internaldrive", title: model.t("logSize"), value: size == 0 ? "—" : formatBytes(size), tint: C.speedUp)
                 logStat(icon: "slider.horizontal.3", title: model.t("log"), value: logLevelLabel, tint: C.accent)
             }
             .padding(.horizontal, 12)

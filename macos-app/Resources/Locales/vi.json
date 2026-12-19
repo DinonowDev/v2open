@@ -574,6 +574,7 @@
   "selectInterface": "Chọn giao diện",
   "exportLog": "Xuất nhật ký",
   "fileExists": "Trên đĩa",
+  "logSize": "Kích thước",
   "tunnelTitle": "Cài đặt đường hầm",
   "enforceRoutesHint": "Route rules for this tunnel take precedence over locally-defined routes.",
   "includeAllHint": "All network traffic is routed through the tunnel, with some exclusions.",

@@ -574,6 +574,7 @@
   "selectInterface": "选择接口",
   "exportLog": "导出日志",
   "fileExists": "已在磁盘",
+  "logSize": "大小",
   "tunnelTitle": "隧道设置",
   "enforceRoutesHint": "Route rules for this tunnel take precedence over locally-defined routes.",
   "includeAllHint": "All network traffic is routed through the tunnel, with some exclusions.",

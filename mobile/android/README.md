@@ -13,7 +13,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 ./build-libbox.sh          # builds app/libs/libbox.aar from sing-box extended (the Mac's engine), once per version
 ./build-xray.sh            # builds jniLibs/<abi>/libxray.so from Xray-core (the Mac's tag), once per version
 ./build-helpers.sh         # builds jniLibs/<abi>/libdnstt.so, libmasterdns.so, libpingtunnel.so (the Mac's sidecars)
-./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk (installs as app.v2open.dev, next to the released app)
 ./build-release.sh         # signed release APKs (per ABI + universal) and the Play .aab in dist/, as the release workflow builds them
 ```
 

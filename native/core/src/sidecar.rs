@@ -21,7 +21,7 @@ pub struct Running {
 }
 
 impl Running {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() }
     }
 }

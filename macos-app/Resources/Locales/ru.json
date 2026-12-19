@@ -574,6 +574,7 @@
   "selectInterface": "Выбрать интерфейс",
   "exportLog": "Экспорт лога",
   "fileExists": "На диске",
+  "logSize": "Размер",
   "tunnelTitle": "Настройки туннеля",
   "enforceRoutesHint": "Route rules for this tunnel take precedence over locally-defined routes.",
   "includeAllHint": "All network traffic is routed through the tunnel, with some exclusions.",

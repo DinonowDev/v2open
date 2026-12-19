@@ -104,16 +104,23 @@ const XRAY_PIDS: &str = "xray.pids";
 /// Helper processes the phone starts (xray and the sidecars), matched by command line.
 const HELPER_NAMES: [&str; 4] = ["xray", "libdnstt.so", "libmasterdns.so", "libpingtunnel.so"];
 
-fn remember_xray(dir: &std::path::Path, children: &[std::process::Child]) {
-    let text: Vec<String> = children.iter().map(|c| c.id().to_string()).collect();
+/// Writes the helper pids a crash would leave behind: the new run's and, during a switch, the old
+/// one's still running.
+fn remember_xray(dir: &std::path::Path, children: &[std::process::Child], retiring: &[std::process::Child]) {
+    let text: Vec<String> = children.iter().chain(retiring).map(|c| c.id().to_string()).collect();
     let _ = std::fs::write(dir.join(XRAY_PIDS), text.join("\n"));
+}
+
+/// The xray port range for the next switch: the other one, so old and new xray never collide.
+pub(crate) fn next_xray_port_base(current: u16) -> u16 {
+    if current == super::XRAY_PORT_BASE { super::XRAY_PORT_ALT } else { super::XRAY_PORT_BASE }
 }
 
 /// xray and sidecar processes from a run the app did not stop (killed, crashed): same uid, so they
 /// would keep their ports. Only pids whose command line is still one of our helpers are killed.
-fn kill_stale_xray(dir: &std::path::Path) {
+fn kill_stale_xray(dir: &std::path::Path, keep: &[u32]) {
     let Ok(text) = std::fs::read_to_string(dir.join(XRAY_PIDS)) else { return };
-    for pid in text.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+    for pid in text.lines().filter_map(|l| l.trim().parse::<i32>().ok()).filter(|pid| !keep.contains(&(*pid as u32))) {
         let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
         let cmdline = String::from_utf8_lossy(&cmdline);
         if HELPER_NAMES.iter().any(|name| cmdline.contains(name)) {
@@ -140,10 +147,24 @@ impl Core {
     pub(super) fn mobile_config(&mut self, id: &str, smart: bool, group_id: &str, xray_bin: &str, tools_dir: &str) -> Result<Value, String> {
         let tools_dir = tools_dir.trim();
         let tools = (!tools_dir.is_empty()).then(|| std::path::PathBuf::from(tools_dir));
-        // A reconnect replaces the xray processes of the last one (and any an app crash left behind).
-        crate::sidecar::stop(&mut self.bridges);
         let dir = self.data_dir();
-        kill_stale_xray(&dir);
+        // An earlier switch that never finished: its old helpers can go now.
+        crate::sidecar::stop(&mut self.retiring);
+        if self.runtime.connected && self.runtime.mobile {
+            // Switching while connected: the running tunnel keeps its helpers until the new one is
+            // up (`mark_connected`). Stopping them here first left the old tunnel dead while the new
+            // config was planned, so its probes waited out timeouts (a switch took ~18 s) and the
+            // notification showed frozen speeds. The new xray listens on the other port range.
+            self.retiring = std::mem::replace(&mut self.bridges, crate::sidecar::Running::new());
+            self.xray_port_base = next_xray_port_base(self.xray_port_base);
+        } else {
+            // A fresh connect or a reconnect replaces the last run's helpers.
+            crate::sidecar::stop(&mut self.bridges);
+            self.xray_port_base = super::XRAY_PORT_BASE;
+        }
+        let keep: Vec<u32> = self.retiring.children.iter().map(|c| c.id()).collect();
+        // Any an app crash left behind, but not the ones still carrying the running tunnel.
+        kill_stale_xray(&dir, &keep);
         let mut profiles = self.profiles_for(id, smart, group_id);
         if profiles.is_empty() {
             return Err("no profile".into());
@@ -183,7 +204,7 @@ impl Core {
         if !self.runtime.mobile_xray.is_empty() && profiles.len() <= MAX_XRAY_FRONTS {
             let (children, owns_routing, stops) = self.front_xray(&mut profiles, &dir)?;
             routed = owns_routing;
-            remember_xray(&dir, &children);
+            remember_xray(&dir, &children, &self.retiring.children);
             self.bridges.children.extend(children);
             self.bridges.stops.extend(stops);
         }

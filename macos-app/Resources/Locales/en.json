@@ -586,6 +586,7 @@
   "selectInterface": "Select Interface",
   "exportLog": "Export log",
   "fileExists": "On disk",
+  "logSize": "Size",
   "tunnelTitle": "Tunnel Settings",
   "enforceRoutesHint": "Route rules for this tunnel take precedence over locally-defined routes.",
   "includeAllHint": "All network traffic is routed through the tunnel, with some exclusions.",

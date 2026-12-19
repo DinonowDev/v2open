@@ -586,6 +586,7 @@
   "selectInterface": "انتخاب اینترفیس",
   "exportLog": "خروجی لاگ",
   "fileExists": "روی دیسک",
+  "logSize": "حجم",
   "tunnelTitle": "تنظیمات تونل",
   "enforceRoutesHint": "قوانین مسیر این تونل بر مسیرهای محلی اولویت می‌گیرند.",
   "includeAllHint": "همه ترافیک شبکه از تونل رد می‌شود، با چند استثنا.",

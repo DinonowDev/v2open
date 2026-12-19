@@ -9,6 +9,7 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Linux: **the `.deb` installs on Ubuntu 24.04+ and Debian 13.** It required `policykit-1`, a package those releases no longer have (it became `pkexec` and `polkitd`), so `dpkg -i` stopped with "dependency problems". pkexec is now a Recommends (`pkexec | policykit-1`): apt still installs it, and without it only VPN (TUN) mode is missing. `desktop/scripts/check-deb-deps.sh` (run by `scripts/test.sh`) keeps dropped packages out of the hard dependencies.
 - macOS: **the connection timer on Home ticks every second again.** It froze for 5-10 s at a time and then jumped (e.g. 00:02:09 → 00:02:18): Home redraws on every runtime update, about once a second, and the timer's own one-second clock was created inside the view and restarted on each redraw before it fired. It now uses a `TimelineView`. Logs, Clash status and Diagnostics, which auto-refresh the same way, keep their refresh clock across redraws too.
 
 - Android: **a tunnel that drops by itself reconnects**, like the Mac. When libbox stops without a Disconnect, or a helper (xray, DNSTT, MasterDNS, ping tunnel) dies, the VPN service asks the core (new `tunnel_dropped`, `tunnel_health`) and tries again at once, then after 5, 10, 20, 40 and 60 s, keeping the old tun open in between so apps never go out in the clear; the notification says **Reconnecting…**. **Settings → Reconnect if the tunnel drops** (`auto_reconnect`) is now a toggle on both platforms

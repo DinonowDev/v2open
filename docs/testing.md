@@ -175,6 +175,7 @@ Write the path you clicked in the PR template.
 
 ```bash
 ./scripts/check-docs.sh       # locales + version copies
+./desktop/scripts/check-deb-deps.sh  # Linux .deb: no hard Depends on packages new Ubuntu/Debian dropped (policykit-1)
 ./scripts/test-swift.sh       # macOS only
 ./scripts/test-e2e.sh         # loopback E2E (real sing-box)
 ./scripts/test-ui.sh          # automated UI screenshots (builds the dev app)

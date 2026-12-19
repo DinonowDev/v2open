@@ -25,6 +25,7 @@ desktop/
     fetch-engines.sh    alternative: downloads the stock sing-box / Xray releases
     build-windows-cross.sh  NSIS installer from macOS / Linux (cargo-xwin + makensis)
     build-linux-docker.sh   .deb + .AppImage in an Ubuntu 22.04 container (any Docker host)
+    check-deb-deps.sh       the .deb installs on Ubuntu 24.04+ / Debian 13 (pkexec is a Recommends, not policykit-1)
     name-bundles.sh     copies bundles to the release names V2Open-<version>-<os>-<x64|arm64>…
 ```
 

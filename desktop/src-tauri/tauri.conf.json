@@ -52,8 +52,10 @@
       "deb": {
         "depends": [
           "libwebkit2gtk-4.1-0",
-          "libgtk-3-0",
-          "policykit-1"
+          "libgtk-3-0"
+        ],
+        "recommends": [
+          "pkexec | policykit-1"
         ]
       }
     }

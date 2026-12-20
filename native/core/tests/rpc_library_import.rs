@@ -44,3 +44,19 @@ fn link_imports_report_no_insecure_url() {
     assert_eq!(reply["insecure_url"], false);
     cleanup(&dir);
 }
+
+#[test]
+fn a_web_address_on_the_clipboard_is_not_imported_as_a_proxy() {
+    // Pasting text with a web link used to add an "http github.com:80" HTTP-proxy config.
+    let (mut core, dir) = open_core();
+    let profiles = |core: &mut v2core::Core| -> usize {
+        state(core)["groups"].as_array().unwrap().iter().map(|g| g["profiles"].as_array().map_or(0, |p| p.len())).sum()
+    };
+    let err = core.call("import", &json!({"text": "Release notes: https://github.com/user/repo/releases/tag/v1"})).unwrap_err();
+    assert_eq!(err, "could not read that config");
+    assert_eq!(profiles(&mut core), 0);
+    // A real HTTP proxy link still imports.
+    core.call("import", &json!({"text": "http://user:pass@192.0.2.1:3128#Office"})).unwrap();
+    assert_eq!(profiles(&mut core), 1);
+    cleanup(&dir);
+}

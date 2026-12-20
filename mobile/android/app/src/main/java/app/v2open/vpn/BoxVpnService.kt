@@ -104,6 +104,12 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private val ownerPackages = java.util.concurrent.ConcurrentHashMap<Int, List<String>>()
     /** libbox start and close never overlap (they used to race on [server] and [tun]). */
     private val boxLock = Any()
+    /**
+     * Set while the core's auto-reconnect streak runs (`tunnel_dropped`): the tunnel stopped by
+     * itself and this service is starting it again, so a failed start is one more try, not the end.
+     */
+    @Volatile private var reconnecting = false
+    @Volatile private var health: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -114,6 +120,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 connectId = intent.getStringExtra(EXTRA_ID).orEmpty()
                 userStop = false
                 stopping = false
+                reconnecting = false
                 // A switch or reload while connected: the old speed updater must not post the old
                 // notification (or speeds) over the new start.
                 stopTraffic()
@@ -127,6 +134,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (Tunnel.running) return START_NOT_STICKY
                 userStop = false
                 stopping = false
+                reconnecting = false
                 val mine = ++session
                 goForeground("")
                 setState(VpnStatus.Starting)
@@ -181,11 +189,13 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             V2Core.rpc("mark_connected", JSONObject().put("id", connectId))
             }
             if (session != mine) return
+            reconnecting = false
             setState(VpnStatus.Started)
             // Connecting → Connected to {name} now, not at the first speed update (which never
             // comes while the screen is off).
             main.post { if (session == mine && !stopping) notifyForeground(null) }
             startTraffic()
+            startHealth(mine)
         } catch (e: Throwable) {
             if (session == mine) fail(e)
         }
@@ -202,6 +212,12 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private fun fail(e: Throwable) {
         Log.e(TAG, "start failed", e)
+        // A reconnect try that failed: the core decides whether another one follows.
+        if (reconnecting && !userStop) {
+            runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR reconnect failed: ${e.message ?: e}\n") }
+            dropped(e.message ?: e.toString())
+            return
+        }
         // The Logs page reads core.log; a start error never reaches sing-box's own log.
         runCatching { File(File(filesDir, "V2Open"), "core.log").appendText("ERROR start failed: ${e.message ?: e}\n") }
         val message = e.message ?: e.toString()
@@ -245,7 +261,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun shutdown(keepStatus: Boolean = false) {
         session++
         stopping = true
+        reconnecting = false
         stopTraffic()
+        stopHealth()
         if (!keepStatus) setState(VpnStatus.Stopped)
         removeNotification()
         val mine = session
@@ -263,6 +281,70 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 }
             }
         }, "libbox-stop").start()
+    }
+
+    /**
+     * The tunnel stopped by itself (sing-box quit, a helper died) or a reconnect try failed. Asks
+     * the core (`tunnel_dropped`, the Mac's schedule) whether and when to try again. While it waits
+     * the tun stays open, so apps do not go out in the clear between tries. Off the main thread.
+     */
+    private fun dropped(reason: String) {
+        if (userStop) return
+        stopTraffic()
+        stopHealth()
+        val reply = runCatching { V2Core.rpc("tunnel_dropped", JSONObject().put("reason", reason)).optJSONObject("data") }.getOrNull()
+        if (reply == null || !reply.optBoolean("reconnect")) {
+            reconnecting = false
+            val error = reply?.optString("error").orEmpty().ifEmpty { reason }
+            fail(IllegalStateException(error))
+            return
+        }
+        reconnecting = true
+        val mine = ++session
+        Log.w(TAG, "tunnel dropped ($reason); reconnect ${reply.optInt("try")}/${reply.optInt("max")}")
+        setState(VpnStatus.Starting)
+        main.post { if (session == mine) notifyForeground(null) }
+        // Close the dead sing-box but keep the tun: the next start swaps in a new one.
+        closeServer(keepTun = true)
+        main.postDelayed({
+            if (session != mine || userStop) return@postDelayed
+            Thread({
+                if (session != mine) return@Thread
+                Tunnel.plan(this, reply.optBoolean("smart")).fold(
+                    onSuccess = { plan ->
+                        connectId = plan.id
+                        if (plan.title.isNotEmpty()) title = plan.title
+                        startBox(plan.path, mine)
+                    },
+                    onFailure = { if (session == mine) fail(it) },
+                )
+            }, "libbox-reconnect").start()
+        }, reply.optLong("delay_ms").coerceAtLeast(0L))
+    }
+
+    /** Every 5 s while up: a dead helper (xray, DNSTT, …) leaves libbox running into nothing. */
+    private fun startHealth(mine: Int) {
+        stopHealth()
+        health = Thread({
+            try {
+                while (!Thread.currentThread().isInterrupted) {
+                    Thread.sleep(5000)
+                    if (session != mine || stopping) return@Thread
+                    val data = V2Core.rpc("tunnel_health").optJSONObject("data") ?: continue
+                    if (!data.optBoolean("helpers_alive", true)) {
+                        if (session == mine && !stopping) dropped(data.optString("dead").ifEmpty { "a helper stopped" })
+                        return@Thread
+                    }
+                }
+            } catch (_: InterruptedException) {}
+        }, "vpn-health").apply { isDaemon = true; start() }
+    }
+
+    private fun stopHealth() {
+        val current = health
+        health = null
+        // The health thread itself may call [dropped]: do not interrupt it mid-reconnect.
+        if (current != null && current !== Thread.currentThread()) current.interrupt()
     }
 
     private fun removeNotification() {
@@ -311,6 +393,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         session++
         stopping = true
         stopTraffic()
+        stopHealth()
         removeNotification()
         // Closing sing-box can take seconds; on the main thread it froze the app (and could ANR).
         if (server != null || tun != null) Thread({ closeServer(); runCatching { V2Core.rpc("disconnect") } }, "libbox-stop").start()
@@ -330,7 +413,10 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             .setContentTitle("V2Open")
             // The Mac menu bar's "Connected to {name}" / "Connecting": from the tunnel's real state,
             // so a start (or a switch to another config) never shows Connected before it is.
-            .setContentText(notificationText(VpnState.status.value == VpnStatus.Started, title) { key, args -> Tunnel.text(this, key, args) })
+            .setContentText(
+                if (reconnecting) Tunnel.text(this, "menuReconnecting")
+                else notificationText(VpnState.status.value == VpnStatus.Started, title) { key, args -> Tunnel.text(this, key, args) },
+            )
             .apply { if (speeds != null) setSubText(speeds) }
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, Tunnel.text(this, "disconnect"), stop).build())
@@ -542,7 +628,11 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     // ---- CommandServerHandler ----------------------------------------------------------------
 
-    override fun serviceStop() { main.post { shutdown() } }
+    /** sing-box stopped itself (not our close): a drop the core may reconnect. */
+    override fun serviceStop() {
+        if (userStop || stopping) { main.post { shutdown() }; return }
+        Thread({ dropped("sing-box stopped") }, "libbox-dropped").start()
+    }
     override fun serviceReload() {}
     override fun getSystemProxyStatus(): SystemProxyStatus = SystemProxyStatus()
     override fun setSystemProxyEnabled(enabled: Boolean) {}

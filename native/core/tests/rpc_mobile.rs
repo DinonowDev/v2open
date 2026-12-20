@@ -248,6 +248,68 @@ fn mobile_config_fronts_xray_and_keeps_its_server_out_of_the_tun() {
 }
 
 #[test]
+fn switching_while_connected_keeps_the_old_xray_until_the_new_tunnel_is_up() {
+    // A switch used to kill the running tunnel's xray before planning the new config: the old
+    // tunnel was dead for the whole plan, whose probes then waited out timeouts (~18 s on a phone)
+    // while the notification showed frozen speeds.
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let xray = root.join("binaries/macos/xray");
+    if !xray.exists() {
+        return;
+    }
+    let _serial = common::e2e::serial();
+    let (mut core, dir) = open_core();
+    let first = SAMPLE_VLESS.replace("@example.com:", "@192.0.2.10:");
+    let second = SAMPLE_VLESS.replace("@example.com:", "@192.0.2.20:").replace("#", "#Second-");
+    let ids = import_links(&mut core, &[first.as_str(), second.as_str()]);
+    let bin = xray.to_string_lossy().to_string();
+    let socks_port = |reply: &Value| config_of(reply)["outbounds"].as_array().unwrap().iter()
+        .find(|o| o["type"] == "socks").map(|o| o["server_port"].as_u64().unwrap()).unwrap();
+    let alive = |pid: i32| {
+        let out = std::process::Command::new("ps").args(["-p", &pid.to_string(), "-o", "stat="]).output().unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        !stat.is_empty() && !stat.contains('Z')
+    };
+    let pids = |dir: &std::path::Path| -> Vec<i32> {
+        std::fs::read_to_string(dir.join("xray.pids")).unwrap_or_default().lines().filter_map(|l| l.trim().parse().ok()).collect()
+    };
+
+    let reply = core.call("mobile_config", &json!({"id": ids[0], "xray_bin": bin})).unwrap();
+    assert_eq!(socks_port(&reply), 18080);
+    core.call("mark_connected", &json!({"id": ids[0]})).unwrap();
+    let old = pids(&dir)[0];
+    assert!(alive(old));
+
+    // Switch: the old xray keeps serving while the new one starts on the other port range.
+    let reply = core.call("mobile_config", &json!({"id": ids[1], "xray_bin": bin})).unwrap();
+    assert_eq!(socks_port(&reply), 18180, "the new xray must not collide with the running one");
+    assert!(alive(old), "the running tunnel keeps its xray while the switch is planned");
+    let both = pids(&dir);
+    assert!(both.contains(&old) && both.len() == 2, "a crash now leaves both to clean up: {both:?}");
+    let new = *both.iter().find(|p| **p != old).unwrap();
+
+    // The new tunnel is up: the old xray goes, the new one stays.
+    core.call("mark_connected", &json!({"id": ids[1]})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!alive(old), "mark_connected stops the replaced tunnel's xray");
+    assert!(alive(new));
+
+    // The next switch goes back to the first range; a disconnect stops everything.
+    let reply = core.call("mobile_config", &json!({"id": ids[0], "xray_bin": bin})).unwrap();
+    assert_eq!(socks_port(&reply), 18080);
+    let newest = *pids(&dir).iter().find(|p| **p != new).unwrap();
+    core.call("disconnect", &json!({})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!alive(new) && !alive(newest), "disconnect stops the old and the new xray");
+
+    // Not connected: a plain connect starts from the first range again.
+    let reply = core.call("mobile_config", &json!({"id": ids[1], "xray_bin": bin})).unwrap();
+    assert_eq!(socks_port(&reply), 18080);
+    core.call("disconnect", &json!({})).unwrap();
+    cleanup(&dir);
+}
+
+#[test]
 fn mobile_config_turns_browser_site_rules_into_package_rules() {
     let (mut core, dir) = open_core();
     let ids = import_links(&mut core, &[SAMPLE_VLESS]);

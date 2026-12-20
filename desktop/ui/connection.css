@@ -1,0 +1,74 @@
+/* WARP, Clash API and On Demand pages (js/pages/connection.js). Mac: WarpView, ClashStatusView,
+   OnDemandView. Uses the variables from styles.css. */
+
+.warp-chained svg, .clash-act svg, .clash-search-icon svg, .od-grip svg, .ssid-chip svg, .btn-pair svg {
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.row .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row .info .pname, .clash-head .pname { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .info .meta, .clash-head .meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty-row { justify-content: center; }
+.info-row .value { font-weight: 600; }
+
+/* WARP */
+.warp-chained { color: var(--cyan); display: grid; place-items: center; }
+.warp-chained svg { width: 15px; height: 15px; }
+
+/* Clash API */
+.clash-search { display: flex; align-items: center; gap: 8px; margin: 12px 14px 8px; background: var(--field);
+  border: 1px solid var(--field-stroke); border-radius: 12px; padding: 0 12px; }
+.clash-search-icon { color: var(--muted); display: grid; place-items: center; }
+.clash-search-icon svg { width: 15px; height: 15px; }
+.clash-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 9px 0; font-size: 14px; outline: none; user-select: text; }
+.chip-row { display: flex; gap: 6px; overflow-x: auto; padding: 0 14px 8px; }
+.chip-row.tight { padding: 6px 0 0; flex-wrap: wrap; overflow: visible; }
+.chip-row .chip, .segmented .chip { cursor: pointer; background: transparent; color: var(--muted); border-color: var(--hairline); }
+.chip-row .chip.on, .segmented .chip.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.chip.small { font-size: 11px; padding: 4px 9px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.segmented { display: flex; gap: 4px; margin: 0 14px 10px; padding: 2px; background: var(--field); border: 1px solid var(--field-stroke); border-radius: 14px; }
+.segmented .chip { flex: 1; border: 0; text-align: center; }
+.clash-item { padding: 10px 14px; border-top: 1px solid var(--line); }
+#clProxies > .clash-item:first-child { border-top: 0; }
+.clash-head { display: flex; align-items: center; gap: 10px; }
+.clash-head .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.clash-delay { font-size: 12px; font-weight: 700; color: var(--ping); white-space: nowrap; }
+.clash-act { width: 30px; height: 30px; color: var(--cyan); }
+.clash-act svg { width: 15px; height: 15px; }
+.clash-line { font-size: 11.5px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.clash-line .speed { color: var(--accent); }
+.clash-chart { padding: 12px 14px; }
+.traffic-chart { width: 100%; height: 110px; display: block; }
+.traffic-chart .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.traffic-chart polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.traffic-chart .down { stroke: var(--accent); }
+.traffic-chart .up { stroke: var(--speed-up); }
+.chart-legend { display: flex; gap: 14px; font-size: 11px; font-weight: 600; margin-top: 8px; }
+.chart-legend .down { color: var(--accent); }
+.chart-legend .up { color: var(--speed-up); }
+.chart-legend .unit { color: var(--muted); margin-inline-start: auto; }
+.btn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 12px; }
+.btn-pair .btn { padding: 11px 14px; }
+.btn-pair svg { width: 16px; height: 16px; }
+
+/* On Demand */
+.od-rule { cursor: pointer; }
+.od-rule:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.od-rule + .od-rule { border-top: 1px solid var(--line); }
+.od-rule.dragging { opacity: .5; }
+.od-rule.drop-target { box-shadow: inset 0 2px 0 var(--accent); }
+.od-grip { color: var(--muted); cursor: grab; display: grid; place-items: center; padding: 4px; }
+.od-grip svg { width: 16px; height: 16px; }
+.od-reorder { margin: 8px 16px 0; }
+.od-add { border-top: 1px solid var(--line); }
+.od-add .btn.wide { margin: 0; }
+.od-help .caption { margin: 0 0 8px; line-height: 1.5; }
+.od-help .caption:last-child { margin-bottom: 0; }
+.ssid-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ssid-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 12%, transparent); border: 1px solid color-mix(in srgb, var(--cyan) 22%, transparent);
+  border-radius: 14px; padding: 5px 8px 5px 11px; }
+.ssid-chip svg { width: 12px; height: 12px; }
+.ssid-add { display: flex; align-items: center; gap: 8px; }
+.ssid-add .field, .ssid-add input { flex: 1; margin: 0; }
+.ssid-add input { background: var(--field); border: 1px solid var(--field-stroke); border-radius: 12px; padding: 9px 12px; font-size: 14px; user-select: text; }

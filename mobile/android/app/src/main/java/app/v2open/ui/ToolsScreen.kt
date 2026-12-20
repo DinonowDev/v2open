@@ -90,6 +90,8 @@ fun ToolsScreen(model: Model) {
                         Shortcut(Icons.Filled.Hub, model.t("clashApi"), C.accent) { model.push("clash_status") },
                         Shortcut(Icons.Filled.WifiProtectedSetup, model.t("onDemandTitle"), C.cyan) { model.push("on_demand") },
                         Shortcut(Icons.Filled.Tune, model.t("advanced"), C.speedUp) { model.push("advanced") },
+                        Shortcut(Icons.Filled.Radar, model.t("cleanIpTitle"), C.accent) { model.push("clean_ip") },
+                        Shortcut(Icons.Filled.ContentCut, model.t("fragmentFinder"), C.pingWarn) { model.push("fragment_finder") },
                     ),
                 )
             }

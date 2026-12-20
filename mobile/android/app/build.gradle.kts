@@ -83,6 +83,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs next to the released app (like the Mac's V2Open-Dev), so a test build never
+            // needs the signed one uninstalled (and its configs wiped) first.
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             // R8: much faster Compose (optimized bytecode) and a smaller APK. Resources are not shrunk
             // (locales, icons and widget layouts are looked up by name). Rules: proguard-rules.pro.

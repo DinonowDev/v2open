@@ -912,6 +912,19 @@ class Model(private val context: Context) {
     }
 
     /** `warp_create`: registers with Cloudflare (network), adds the WARP profile; [done] gets success. */
+    /** An RPC that answers with the new state (`clean_ip_apply`, `fragment_apply`): merge it and toast [okText]. */
+    fun applyAndToast(method: String, args: JSONObject, okText: String) {
+        scope.launch {
+            val response = io { V2Core.rpc(method, args) }
+            if (!response.optBoolean("ok")) {
+                showToast(response.optString("error").ifEmpty { t("failed") }, ToastTone.Error)
+                return@launch
+            }
+            merge(response)
+            showToast(okText, ToastTone.Success)
+        }
+    }
+
     fun warpCreate(name: String, license: String, wow: Boolean, done: (Boolean) -> Unit) {
         scope.launch {
             val args = JSONObject().put("name", name.trim()).put("license", license.trim()).put("wow", wow)

@@ -56,11 +56,16 @@ pub(super) fn tcp_connect_ms(host: &str, port: u16, timeout: Duration, prefer_ip
     tcp_connect_us(host, port, timeout, prefer_ipv6).map(|us| ((us + 999) / 1000).max(1))
 }
 
+/// The physical interface probes are pinned to (pings, clean-IP scan, fragment finder, OpenVPN
+/// handshake probes), so they are not measured through our own tunnel. macOS / Linux: the default
+/// route's NIC; Windows: the lowest-metric non-tunnel adapter with a default route.
 pub(super) fn physical_bind_index() -> Option<u32> {
-    let name = crate::platform::physical_iface()?;
-    let c = std::ffi::CString::new(name).ok()?;
-    let idx = unsafe { libc::if_nametoindex(c.as_ptr()) };
-    if idx == 0 { None } else { Some(idx) }
+    crate::platform::physical_index()
+}
+
+/// See [`crate::platform::bind_socket_iface`].
+pub(super) fn bind_socket_iface(socket: &socket2::Socket, ipv4: bool, index: u32) -> std::io::Result<()> {
+    crate::platform::bind_socket_iface(socket, ipv4, index)
 }
 
 pub(super) fn icmp_checksum(buf: &[u8]) -> u16 {
@@ -136,6 +141,16 @@ pub(super) fn icmp_is_reply(bytes: &[u8], ipv4: bool, reply_type: u8) -> bool {
 }
 
 pub(super) fn icmp_echo_v4(ip: std::net::Ipv4Addr, timeout: Duration) -> Option<u64> {
+    // Windows has no unprivileged ICMP sockets: IcmpSendEcho2Ex from the physical NIC's address.
+    #[cfg(target_os = "windows")]
+    {
+        let source = if ip.is_loopback() { None } else { crate::desktop_os::physical().and_then(|p| p.ipv4) };
+        if source.is_none() && !ip.is_loopback() && tunnel_active() {
+            return None;
+        }
+        return crate::desktop_os::win::icmp_echo_v4(source, ip, timeout.as_millis().min(u32::MAX as u128) as u32);
+    }
+    #[allow(unreachable_code)]
     icmp_echo(SocketAddr::from((ip, 0)), 8, 0, timeout)
 }
 
@@ -167,14 +182,22 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
             return -1;
         }
         Command::new("/system/bin/ping").args(["-c", "1", "-W", "2", host]).output()
+    } else if cfg!(target_os = "windows") {
+        // `icmp_echo_v4` already used the system ICMP API; `ping.exe` output is localized.
+        return -1;
     } else {
         if tunnel_active() && physical_bind_index().is_none() {
             return -1;
         }
-        let mut args: Vec<String> = vec!["-c".into(), "1".into(), "-t".into(), "2".into()];
+        let (bin, mut args): (&str, Vec<String>) = if cfg!(target_os = "linux") {
+            ("ping", vec!["-c".into(), "1".into(), "-W".into(), "2".into()])
+        } else {
+            ("/sbin/ping", vec!["-c".into(), "1".into(), "-t".into(), "2".into()])
+        };
         if tunnel_active() {
             if let Some(iface) = crate::platform::physical_iface() {
-                args.push("-b".into());
+                // Linux `ping -I eth0`, macOS `ping -b en0`.
+                args.push(if cfg!(target_os = "linux") { "-I" } else { "-b" }.into());
                 args.push(iface);
             }
         }
@@ -182,7 +205,7 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
             return -1;
         }
         args.push(host.to_string());
-        Command::new("/sbin/ping").args(&args).output()
+        crate::platform::cmd(bin).args(&args).output()
     };
     let Ok(output) = output else { return -1 };
     let text = String::from_utf8_lossy(&output.stdout);
@@ -199,7 +222,7 @@ pub(super) fn icmp_ping_ms(host: &str) -> i64 {
 
 /// True while the default route goes through a VPN tunnel interface.
 pub(super) fn tunnel_active() -> bool {
-    crate::platform::is_tunnel_iface(&crate::platform::status().iface)
+    crate::platform::default_route_is_tunnel()
 }
 
 pub(super) fn ping_race(targets: &[(String, String, u16)], prefer_ipv6: bool) -> Vec<(String, i64)> {
@@ -235,7 +258,7 @@ pub(super) fn tcp_connect_addr(addr: SocketAddr, timeout: Duration, bind_index: 
     }
     if let (Some(idx), false) = (bind_index, loopback) {
         bind_socket_iface(&socket, addr.is_ipv4(), idx)?;
-    } else if bind_index.is_none() && !loopback && crate::platform::is_tunnel_iface(&crate::platform::status().iface) {
+    } else if bind_index.is_none() && !loopback && tunnel_active() {
         return Err(std::io::Error::new(std::io::ErrorKind::Other, "refusing tun-local ping"));
     }
     socket.connect_timeout(&addr.into(), timeout)?;
@@ -247,38 +270,6 @@ pub(super) fn tcp_connect_addr(addr: SocketAddr, timeout: Duration, bind_index: 
 fn leave_android_vpn(socket: &socket2::Socket) -> bool {
     use std::os::unix::io::AsRawFd;
     crate::android::protect(socket.as_raw_fd()) != crate::android::Protect::Failed
-}
-
-/// Android has no IP_BOUND_IF: the app keeps probes off the tunnel with `VpnService.protect` instead.
-#[cfg(target_os = "android")]
-pub(super) fn bind_socket_iface(_socket: &socket2::Socket, _ipv4: bool, _index: u32) -> std::io::Result<()> {
-    Ok(())
-}
-
-#[cfg(not(target_os = "android"))]
-pub(super) fn bind_socket_iface(socket: &socket2::Socket, ipv4: bool, index: u32) -> std::io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-    let fd = socket.as_raw_fd();
-    let idx = index as libc::c_uint;
-    let (level, opt) = if ipv4 {
-        (libc::IPPROTO_IP, libc::IP_BOUND_IF)
-    } else {
-        (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF)
-    };
-    let rc = unsafe {
-        libc::setsockopt(
-            fd,
-            level,
-            opt,
-            &idx as *const libc::c_uint as *const libc::c_void,
-            std::mem::size_of::<libc::c_uint>() as libc::socklen_t,
-        )
-    };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
 }
 
 #[cfg(test)]
@@ -420,6 +411,7 @@ impl Core {
     }
 
     pub(super) fn set_metrics(&mut self, id: &str, ping: i64, download_bps: Option<i64>, upload_bps: Option<i64>) {
+        self.quality_ping(id, ping);
         for group in &mut self.groups {
             if let Some(arr) = group["profiles"].as_array_mut() {
                 for profile in arr {
@@ -578,7 +570,7 @@ impl Core {
             .flat_map(|g| g["profiles"].as_array().cloned().unwrap_or_default())
             .collect();
         items.sort_by(|a, b| {
-            let ping = Self::cmp_asc_metric(a["ping"].as_i64().unwrap_or(-1), b["ping"].as_i64().unwrap_or(-1));
+            let ping = Self::cmp_asc_metric(self.ranked_ping(a), self.ranked_ping(b));
             if ping != std::cmp::Ordering::Equal {
                 return ping;
             }

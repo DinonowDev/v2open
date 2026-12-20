@@ -84,6 +84,8 @@ fun SettingsScreen(model: Model) {
                 SettingsDivider()
                 SettingsToggleRow(model.t("ipv6"), isOn = s.optBoolean("prefer_ipv6", false)) { model.set("prefer_ipv6", it) }
                 SettingsDivider()
+                SettingsToggleRow(model.t("autoReconnect"), model.t("autoReconnectHint"), s.optBoolean("auto_reconnect", true)) { model.set("auto_reconnect", it) }
+                SettingsDivider()
                 val hwid = s.optString("hwid")
                 SettingsNavRow(Icons.Filled.Tag, model.t("deviceId"), value = hwid.take(10), chevron = false) { model.copy(hwid) }
                 SettingsDivider()
@@ -110,6 +112,8 @@ fun SettingsScreen(model: Model) {
                 SettingsToggleRow(model.t("throughputTest"), model.t("benchHint"), s.optBoolean("throughput_test", false)) { model.set("throughput_test", it) }
                 SettingsDivider()
                 SettingsToggleRow(model.t("smartConnect"), model.t("smartConnectHint"), s.optBoolean("smart_connect", false)) { model.set("smart_connect", it) }
+                SettingsDivider()
+                SettingsToggleRow(model.t("smartHistory"), model.t("smartHistoryHint"), s.optBoolean("smart_use_history", true)) { model.set("smart_use_history", it) }
                 SettingsDivider()
                 SettingsToggleRow(model.t("autoConnectBest"), model.t("autoConnectBestHint"), s.optBoolean("auto_connect_best", false)) { model.set("auto_connect_best", it) }
                 SettingsDivider()

@@ -7,6 +7,9 @@ mod logs;
 mod mobile;
 mod offlock;
 mod ping;
+mod fragment;
+mod quality;
+mod scanner;
 mod recover;
 mod speed;
 pub(crate) use offlock::Plan;
@@ -93,6 +96,8 @@ impl Default for Runtime {
 
 pub struct Core {
     path: PathBuf,
+    /// Connection quality history per server (`quality.json`, see `app/quality.rs`).
+    quality: quality::Store,
     singbox: PathBuf,
     bundled_singbox: PathBuf,
     rules: PathBuf,
@@ -104,11 +109,24 @@ pub struct Core {
     runtime: Runtime,
     child: Option<std::process::Child>,
     stop_traffic: Arc<Mutex<bool>>,
+    /// The latest `/traffic` sample of this core's Clash API watcher (see [`Core::watch_traffic`]).
+    /// In memory: it used to go through `$TMPDIR/v2open-traffic.json`, which Android apps cannot
+    /// write (no `TMPDIR`, so `/data/local/tmp`), and which every core on the machine shared.
+    traffic: Arc<Mutex<Option<TrafficSample>>>,
     bridges: crate::sidecar::Running,
+    /// Phone: the helpers (xray, sidecars) of the tunnel a switch is replacing. They keep the old
+    /// tunnel working while the new config is planned and started, and stop once the new one is
+    /// up (`mark_connected`) or on any disconnect.
+    retiring: crate::sidecar::Running,
+    /// First local SOCKS port of the xray fronts. A switch alternates it, so the new xray can listen
+    /// while the old one still serves the running tunnel.
+    xray_port_base: u16,
     unlocked: HashSet<String>,
     hold_routes: bool,
-    /// What our TUN start wrote to `core.hold` (see `platform::bash_supervised_script`); empty
-    /// before the first TUN start.
+    /// What our TUN start wrote to `core.hold` (see `platform::bash_supervised_script` and
+    /// `desktop_os::ps_supervisor_script`); empty before the first TUN start. Android has no
+    /// supervised TUN (its VpnService owns the tunnel).
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     hold_token: String,
     /// Auto-reconnect after the tunnel died by itself (see [`reconnect_delay`]): the tries so far
     /// in this streak, when the next one is due (0: none pending) and when one last worked.
@@ -144,33 +162,42 @@ impl ReloadJob {
     /// no reconnect and, in TUN mode, no admin prompt, because the root supervisor started with
     /// the tunnel sends the signal when `core.reload` appears.
     pub(crate) fn run(self) -> Result<(), String> {
-        let check = Command::new(&self.singbox).args(["check", "-c"]).arg(&self.next).output().map_err(|e| e.to_string())?;
+        let check = crate::platform::cmd(&self.singbox).args(["check", "-c"]).arg(&self.next).output().map_err(|e| e.to_string())?;
         if !check.status.success() {
             let _ = fs::remove_file(&self.next);
             let err = String::from_utf8_lossy(&check.stderr);
             return Err(err.lines().last().unwrap_or("invalid configuration").to_string());
         }
         fs::rename(&self.next, self.dir.join("config.json")).map_err(|e| e.to_string())?;
-        if self.elevated {
-            // The supervisor (platform::bash_supervised_script) polls for this file every 0.5 s.
-            // A tunnel started by an older build has no such loop: the flag stays and we ask for a reconnect.
-            let flag = self.dir.join("core.reload");
-            fs::write(&flag, b"1").map_err(|e| e.to_string())?;
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while flag.exists() && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(100));
-            }
-            if flag.exists() {
-                let _ = fs::remove_file(&flag);
-                return Err("reload needs a reconnect".into());
-            }
-        } else {
-            let sent = Command::new("kill").args(["-HUP", &self.pid.to_string()]).stderr(Stdio::null()).status();
-            if !sent.map(|s| s.success()).unwrap_or(false) {
-                return Err("reload needs a reconnect".into());
-            }
+        // Windows has no SIGHUP (and the PowerShell TUN supervisor no reload flag): reconnect.
+        #[cfg(target_os = "windows")]
+        {
+            let _ = (self.elevated, self.pid);
+            Err("reload needs a reconnect".into())
         }
-        Ok(())
+        #[cfg(not(target_os = "windows"))]
+        {
+            if self.elevated {
+                // The supervisor (platform::bash_supervised_script) polls for this file every 0.5 s.
+                // A tunnel started by an older build has no such loop: the flag stays and we ask for a reconnect.
+                let flag = self.dir.join("core.reload");
+                fs::write(&flag, b"1").map_err(|e| e.to_string())?;
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while flag.exists() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                if flag.exists() {
+                    let _ = fs::remove_file(&flag);
+                    return Err("reload needs a reconnect".into());
+                }
+            } else {
+                let sent = crate::platform::cmd("kill").args(["-HUP", &self.pid.to_string()]).stderr(Stdio::null()).status();
+                if !sent.map(|s| s.success()).unwrap_or(false) {
+                    return Err("reload needs a reconnect".into());
+                }
+            }
+            Ok(())
+        }
     }
 }
 
@@ -208,11 +235,13 @@ fn tunnel_pidfile_pid(dir: &Path) -> u32 {
 /// Whether this core may delete `core.hold` (which stops the TUN supervisor). The data folder can
 /// be shared by two V2Open copies; deleting the hold of the other copy's live tunnel kills it.
 /// Allowed when no live tunnel is recorded, or the recorded one is ours.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn may_release_hold(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
     file_pid == 0 || (own_pid > 0 && file_pid == own_pid) || !alive(file_pid)
 }
 
 /// [`may_release_hold`], or the hold holds our own start's token (`core.hold`'s content).
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn hold_releasable(content: &str, own_token: &str, own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -> bool {
     (!own_token.is_empty() && content.trim() == own_token) || may_release_hold(own_pid, file_pid, alive)
 }
@@ -225,9 +254,9 @@ fn tunnel_taken_over(own_pid: u32, file_pid: u32, alive: impl Fn(u32) -> bool) -
 /// `runtime.error` while a dropped tunnel is being restarted (followed by the try and the error).
 pub const RECONNECTING: &str = "the tunnel stopped; reconnecting";
 /// Tries before giving up with "the tunnel stopped unexpectedly".
-const RECONNECT_MAX_TRIES: u32 = 5;
+pub(crate) const RECONNECT_MAX_TRIES: u32 = 5;
 /// A tunnel that stayed up this long after a reconnect starts a new streak of tries.
-const RECONNECT_STABLE_SECS: u64 = 120;
+pub(crate) const RECONNECT_STABLE_SECS: u64 = 120;
 
 /// Seconds before try `tries + 1` after try `tries` failed: 5, 10, 20, 40, then 60.
 pub(crate) fn reconnect_delay(tries: u32) -> u64 {
@@ -265,13 +294,36 @@ pub(crate) fn new_profile(mut data: Value) -> Value {
     })
 }
 
+/// One `/traffic` line from sing-box's Clash API: bytes per second, and the totals since connect.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct TrafficSample {
+    up: u64,
+    down: u64,
+    upload_total: u64,
+    download_total: u64,
+}
+
+/// Resident memory of this process from `/proc/self/statm` (0 where there is none, e.g. macOS).
+fn self_rss_bytes() -> u64 {
+    statm_rss_bytes(&fs::read_to_string("/proc/self/statm").unwrap_or_default())
+}
+
+/// The second field of `statm` is resident pages; Android and Linux use 4 KiB pages.
+fn statm_rss_bytes(statm: &str) -> u64 {
+    statm.split_whitespace().nth(1).and_then(|p| p.parse::<u64>().ok()).unwrap_or(0) * 4096
+}
+
+/// First local SOCKS port of the xray fronts; [`XRAY_PORT_ALT`] while a phone switch replaces them.
+pub(crate) const XRAY_PORT_BASE: u16 = 18080;
+pub(crate) const XRAY_PORT_ALT: u16 = 18180;
+
 fn id() -> String {
     let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{:x}{:x}{:x}", now(), std::process::id(), seq)
 }
 
 fn cmd_text(bin: &str, args: &[&str]) -> String {
-    Command::new(bin)
+    crate::platform::cmd(bin)
         .args(args)
         .output()
         .ok()
@@ -338,6 +390,7 @@ fn defaults() -> Value {
         "fake_dns": false,
         "kill_switch": false,
         "auto_reconnect": true,
+        "smart_use_history": true,
         "on_demand": false,
         "on_demand_text": "",
         "net_combiner": false,
@@ -432,6 +485,7 @@ impl Core {
         seed_geo_files(&data_dir, &singbox);
         let path = data_dir.join("library.json");
         let mut core = Self {
+            quality: quality::Store::load(&data_dir),
             path,
             singbox: bundled_singbox.clone(),
             bundled_singbox,
@@ -444,7 +498,10 @@ impl Core {
             runtime: Runtime::default(),
             child: None,
             stop_traffic: Arc::new(Mutex::new(false)),
+            traffic: Arc::new(Mutex::new(None)),
             bridges: crate::sidecar::Running { children: Vec::new(), stops: Vec::new(), elevated: Vec::new(), holds: Vec::new() },
+            retiring: crate::sidecar::Running::new(),
+            xray_port_base: XRAY_PORT_BASE,
             unlocked: HashSet::new(),
             hold_routes: false,
             hold_token: String::new(),
@@ -470,7 +527,7 @@ impl Core {
         }
         core.forget_session_pings();
         if core.singbox.exists() {
-            if let Ok(out) = Command::new(&core.singbox).arg("version").output() {
+            if let Ok(out) = crate::platform::cmd(&core.singbox).arg("version").output() {
                 core.runtime.core = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string();
             }
         }
@@ -597,6 +654,7 @@ impl Core {
     }
 
     fn save(&self) {
+        self.quality.flush();
         self.last_save.set(Some(Instant::now()));
         self.save_pending.set(false);
         if let Some(parent) = self.path.parent() {
@@ -761,11 +819,13 @@ impl Core {
                     args["smart"].as_bool().unwrap_or(false),
                     args["group_id"].as_str().unwrap_or(""),
                 ) {
+                    self.quality_session(args["id"].as_str().unwrap_or(""), "connect_fail");
                     self.runtime.error = err.clone();
                     self.runtime.phase = "error".into();
                     self.runtime.connected = false;
                     return Err(err);
                 }
+                self.quality_session(args["id"].as_str().unwrap_or(""), "connect");
                 Ok(self.state())
             }
             "disconnect" => {
@@ -894,7 +954,7 @@ impl Core {
                 self.settings["singbox_engine"] = json!(mode);
                 self.refresh_singbox_binary();
                 if self.singbox.exists() {
-                    if let Ok(out) = Command::new(&self.singbox).arg("version").output() {
+                    if let Ok(out) = crate::platform::cmd(&self.singbox).arg("version").output() {
                         self.runtime.core =
                             String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string();
                     }
@@ -935,7 +995,7 @@ impl Core {
                 let mode = self.singbox_engine_mode();
                 let status = crate::engines::update(&self.bundled_singbox, &self.data_dir(), target, &mode)?;
                 self.refresh_singbox_binary();
-                if let Ok(out) = Command::new(&self.singbox).arg("version").output() {
+                if let Ok(out) = crate::platform::cmd(&self.singbox).arg("version").output() {
                     self.runtime.core = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string();
                 }
                 Ok(status)
@@ -1114,6 +1174,7 @@ impl Core {
             "erase" => {
                 self.groups = vec![json!({"id": id(), "name":"Local","kind":"local","url":"","pinned":false,"expanded":true,"locked":false,"announcement":"","expire":0,"upload":0,"download":0,"total":0,"updated_at":0,"profiles":[]})];
                 self.settings["selected_id"] = json!("");
+                self.quality.clear();
                 self.save();
                 Ok(self.state())
             }
@@ -1377,14 +1438,39 @@ impl Core {
                 self.runtime.connected_at = now();
                 self.runtime.tunnel = "system".into();
                 self.runtime.error.clear();
+                // A reconnect try worked: a drop within RECONNECT_STABLE_SECS continues the streak.
+                if self.reconnect_tries > 0 {
+                    self.reconnect_ok_at = now();
+                }
                 let id = args["id"].as_str().unwrap_or("");
+                self.quality_session(id, "connect");
                 if id.is_empty() && self.runtime.smart {
                     self.runtime.profile_name = "Smart".into();
                 } else if let Some(profile) = self.find_profile(if id.is_empty() { self.settings["selected_id"].as_str().unwrap_or("") } else { id }) {
                     self.runtime.profile_name = profile["remark"].as_str().unwrap_or("").to_string();
                 }
                 self.watch_traffic();
+                // A switch on the phone: the new tunnel runs, so the old one's helpers can go.
+                crate::sidecar::stop(&mut self.retiring);
                 Ok(self.state())
+            }
+            "tunnel_dropped" => Ok(self.tunnel_dropped(args["reason"].as_str().unwrap_or(""))),
+            "tunnel_health" => Ok(self.tunnel_health()),
+            "quality" => self.quality_info(args["id"].as_str().unwrap_or("")),
+            // Split in `offlock.rs` (the probes run without the lock); this path is for completeness.
+            "scan_clean_ips" => Ok(self.scan_plan(&args)?.run()),
+            "find_fragment" => Ok(self.fragment_plan(&args)?.run()),
+            "fragment_apply" => {
+                self.fragment_apply(&args)?;
+                Ok(self.state())
+            }
+            "clean_ip_apply" => {
+                self.clean_ip_apply(args["id"].as_str().unwrap_or(""), args["ip"].as_str().unwrap_or(""))?;
+                Ok(self.state())
+            }
+            "quality_reset" => {
+                self.quality.clear();
+                Ok(json!({}))
             }
             "processes" => Ok(json!({"names": process_names()})),
             "tick" => {
@@ -1548,6 +1634,11 @@ impl Core {
         }
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
             let url = trimmed.lines().next().unwrap_or(trimmed).trim();
+            // `http://user:pass@host:port` (no path) is an HTTP proxy's share link, not a
+            // subscription: it was fetched as one and failed with a connection error.
+            if !crate::parser::looks_like_subscription_url(url) && parse_link(url).is_ok() {
+                return self.import_nodes(trimmed, group_id);
+            }
             let name = crate::parser::subscribe_name_from_url(url);
             return self.subscribe(&name, url);
         }
@@ -2080,7 +2171,8 @@ impl Core {
                 }
             }
         }
-        profiles.sort_by(|a, b| Self::cmp_asc_metric(a["ping"].as_i64().unwrap_or(-1), b["ping"].as_i64().unwrap_or(-1)));
+        // Live pings weighed with each server's history (`smart_use_history`, app/quality.rs).
+        profiles.sort_by(|a, b| Self::cmp_asc_metric(self.ranked_ping(a), self.ranked_ping(b)));
         if profiles.iter().any(|p| p["ping"].as_i64().unwrap_or(-1) > 0) {
             profiles.retain(|p| p["ping"].as_i64().unwrap_or(-1) > 0);
         }
@@ -2236,7 +2328,7 @@ impl Core {
         if !self.singbox.exists() {
             return Err("sing-box core was not found".into());
         }
-        let check = Command::new(&self.singbox).args(["check", "-c"]).arg(&cfg).output().map_err(|e| e.to_string())?;
+        let check = crate::platform::cmd(&self.singbox).args(["check", "-c"]).arg(&cfg).output().map_err(|e| e.to_string())?;
         if !check.status.success() {
             let err = String::from_utf8_lossy(&check.stderr);
             crate::sidecar::stop(&mut self.bridges);
@@ -2284,7 +2376,7 @@ impl Core {
             }
             let mut ports = Vec::new();
             for (bind_index, bind) in binds.iter().enumerate() {
-                let port = 18080 + (index * 4 + bind_index) as u16;
+                let port = self.xray_port_base + (index * 4 + bind_index) as u16;
                 let bin = self.xray_bin()?;
                 let cfg = dir.join(format!("xray-{index}-{bind_index}.json"));
                 let rendered = if owns_routing {
@@ -2381,6 +2473,11 @@ impl Core {
         if let Some(link) = &last.warp_chain {
             build_settings["_warp_chain"] = link.clone();
         }
+        // Windows / Linux ship no openvpn binary: OpenVPN runs inside sing-box (the extended
+        // build's `openvpn-client` endpoint), like on Android.
+        if crate::sidecar::openvpn_in_singbox(std::env::consts::OS) {
+            build_settings["_openvpn_endpoint"] = json!(true);
+        }
         // The system resolver (Shecan, the router, …): excluded apps keep using it for their own DNS.
         #[cfg(target_os = "macos")]
         {
@@ -2438,7 +2535,7 @@ impl Core {
         let log_path = self.path.parent().unwrap_or(Path::new(".")).join("core.log");
         let log = File::create(&log_path).map_err(|e| e.to_string())?;
         let err = log.try_clone().map_err(|e| e.to_string())?;
-        let child = Command::new(&self.singbox)
+        let child = crate::platform::quiet(&mut Command::new(&self.singbox))
             .args(["run", "-c"])
             .arg(cfg)
             .stdout(Stdio::from(log))
@@ -2457,6 +2554,7 @@ impl Core {
         Ok(())
     }
 
+    #[cfg_attr(target_os = "android", allow(unused_variables))]
     fn start_tun(&mut self, cfg: &Path) -> Result<(), String> {
         let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let log = dir.join("core.log");
@@ -2471,7 +2569,7 @@ impl Core {
             fs::write(&hold, self.hold_token.as_bytes()).map_err(|e| e.to_string())?;
             let body = crate::platform::bash_supervised_script(&self.singbox, &["run", "-c", &cfg_s], &log, &pidfile, std::process::id(), &hold, &self.hold_token);
             fs::write(&script, body).map_err(|e| e.to_string())?;
-            let _ = Command::new("chmod").args(["+x"]).arg(&script).status();
+            let _ = crate::platform::cmd("chmod").args(["+x"]).arg(&script).status();
             // One admin prompt per run: later starts, stops and kill-switch changes reuse it.
             let result = crate::elevate::run(&format!("bash {}", crate::platform::sh_path(&script)));
             let failed = match result {
@@ -2497,11 +2595,26 @@ impl Core {
                 return Err(last.to_string());
             }
         }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            // Same hold/token handshake as the Mac: the elevated supervisor (UAC PowerShell on
+            // Windows, pkexec bash on Linux) stops sing-box once the hold is no longer ours.
+            let hold = dir.join("core.hold");
+            self.hold_token = id();
+            fs::write(&hold, self.hold_token.as_bytes()).map_err(|e| e.to_string())?;
+            match crate::desktop_os::start_tun(&self.singbox, cfg, &log, &pidfile, &hold, &self.hold_token) {
+                Ok(pid) => self.runtime.pid = pid,
+                Err(err) => {
+                    self.release_hold();
+                    return Err(err);
+                }
+            }
+        }
         Ok(())
     }
 
     /// Deletes `core.hold` unless it belongs to another V2Open copy's live tunnel (`may_release_hold`).
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     fn release_hold(&self) {
         let dir = self.path.parent().unwrap_or(Path::new("."));
         let hold = dir.join("core.hold");
@@ -2515,9 +2628,10 @@ impl Core {
         // Any disconnect (user, On Demand, a reconnect's own restart) ends a pending retry.
         self.reconnect_at = 0;
         *self.stop_traffic.lock().unwrap() = true;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         self.release_hold();
         crate::sidecar::stop(&mut self.bridges);
+        crate::sidecar::stop(&mut self.retiring);
         let mut reaped = None;
         if let Some(mut child) = self.child.take() {
             reaped = Some(child.id());
@@ -2525,6 +2639,11 @@ impl Core {
             let _ = child.wait();
         }
         if self.runtime.elevated && self.runtime.pid > 0 {
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            {
+                self.release_hold();
+                crate::desktop_os::stop_tun(self.runtime.pid);
+            }
             #[cfg(target_os = "macos")]
             {
                 self.release_hold();
@@ -2538,12 +2657,12 @@ impl Core {
                 }
             }
         } else if needs_kill(self.runtime.pid, reaped, crate::platform::alive) {
-            let _ = Command::new("kill").arg(self.runtime.pid.to_string()).stderr(Stdio::null()).status();
+            crate::platform::kill_pid(self.runtime.pid);
         }
         self.runtime.pid = 0;
         self.runtime.elevated = false;
         self.disable_proxy();
-        let _ = fs::remove_file(std::env::temp_dir().join("v2open-traffic.json"));
+        *self.traffic.lock().unwrap() = None;
         self.runtime.connected = false;
         self.runtime.phase = "idle".into();
         self.runtime.smart = false;
@@ -2557,10 +2676,14 @@ impl Core {
     }
 
     fn watch_traffic(&mut self) {
-        *self.stop_traffic.lock().unwrap() = false;
-        let stop = self.stop_traffic.clone();
+        // A reconnect or reload without a disconnect: stop the previous watcher, then give the
+        // new one its own flag (re-arming the shared one used to leave the old one running too).
+        *self.stop_traffic.lock().unwrap() = true;
+        self.stop_traffic = Arc::new(Mutex::new(false));
+        *self.traffic.lock().unwrap() = None;
         let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
-        let flag = stop.clone();
+        let flag = self.stop_traffic.clone();
+        let sink = self.traffic.clone();
         thread::spawn(move || {
             let mut stream = None;
             for _ in 0..40 {
@@ -2593,16 +2716,11 @@ impl Core {
                     let down = value["down"].as_u64().unwrap_or(0);
                     upload_total = upload_total.saturating_add(up);
                     download_total = download_total.saturating_add(down);
-                    let payload = json!({
-                        "up": up,
-                        "down": down,
-                        "upload_total": upload_total,
-                        "download_total": download_total
-                    });
-                    let _ = fs::write(
-                        std::env::temp_dir().join("v2open-traffic.json"),
-                        serde_json::to_string(&payload).unwrap_or_default(),
-                    );
+                    let mut slot = sink.lock().unwrap();
+                    if *flag.lock().unwrap() {
+                        break;
+                    }
+                    *slot = Some(TrafficSample { up, down, upload_total, download_total });
                 }
             }
         });
@@ -2612,20 +2730,12 @@ impl Core {
         if !self.runtime.connected {
             return;
         }
-        let path = std::env::temp_dir().join("v2open-traffic.json");
-        if let Ok(text) = fs::read_to_string(&path) {
-            if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                let up = value["up"].as_u64().unwrap_or(0);
-                let down = value["down"].as_u64().unwrap_or(0);
-                self.runtime.upload_speed = up;
-                self.runtime.download_speed = down;
-                if let Some(total) = value["upload_total"].as_u64() {
-                    self.runtime.upload_total = total;
-                }
-                if let Some(total) = value["download_total"].as_u64() {
-                    self.runtime.download_total = total;
-                }
-            }
+        let sample = *self.traffic.lock().unwrap();
+        if let Some(sample) = sample {
+            self.runtime.upload_speed = sample.up;
+            self.runtime.download_speed = sample.down;
+            self.runtime.upload_total = sample.upload_total;
+            self.runtime.download_total = sample.download_total;
         }
     }
 
@@ -2633,16 +2743,23 @@ impl Core {
         if self.runtime.pid > 0 {
             return crate::platform::process_rss_bytes(self.runtime.pid);
         }
+        // The phone runs sing-box (libbox) inside the app: its memory is the app process's own.
+        if self.runtime.connected && self.runtime.mobile {
+            return self_rss_bytes();
+        }
         0
     }
 
+    #[cfg_attr(target_os = "android", allow(unused_variables))]
     fn enable_proxy(&self) {
         let host = "127.0.0.1";
         let socks = self.settings["socks_port"].as_u64().unwrap_or(10808).to_string();
         let http = self.settings["http_port"].as_u64().unwrap_or(10807).to_string();
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        crate::desktop_os::enable_system_proxy(&self.support_dir(), host, &socks, &http, self.settings["socks_enabled"].as_bool().unwrap_or(true), self.settings["http_enabled"].as_bool().unwrap_or(true));
         #[cfg(target_os = "macos")]
         {
-            if let Ok(out) = Command::new("networksetup").arg("-listallnetworkservices").output() {
+            if let Ok(out) = crate::platform::cmd("networksetup").arg("-listallnetworkservices").output() {
                 let services: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().skip(1).filter(|l| !l.is_empty() && !l.starts_with('*') && !l.starts_with("An asterisk")).map(|s| s.to_string()).collect();
                 let backup_path = self.path.parent().unwrap_or(Path::new(".")).join("proxy-backup.json");
                 if !backup_path.exists() {
@@ -2658,22 +2775,24 @@ impl Core {
                 }
                 for service in services {
                     if self.settings["socks_enabled"].as_bool().unwrap_or(true) {
-                        let _ = Command::new("networksetup").args(["-setsocksfirewallproxy", &service, host, &socks]).status();
-                        let _ = Command::new("networksetup").args(["-setsocksfirewallproxystate", &service, "on"]).status();
+                        let _ = crate::platform::cmd("networksetup").args(["-setsocksfirewallproxy", &service, host, &socks]).status();
+                        let _ = crate::platform::cmd("networksetup").args(["-setsocksfirewallproxystate", &service, "on"]).status();
                     }
                     if self.settings["http_enabled"].as_bool().unwrap_or(true) {
-                        let _ = Command::new("networksetup").args(["-setwebproxy", &service, host, &http]).status();
-                        let _ = Command::new("networksetup").args(["-setsecurewebproxy", &service, host, &http]).status();
-                        let _ = Command::new("networksetup").args(["-setwebproxystate", &service, "on"]).status();
-                        let _ = Command::new("networksetup").args(["-setsecurewebproxystate", &service, "on"]).status();
+                        let _ = crate::platform::cmd("networksetup").args(["-setwebproxy", &service, host, &http]).status();
+                        let _ = crate::platform::cmd("networksetup").args(["-setsecurewebproxy", &service, host, &http]).status();
+                        let _ = crate::platform::cmd("networksetup").args(["-setwebproxystate", &service, "on"]).status();
+                        let _ = crate::platform::cmd("networksetup").args(["-setsecurewebproxystate", &service, "on"]).status();
                     }
-                    let _ = Command::new("networksetup").args(["-setproxybypassdomains", &service, "localhost", "127.0.0.1", "*.local"]).status();
+                    let _ = crate::platform::cmd("networksetup").args(["-setproxybypassdomains", &service, "localhost", "127.0.0.1", "*.local"]).status();
                 }
             }
         }
     }
 
     fn disable_proxy(&self) {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        crate::desktop_os::disable_system_proxy(&self.support_dir());
         #[cfg(target_os = "macos")]
         {
             let backup_path = self.path.parent().unwrap_or(Path::new(".")).join("proxy-backup.json");
@@ -2705,6 +2824,7 @@ impl Core {
                         families.push(family);
                     }
                     profile["family"] = json!(family);
+                    profile["reliability"] = self.reliability_of(profile);
                 }
             }
             group["families"] = json!(families);
@@ -2800,6 +2920,9 @@ impl Core {
                 self.runtime.error = format!("the tunnel stopped and the kill switch is blocking traffic: {err}");
             }
             return Ok(false);
+        }
+        if tunnel_dead {
+            self.quality_session("", "drop");
         }
         if tunnel_dead && !self.settings["kill_switch"].as_bool().unwrap_or(false) {
             self.runtime.connected = false;
@@ -3085,7 +3208,7 @@ impl Core {
 
     fn about_info(&self) -> Result<Value, String> {
         let xray = self.xray_bin().ok().and_then(|bin| {
-            Command::new(bin).arg("version").output().ok().and_then(|out| {
+            crate::platform::cmd(bin).arg("version").output().ok().and_then(|out| {
                 String::from_utf8_lossy(&out.stdout).lines().next().map(|s| xray_core_version(s))
             })
         }).unwrap_or_default();
@@ -3115,7 +3238,7 @@ impl Core {
             "outbounds": [{"type": "direct", "tag": "direct"}]
         });
         let _ = fs::write(&probe, serde_json::to_string(&body).unwrap_or_default());
-        let ok = Command::new(&self.singbox).args(["check", "-c"]).arg(&probe).output().map(|o| o.status.success()).unwrap_or(false);
+        let ok = crate::platform::cmd(&self.singbox).args(["check", "-c"]).arg(&probe).output().map(|o| o.status.success()).unwrap_or(false);
         let _ = fs::remove_file(probe);
         ok
     }
@@ -3125,13 +3248,19 @@ impl Core {
             return;
         }
         #[cfg(target_os = "macos")]
-        {
+        let armed = {
             let script = "route -n add -inet -blackhole 0.0.0.0/1; route -n add -inet -blackhole 128.0.0.0/1";
-            if crate::elevate::run(script).map(|out| out.success()).unwrap_or(false) {
-                self.runtime.blackhole = true;
-                // A crash leaves the routes in place; `recover` removes them at the next launch.
-                let _ = fs::write(self.support_dir().join(recover::KILL_SWITCH_MARKER), std::process::id().to_string());
-            }
+            crate::elevate::run(script).map(|out| out.success()).unwrap_or(false)
+        };
+        // Linux: blackhole routes (pkexec); Windows: a firewall block rule (UAC).
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let armed = crate::desktop_os::set_kill_switch(true);
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        let armed = false;
+        if armed {
+            self.runtime.blackhole = true;
+            // A crash leaves the block in place; `recover` removes it at the next launch.
+            let _ = fs::write(self.support_dir().join(recover::KILL_SWITCH_MARKER), std::process::id().to_string());
         }
     }
 
@@ -3144,6 +3273,8 @@ impl Core {
             let script = "route -n delete -inet -blackhole 0.0.0.0/1; route -n delete -inet -blackhole 128.0.0.0/1";
             let _ = crate::elevate::run(script);
         }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let _ = crate::desktop_os::set_kill_switch(false);
         let _ = fs::remove_file(self.support_dir().join(recover::KILL_SWITCH_MARKER));
         self.runtime.blackhole = false;
     }
@@ -3192,7 +3323,7 @@ fn bundled_geo(name: &str, singbox: &Path) -> Option<PathBuf> {
 }
 
 fn xray_cmd(bin: &Path, data_dir: &Path) -> Command {
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::platform::cmd(bin);
     if let Some(dir) = xray_asset_dir(bin, data_dir) {
         cmd.current_dir(&dir);
         cmd.env("XRAY_LOCATION_ASSET", &dir);
@@ -3238,7 +3369,16 @@ fn xray_binary(singbox: &Path) -> Result<PathBuf, String> {
 }
 
 fn process_names() -> Vec<String> {
-    let output = Command::new("ps").args(["-axco", "comm"]).output();
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let mut names = crate::desktop_os::process_names();
+        names.sort();
+        names.dedup();
+        names.truncate(180);
+        return names;
+    }
+    #[allow(unreachable_code)]
+    let output = crate::platform::cmd("ps").args(["-axco", "comm"]).output();
     let mut names = Vec::new();
     if let Ok(output) = output {
         for line in String::from_utf8_lossy(&output.stdout).lines() {
@@ -3357,7 +3497,7 @@ fn node_data(profile: &Value) -> Value {
 
 #[cfg(target_os = "macos")]
 fn mac_proxy(service: &str, getter: &str) -> Value {
-    let out = Command::new("networksetup").arg(format!("-{getter}")).arg(service).output();
+    let out = crate::platform::cmd("networksetup").arg(format!("-{getter}")).arg(service).output();
     let mut enabled = false;
     let mut server = String::new();
     let mut port = String::new();
@@ -3382,10 +3522,10 @@ fn mac_proxy(service: &str, getter: &str) -> Value {
 #[cfg(target_os = "macos")]
 fn mac_restore(service: &str, setter: &str, state_setter: &str, state: &Value) {
     if state["enabled"].as_bool().unwrap_or(false) && !state["server"].as_str().unwrap_or("").is_empty() {
-        let _ = Command::new("networksetup").args([format!("-{setter}").as_str(), service, state["server"].as_str().unwrap_or(""), state["port"].as_str().unwrap_or("")]).status();
-        let _ = Command::new("networksetup").args([format!("-{state_setter}").as_str(), service, "on"]).status();
+        let _ = crate::platform::cmd("networksetup").args([format!("-{setter}").as_str(), service, state["server"].as_str().unwrap_or(""), state["port"].as_str().unwrap_or("")]).status();
+        let _ = crate::platform::cmd("networksetup").args([format!("-{state_setter}").as_str(), service, "on"]).status();
     } else {
-        let _ = Command::new("networksetup").args([format!("-{state_setter}").as_str(), service, "off"]).status();
+        let _ = crate::platform::cmd("networksetup").args([format!("-{state_setter}").as_str(), service, "off"]).status();
     }
 }
 
@@ -3637,5 +3777,77 @@ mod plain_http_tests {
         assert!(has_plain_http_url("vless://x@example.com:443\n  HTTP://example.com/sub  "));
         assert!(!has_plain_http_url("https://example.com/sub"));
         assert!(!has_plain_http_url("vless://x@example.com:443?path=http://a"));
+    }
+}
+
+#[cfg(test)]
+mod traffic_tests {
+    use super::{statm_rss_bytes, Core};
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    fn open(tag: &str) -> (Core, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("v2open-traffic-{}-{tag}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rulesets")).unwrap();
+        (Core::open(dir.clone(), dir.join("sing-box-stub"), dir.join("rulesets")), dir)
+    }
+
+    /// A stand-in for sing-box's Clash API: answers `/traffic` with one sample a line.
+    fn fake_clash(up: u64, down: u64) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n");
+            for _ in 0..50 {
+                if stream.write_all(format!("{{\"up\":{up},\"down\":{down}}}\n").as_bytes()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        port
+    }
+
+    /// The phone's speeds stayed at 0 ("—"): the watcher wrote them to `$TMPDIR`, which an
+    /// Android app cannot write. They now stay in the core, and each core only sees its own.
+    #[test]
+    fn speeds_reach_runtime_and_stay_per_core() {
+        let (mut watched, dir_a) = open("a");
+        let (mut other, dir_b) = open("b");
+        watched.settings["clash_port"] = json!(fake_clash(1200, 34000));
+        watched.runtime.connected = true;
+        watched.watch_traffic();
+        other.runtime.connected = true;
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while watched.runtime.download_speed == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+            watched.pull_traffic();
+        }
+        assert_eq!((watched.runtime.upload_speed, watched.runtime.download_speed), (1200, 34000));
+        assert!(watched.runtime.download_total >= 34000);
+
+        other.pull_traffic();
+        assert_eq!(other.runtime.download_speed, 0, "another core's traffic must not leak in");
+
+        watched.disconnect().unwrap();
+        watched.runtime.connected = true;
+        watched.pull_traffic();
+        assert_eq!(watched.runtime.download_speed, 0, "a disconnect clears the last sample");
+        let _ = std::fs::remove_dir_all(dir_a);
+        let _ = std::fs::remove_dir_all(dir_b);
+    }
+
+    #[test]
+    fn statm_resident_pages() {
+        assert_eq!(statm_rss_bytes("51234 12000 3000 10 0 9000 0"), 12000 * 4096);
+        assert_eq!(statm_rss_bytes(""), 0);
     }
 }

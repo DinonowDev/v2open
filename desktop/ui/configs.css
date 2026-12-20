@@ -1,0 +1,129 @@
+/* Configs page, add sheet, QR sheet, usage card and config editor (app.js Configs section and
+   js/pages/configs-extra.js). Mac: Configs/ConfigsView*.swift, ConfigRowComponents, SelectedConfigCard,
+   SubscriptionUsageView, Editor/EditorView. */
+
+.cfg-top svg, .cfg-group svg, .cfg-dock svg, .add-tile svg, .add-row svg, .hop-card svg, .icon-btn svg {
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Header + action bar (Mac ConfigSearchHeader + ConfigActionBar), pinned while the list scrolls */
+.cfg-top { position: sticky; top: -20px; z-index: 3; margin: -20px -28px 0; padding: 20px 28px 10px;
+  background: linear-gradient(180deg, var(--bg-top) 85%, transparent); }
+.cfg-titlebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cfg-titlebar .icon-btn.round { width: 40px; height: 40px; background: var(--card); border: 1px solid var(--line); color: var(--text); }
+.cfg-titlebar .icon-btn.round svg { width: 18px; height: 18px; }
+.cfg-search { margin: 8px 0 0; }
+.cfg-bar-row { display: flex; align-items: center; gap: 4px; margin-top: 10px; padding: 4px; height: 48px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+.cfg-add { width: 54px; height: 100%; border: 0; border-radius: 12px; flex: none; display: grid; place-items: center; color: var(--on-accent);
+  background: linear-gradient(180deg, var(--cyan), var(--accent)); }
+.cfg-add svg { width: 20px; height: 20px; stroke-width: 2.6; }
+.cfg-tool { width: 40px; height: 100%; border: 0; border-radius: 12px; background: transparent; color: var(--cyan); flex: none; display: grid; place-items: center; }
+.cfg-tool:hover, .cfg-sort:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.cfg-tool svg { width: 18px; height: 18px; }
+.cfg-tool:disabled { cursor: default; }
+.cfg-sep { width: 1px; height: 22px; background: var(--line); flex: none; }
+.cfg-sort { flex: 1; min-width: 0; height: 100%; border: 0; border-radius: 12px; background: transparent; font-size: 14px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cfg-sort span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-sort svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+
+/* Group cards */
+.cfg-list { padding-top: 6px; }
+.cfg-group { margin-bottom: 10px; overflow: hidden; }
+.cfg-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px; border: 0; background: transparent; text-align: start; }
+.cfg-chev { color: var(--cyan); display: grid; place-items: center; transition: transform .15s ease; }
+.cfg-chev svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.cfg-chev.open { transform: rotate(90deg); }
+html[dir="rtl"] .cfg-chev:not(.open) { transform: scaleX(-1); }
+.cfg-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cfg-name-line { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.cfg-name { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.cfg-pin { color: var(--ping-warn); display: grid; place-items: center; }
+.cfg-pin svg { width: 13px; height: 13px; }
+.cfg-count { font-size: 12px; font-weight: 700; color: var(--cyan); background: color-mix(in srgb, var(--cyan) 15%, transparent); border-radius: 12px; padding: 2px 9px; }
+.cfg-family { font-size: 10px; font-weight: 700; color: var(--muted); border: 1px solid var(--hairline); border-radius: 8px; padding: 1px 6px; }
+.cfg-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 16px 12px; }
+.cfg-act { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); flex: none; display: grid; place-items: center; color: var(--muted);
+  background: color-mix(in srgb, var(--text) 3%, transparent); }
+.cfg-act:hover { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 35%, transparent); }
+.cfg-act svg { width: 16px; height: 16px; }
+.cfg-empty-row { padding: 12px 20px 16px; border-top: 1px solid var(--line); font-size: 14px; }
+
+/* Config rows (Mac profileRow) */
+.cfg-row { position: relative; gap: 10px; padding: 10px 12px 10px 14px; border-top: 1px solid var(--line); }
+.cfg-row + .cfg-row { border-top: 1px solid var(--line); }
+.cfg-row:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.cfg-row.active { background: color-mix(in srgb, var(--cyan) 7%, transparent); }
+.cfg-bar { position: absolute; inset-block: 8px; inset-inline-start: 4px; width: 3px; border-radius: 2px; }
+.cfg-row.active .cfg-bar { background: var(--cyan); }
+.cfg-proto { font-size: 9px; font-weight: 800; letter-spacing: .3px; color: var(--cyan); background: color-mix(in srgb, var(--cyan) 13%, transparent);
+  border-radius: 7px; padding: 4px 5px; min-width: 40px; text-align: center; flex: none; }
+.cfg-row .pname { font-size: 13px; font-weight: 600; }
+.cfg-row .ping { font-size: 11px; font-weight: 700; white-space: nowrap; }
+.cfg-row .icon-btn { width: 28px; height: 28px; color: var(--muted); flex: none; }
+.cfg-row .icon-btn:hover { color: var(--cyan); }
+.cfg-row .icon-btn svg { width: 15px; height: 15px; }
+.cfg-speed { font-size: 10px; color: var(--muted); margin-inline-start: 8px; }
+.empty svg { width: 30px; height: 30px; opacity: .6; display: block; margin: 0 auto 8px; }
+
+/* Selected config dock (Mac ConfigConnectDock) */
+.cfg-dock { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 12px; margin: 10px -14px 0; padding: 12px 14px 12px 18px;
+  background: var(--card-elevated); border: 1px solid var(--hairline); border-radius: 24px; box-shadow: 0 10px 30px rgb(0 0 0 / .3); }
+.cfg-dock .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cfg-dock .pname { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cfg-dock .meta { font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: rgb(163 230 53); box-shadow: 0 0 6px rgb(163 230 53 / .6); flex: none; }
+.cfg-dock-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.cfg-dock-nums span { display: flex; align-items: center; gap: 4px; }
+.cfg-dock-nums svg { width: 12px; height: 12px; }
+.cfg-dock-nums .down { color: var(--accent); }
+.cfg-dock-nums .up { color: var(--speed-up); }
+.power.mini { width: 46px; height: 46px; margin: 0; flex: none; }
+.power.mini svg { width: 22px; height: 22px; }
+.power.mini.on { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* Subscription usage (Mac SubscriptionUsageView) */
+.usage-card { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 16px 8px; padding: 10px; border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 3%, transparent); border: 1px solid var(--line); }
+.usage-half { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.usage-ring { --c: var(--green); width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--line) 0); }
+.usage-ring.warn { --c: var(--ping-warn); }
+.usage-ring.bad { --c: var(--ping-bad); }
+.usage-ring span { width: 32px; height: 32px; border-radius: 50%; background: var(--card); display: grid; place-items: center; font-size: 9px; font-weight: 800; }
+.usage-head { font-size: 12px; font-weight: 700; }
+.usage-detail { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+/* Undo toast */
+.toast.has-act { display: flex; align-items: center; gap: 12px; text-align: start; }
+.toast-act { border: 0; background: transparent; color: var(--cyan); font-weight: 700; padding: 2px 4px; flex: none; }
+
+/* Add sheet (Mac addMenuOverlay) */
+.add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.add-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border-radius: 14px; text-align: start;
+  background: color-mix(in srgb, var(--tint) 10%, transparent); border: 1px solid color-mix(in srgb, var(--tint) 25%, transparent); }
+.add-tile > svg { width: 22px; height: 22px; color: var(--tint); margin-bottom: 4px; }
+.add-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 6px; }
+.add-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; background: transparent; text-align: start; }
+.add-row + .add-row { border-top: 1px solid var(--line); }
+.add-row:hover, .add-tile:hover { background: color-mix(in srgb, var(--tint) 14%, transparent); }
+.add-row > svg { width: 30px; height: 30px; padding: 7px; border-radius: 9px; flex: none; color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, transparent); }
+.add-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.add-title { font-size: 14px; font-weight: 600; }
+
+/* QR sheet */
+.qr-box { width: 240px; max-width: 100%; margin: 4px auto 10px; border-radius: 16px; overflow: hidden; background: #fff; }
+.qr-box svg { display: block; width: 100%; height: auto; }
+.qr-fallback { aspect-ratio: 1; display: grid; place-items: center; color: #000; font-weight: 800; font-size: 40px; }
+.qr-link { word-break: break-all; text-align: center; max-height: 64px; overflow: auto; margin: 0 0 10px; user-select: text; }
+
+/* Editor */
+.ed-protos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.ed-card { display: flex; flex-direction: column; }
+.ed-card .toggle-row { padding: 10px 0; margin: 0 0 8px; }
+.ed-note { margin: 0 0 12px; line-height: 1.5; }
+.ed-note.on { color: var(--cyan); }
+.ed-save { position: sticky; bottom: -20px; padding: 10px 0 20px; margin-bottom: -20px; background: linear-gradient(180deg, transparent, var(--bg-bottom) 30%); }
+.hop-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+.hop-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+.hop-head .icon-btn { width: 28px; height: 28px; color: var(--ping-bad); }

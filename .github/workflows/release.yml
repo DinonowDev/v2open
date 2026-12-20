@@ -183,9 +183,17 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  desktop:
+    name: Windows and Linux
+    needs: verify
+    uses: ./.github/workflows/desktop.yml
+    secrets: inherit
+
   publish:
     name: GitHub Release
-    needs: [build, android]
+    needs: [build, android, desktop]
+    # A failed Windows / Linux bundle must not hold back the Mac and Android release.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.android.result == 'success' }}
     # Only downloads artifacts and creates the release: no macOS needed, and
     # macOS runners can stay unassigned for 15 min (v1.8.0 was never published).
     runs-on: ubuntu-latest
@@ -196,6 +204,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: V2Open-*-*
           path: dist
           merge-multiple: true
 
@@ -247,7 +261,7 @@ jobs:
             echo ""
             echo "### Download checksums (SHA-256)"
             echo ""
-            for zip in dist/*.zip dist/*.apk; do
+            for zip in dist/*.zip dist/*.apk dist/*.exe dist/*.msi dist/*.deb dist/*.AppImage; do
               [[ -f "$zip" ]] || continue
               sum="$(sha256sum "$zip" | awk '{print $1}')"
               base="$(basename "$zip")"
@@ -261,6 +275,10 @@ jobs:
           files: |
             dist/*.zip
             dist/*.apk
+            dist/*.exe
+            dist/*.msi
+            dist/*.deb
+            dist/*.AppImage
           body_path: release-notes.md
           draft: false
           prerelease: false

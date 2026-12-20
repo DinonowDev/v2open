@@ -10,8 +10,9 @@ on:
       - ".github/workflows/desktop.yml"
   push:
     branches: [production]
-  release:
-    types: [published]
+  # The tag's Release workflow calls this and attaches the bundles to its GitHub Release (a release
+  # created with GITHUB_TOKEN does not trigger `release: published`, so v1.9.0 shipped without them).
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
@@ -137,8 +138,3 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Attach to the GitHub Release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber

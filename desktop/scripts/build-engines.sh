@@ -15,6 +15,14 @@ set -euo pipefail
 
 # `shasum` is missing on the Windows runners (Git Bash has `sha256sum`); macOS has only `shasum`.
 sha256_check() { if command -v sha256sum >/dev/null; then sha256sum -c - >/dev/null; else shasum -a 256 -c - >/dev/null; fi; }
+# `unzip` is missing on the Windows runners too; they have 7-Zip and Python.
+unzip_to() { # zip dir
+  if command -v unzip >/dev/null; then unzip -q -o "$1" -d "$2"
+  elif command -v 7z >/dev/null; then 7z x -y -bd -o"$2" "$1" >/dev/null
+  else python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$1" "$2" 2>/dev/null \
+    || python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$1" "$2"
+  fi
+}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OS="${1:-}"
@@ -93,7 +101,7 @@ if [[ "$OS" == windows ]]; then
   curl -fsSL --retry 3 --proto '=https' -o "$WT/wintun.zip" https://www.wintun.net/builds/wintun-0.14.1.zip
   echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $WT/wintun.zip" | sha256_check \
     || { echo "build-engines: wintun checksum mismatch" >&2; exit 1; }
-  unzip -q -o "$WT/wintun.zip" -d "$WT"
+  unzip_to "$WT/wintun.zip" "$WT"
   cp "$WT/wintun/bin/$ARCH/wintun.dll" "$DEST/wintun.dll"
   rm -rf "$WT"
   echo "build-engines: wintun.dll ($ARCH)"

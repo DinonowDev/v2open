@@ -12,6 +12,9 @@
 # NaiveProxy needs cronet (cgo) and is not built for desktop. The geo files come from binaries/macos/.
 # fetch-engines.sh is the alternative that downloads the stock upstream releases instead.
 set -euo pipefail
+
+# `shasum` is missing on the Windows runners (Git Bash has `sha256sum`); macOS has only `shasum`.
+sha256_check() { if command -v sha256sum >/dev/null; then sha256sum -c - >/dev/null; else shasum -a 256 -c - >/dev/null; fi; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OS="${1:-}"
@@ -88,7 +91,7 @@ if [[ "$OS" == windows ]]; then
   # sing-box's TUN on Windows loads wintun.dll from its own folder (official, signed build).
   WT="$(mktemp -d)"
   curl -fsSL --retry 3 --proto '=https' -o "$WT/wintun.zip" https://www.wintun.net/builds/wintun-0.14.1.zip
-  echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $WT/wintun.zip" | shasum -a 256 -c - >/dev/null \
+  echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $WT/wintun.zip" | sha256_check \
     || { echo "build-engines: wintun checksum mismatch" >&2; exit 1; }
   unzip -q -o "$WT/wintun.zip" -d "$WT"
   cp "$WT/wintun/bin/$ARCH/wintun.dll" "$DEST/wintun.dll"

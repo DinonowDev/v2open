@@ -12,6 +12,9 @@
 # Optional: put SHA256 sums in SING_BOX_SHA256 / XRAY_SHA256 to pin the archives.
 # The geo files (geoip.dat, geosite.dat) are copied from binaries/macos/ (same data on every OS).
 set -euo pipefail
+
+# `shasum` is missing on the Windows runners (Git Bash has `sha256sum`); macOS has only `shasum`.
+sha256_check() { if command -v sha256sum >/dev/null; then sha256sum -c - >/dev/null; else shasum -a 256 -c - >/dev/null; fi; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OS="${1:-}"
@@ -41,7 +44,7 @@ download() {
   echo "fetch-engines: $url"
   curl -fL --retry 3 --proto '=https' -o "$out" "$url"
   if [[ -n "$sum" ]]; then
-    echo "$sum  $out" | shasum -a 256 -c - >/dev/null || { echo "fetch-engines: checksum mismatch for $url" >&2; exit 1; }
+    echo "$sum  $out" | sha256_check || { echo "fetch-engines: checksum mismatch for $url" >&2; exit 1; }
   fi
 }
 

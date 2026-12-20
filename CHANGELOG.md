@@ -9,6 +9,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- README (English and Persian): Windows and Linux download tables (x64 and ARM64 installer, MSI, AppImage, .deb) with install steps, Windows and Linux screenshots, and a download banner with all four platforms. `bump-version.sh` now moves those download links to the new version and `check-version.sh` fails on a stale one.
+- Windows and Linux: the Speed page fits the window like on the Mac. After a test, the download and upload cards sat under the tab bar; the gauge now shrinks (150–220 pt) to make room.
+
 ## [1.10.0] - 2026-12-20
 
 - macOS and Android: **a web address on the clipboard is no longer imported as an HTTP proxy.** Pasting text with a link like `https://github.com/user/repo` added a bogus "http github.com:80" config; an `http(s)://` link now counts as a proxy only without a path and with a port or a user. A single `http://user:pass@host:port` proxy link is imported as a config instead of being fetched as a subscription.

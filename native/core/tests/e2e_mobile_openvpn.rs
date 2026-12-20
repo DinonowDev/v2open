@@ -79,7 +79,9 @@ fn openvpn_profile_becomes_a_libbox_endpoint() {
         return;
     }
     let (mut core, dir) = open_core();
-    let id = import(&mut core, &client_ovpn(1194, ""));
+    // OpenVPN's own spelling of a suite, as `.ovpn` files from OpenVPN Access Server carry it:
+    // sing-box's client accepts only the OpenSSL name and refused to start with it.
+    let id = import(&mut core, &client_ovpn(1194, "tls-cipher TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256:DEFAULT\n"));
     let reply = core.call("mobile_config", &json!({"id": id})).unwrap();
     let config = config_of(&reply);
     let ep = endpoint(&config);
@@ -94,6 +96,7 @@ fn openvpn_profile_becomes_a_libbox_endpoint() {
     assert_eq!(ep["ping_interval"], "10s");
     assert_eq!(ep["ping_restart"], "60s");
     assert_eq!(ep["tls"]["remote_certificate_tls"], "server");
+    assert_eq!(ep["tls"]["cipher"], "ECDHE-ECDSA-AES128-GCM-SHA256");
     assert_eq!(ep["tls"]["control_wrap"]["type"], "tls_auth");
     assert_eq!(ep["tls"]["control_wrap"]["direction"], "client");
     assert!(ep["tls"]["certificate"][0].as_str().unwrap().contains("BEGIN CERTIFICATE"));
@@ -183,7 +186,7 @@ fn e2e_openvpn_endpoint_carries_traffic() {
     let _server = run(&dir, "ovpn-server", &server);
     std::thread::sleep(Duration::from_millis(800));
 
-    let id = import(&mut core, &client_ovpn(vpn_port, ""));
+    let id = import(&mut core, &client_ovpn(vpn_port, "tls-cipher TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256\n"));
     let mut config = config_of(&core.call("mobile_config", &json!({"id": id})).unwrap());
     let tag = endpoint(&config)["tag"].as_str().unwrap().to_string();
     // The phone's config with its tun swapped for a SOCKS inbound, and everything sent to the endpoint.

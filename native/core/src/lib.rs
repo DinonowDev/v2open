@@ -1,7 +1,7 @@
 #![recursion_limit = "512"]
 
-#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
-compile_error!("v2core supports macOS, iOS and Android only");
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "windows", target_os = "linux")))]
+compile_error!("v2core supports macOS, iOS, Android, Windows and Linux only");
 
 mod app;
 #[cfg(target_os = "android")]
@@ -12,6 +12,8 @@ pub(crate) mod geosite;
 mod diagnostics;
 #[cfg(target_os = "macos")]
 mod elevate;
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+pub(crate) mod desktop_os;
 mod dns_items;
 mod migrate;
 mod npv;
@@ -24,6 +26,7 @@ mod sidecar;
 mod ssr;
 mod vault;
 mod warp;
+mod wifi;
 mod zipper;
 mod xray;
 mod xray_balancers;

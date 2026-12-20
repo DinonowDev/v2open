@@ -284,7 +284,7 @@ private fun BarIcon(icon: ImageVector, onClick: () -> Unit) =
 private fun BarDivider() = Box(Modifier.width(1.dp).height(18.dp).background(C.line))
 
 @Composable
-private fun RowIcon(icon: ImageVector, active: Boolean = false, description: String? = null, busy: Boolean = false, onClick: () -> Unit) {
+internal fun RowIcon(icon: ImageVector, active: Boolean = false, description: String? = null, busy: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier.size(28.dp).clip(shape).background(C.overlay.copy(alpha = if (active) 0.08f else 0.04f))
@@ -450,6 +450,8 @@ private fun ProfileRow(model: Model, profile: JSONObject, selected: Boolean) {
                 Mix(profile.optString("remark"), size = 12, weight = FontWeight.Medium, maxLines = 1)
                 Mix("${profile.optString("address")}:${maxOf(port, 0)}", size = 11, color = C.muted, maxLines = 1)
                 if (created > 0) Mix("${model.t("createdAt")} · ${shortDateTime(created)}", size = 10, color = C.muted.copy(alpha = 0.8f), maxLines = 1)
+                // Share of pings / connects that worked lately (core `profile.reliability`), as on the Mac.
+                if (!profile.isNull("reliability") && profile.has("reliability")) Mix("${model.t("reliability")} ${profile.optInt("reliability")}%", size = 10, color = C.muted.copy(alpha = 0.85f), maxLines = 1)
                 // Download / upload from a throughput ping, the numbers the Download / Upload sorts use.
                 if (down > 0 || up > 0) Mix("\u2066↓ ${formatBps(down)}  ↑ ${formatBps(up)}\u2069", size = 10, color = C.muted.copy(alpha = 0.85f), maxLines = 1)
             }

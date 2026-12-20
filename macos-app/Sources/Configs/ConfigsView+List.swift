@@ -198,6 +198,11 @@ extension ConfigsView {
                                 Mix(text: created, size: 10, color: C.muted.opacity(0.8))
                                     .lineLimit(1)
                             }
+                            // Share of pings / connects that worked lately (core `profile.reliability`).
+                            if let reliability = profile["reliability"] as? Int {
+                                Mix(text: "\(model.t("reliability")) \(reliability)%", size: 10, color: C.muted.opacity(0.85))
+                                    .lineLimit(1)
+                            }
                             if down > 0 || up > 0 {
                                 Mix(text: "↓ \(formatBps(down))  ↑ \(formatBps(up))", size: 10, color: C.muted.opacity(0.85))
                                     .lineLimit(1)

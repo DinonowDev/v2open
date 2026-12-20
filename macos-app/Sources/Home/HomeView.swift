@@ -265,23 +265,21 @@ struct ConnectionTimer: View {
     @Environment(\.themeLight) private var themeLight
     /// Unix seconds from core (`runtime.connected_at`), set at connect / mark_connected.
     var connectedAt: UInt64
-    @State private var now = Date()
 
     var body: some View {
         let _ = themeLight
-        let elapsed = connectedAt > 0
-            ? max(0, now.timeIntervalSince1970 - Double(connectedAt))
-            : 0
-        Text(formatElapsed(elapsed))
-            .font(.custom("Inter", size: 24).weight(.bold))
-            .monospacedDigit()
-            .foregroundStyle(C.text)
-            .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { tick in
-                now = tick
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                now = Date()
-            }
+        // TimelineView, not `onReceive(Timer.publish(...))`: Home redraws on every runtime
+        // update (about once a second), and a timer publisher made in `body` restarts on each
+        // redraw before it fires, so the clock froze for many seconds at a time.
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let elapsed = connectedAt > 0
+                ? max(0, context.date.timeIntervalSince1970 - Double(connectedAt))
+                : 0
+            Text(formatElapsed(elapsed))
+                .font(.custom("Inter", size: 24).weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(C.text)
+        }
     }
 
     private func formatElapsed(_ t: TimeInterval) -> String {

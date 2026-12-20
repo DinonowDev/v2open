@@ -19,6 +19,15 @@ pub fn status() -> NetStatus {
     if cfg!(target_os = "android") {
         return NetStatus::default();
     }
+    // Windows / desktop Linux: the default-route interface, plus the SSID when it is Wi-Fi.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        let phys = crate::desktop_os::physical().unwrap_or_default();
+        let kind = if phys.kind.is_empty() { "other".to_string() } else { phys.kind };
+        let ssid = if kind == "wifi" { crate::wifi::ssid() } else { String::new() };
+        return NetStatus { has_wifi: kind == "wifi", has_ethernet: kind == "ethernet", kind, ssid, iface: phys.name, ..NetStatus::default() };
+    }
+    #[allow(unreachable_code)]
     mac_status()
 }
 
@@ -43,6 +52,9 @@ pub fn process_rss_bytes(pid: u32) -> u64 {
     if pid == 0 {
         return 0;
     }
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::rss_bytes(pid);
+    #[allow(unreachable_code)]
     let out = command(&["ps", "-o", "rss=", "-p", &pid.to_string()]);
     let kb = out.trim().parse::<u64>().unwrap_or(0);
     kb * 1024
@@ -52,7 +64,10 @@ pub fn alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
-    Command::new("ps").args(["-p", &pid.to_string()]).output().map(|out| out.status.success()).unwrap_or(false)
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::alive(pid);
+    #[allow(unreachable_code)]
+    cmd("ps").args(["-p", &pid.to_string()]).output().map(|out| out.status.success()).unwrap_or(false)
 }
 
 pub fn is_tunnel_iface(name: &str) -> bool {
@@ -72,6 +87,9 @@ pub fn is_tunnel_iface(name: &str) -> bool {
 }
 
 pub fn physical_iface() -> Option<String> {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::default_iface();
+    #[allow(unreachable_code)]
     let text = command(&["ifconfig"]);
     let mut current = String::new();
     let mut fallback = None;
@@ -96,6 +114,9 @@ pub fn physical_iface() -> Option<String> {
 }
 
 pub fn iface_names() -> Vec<String> {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    return crate::desktop_os::iface_names();
+    #[allow(unreachable_code)]
     let text = command(&["ifconfig", "-l"]);
     text.split_whitespace()
         .map(|s| s.to_string())
@@ -103,7 +124,7 @@ pub fn iface_names() -> Vec<String> {
         .collect()
 }
 
-fn dummy_vpn_ip(ip: &str) -> bool {
+pub(crate) fn dummy_vpn_ip(ip: &str) -> bool {
     ip.starts_with("127.")
         || ip.starts_with("169.254.")
         || ip.starts_with("240.")
@@ -159,14 +180,150 @@ fn mac_status() -> NetStatus {
 
 fn command(args: &[&str]) -> String {
     let Some((bin, rest)) = args.split_first() else { return String::new() };
-    Command::new(bin).args(rest).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+    quiet(&mut Command::new(bin)).args(rest).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
 }
 
+/// A `Command` that opens no console window on Windows (see `desktop_os::quiet`); no-op elsewhere.
+pub fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(target_os = "windows")]
+    crate::desktop_os::quiet(cmd);
+    cmd
+}
+
+/// `Command::new(bin)` that opens no console window on Windows. Every child process the core
+/// starts (engines, sidecars, `sing-box check`, diagnostics) goes through this or [`quiet`].
+pub fn cmd<S: AsRef<std::ffi::OsStr>>(bin: S) -> Command {
+    let mut command = Command::new(bin);
+    quiet(&mut command);
+    command
+}
+
+/// File name of executable `name` on this OS: `xray.exe` on Windows, `xray` elsewhere.
+pub fn exe_name(name: &str) -> String {
+    exe_name_for(name, std::env::consts::OS)
+}
+
+/// [`exe_name`] for `os` (`std::env::consts::OS` values); names that already end in `.exe` stay.
+pub fn exe_name_for(name: &str, os: &str) -> String {
+    if os == "windows" && !name.to_ascii_lowercase().ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+/// Index of the physical interface probes are pinned to (`None` when unknown).
+pub fn physical_index() -> Option<u32> {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        return crate::desktop_os::physical().map(|p| p.index).filter(|i| *i != 0);
+    }
+    #[allow(unreachable_code)]
+    {
+        let idx = iface_index(&physical_iface()?);
+        if idx == 0 { None } else { Some(idx) }
+    }
+}
+
+/// Whether the internet route currently goes through a tunnel interface (ours or another VPN's).
+pub fn default_route_is_tunnel() -> bool {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        return crate::desktop_os::tunnel_active();
+    }
+    #[allow(unreachable_code)]
+    is_tunnel_iface(&status().iface)
+}
+
+/// Pins `socket` to interface `index` so a probe leaves through the physical NIC, not through our
+/// own TUN (or another VPN):
+/// - macOS / iOS: `IP_BOUND_IF` / `IPV6_BOUND_IF`.
+/// - Linux: `SO_BINDTODEVICE` (allowed without CAP_NET_RAW since Linux 5.7 for an unbound
+///   socket); on `EPERM` it binds the interface's IPv4 source address instead, and when that is
+///   not possible it leaves the socket unbound.
+/// - Windows: `IP_UNICAST_IF` (index in network byte order) / `IPV6_UNICAST_IF` (host order).
+/// - Android: no-op; the app keeps probes off its VPN with `VpnService.protect` instead.
+pub fn bind_socket_iface(socket: &socket2::Socket, ipv4: bool, index: u32) -> std::io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use std::os::unix::io::AsRawFd;
+        let idx = index as libc::c_uint;
+        let (level, opt) = if ipv4 { (libc::IPPROTO_IP, libc::IP_BOUND_IF) } else { (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF) };
+        let rc = unsafe { libc::setsockopt(socket.as_raw_fd(), level, opt, &idx as *const libc::c_uint as *const libc::c_void, std::mem::size_of::<libc::c_uint>() as libc::socklen_t) };
+        return if rc == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::io::AsRawFd;
+        let mut name = [0 as libc::c_char; libc::IF_NAMESIZE];
+        if unsafe { libc::if_indextoname(index, name.as_mut_ptr()) }.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+        let rc = unsafe { libc::setsockopt(socket.as_raw_fd(), libc::SOL_SOCKET, libc::SO_BINDTODEVICE, name.as_ptr() as *const libc::c_void, len as libc::socklen_t) };
+        if rc == 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        if !matches!(err.raw_os_error(), Some(libc::EPERM) | Some(libc::EACCES)) {
+            return Err(err);
+        }
+        // No CAP_NET_RAW on an old kernel: the source address of the NIC, else unbound.
+        if ipv4 {
+            if let Some(ip) = crate::desktop_os::physical().and_then(|p| p.ipv4) {
+                let _ = socket.bind(&std::net::SocketAddr::from((ip, 0)).into());
+            }
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::{setsockopt, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, IP_UNICAST_IF};
+        let (level, opt, value) = if ipv4 { (IPPROTO_IP, IP_UNICAST_IF, index.to_be()) } else { (IPPROTO_IPV6, IPV6_UNICAST_IF, index) };
+        let rc = unsafe { setsockopt(socket.as_raw_socket() as usize, level, opt, &value as *const u32 as *const u8, std::mem::size_of::<u32>() as i32) };
+        return if rc == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (socket, ipv4, index);
+        Ok(())
+    }
+}
+
+/// Interface index for `name` (0 when unknown; always 0 on Windows).
+#[allow(dead_code)]
+pub fn iface_index(name: &str) -> u32 {
+    #[cfg(unix)]
+    {
+        let Ok(c) = std::ffi::CString::new(name) else { return 0 };
+        unsafe { libc::if_nametoindex(c.as_ptr()) }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = name;
+        0
+    }
+}
+
+/// Stops process `pid` (SIGTERM; `taskkill` on Windows). Best effort.
+#[allow(dead_code)]
+pub fn kill_pid(pid: u32) {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    crate::desktop_os::kill(pid);
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn osa_escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// AppleScript `do shell script` that runs a bash script path (handles spaces in `Application Support`, etc.).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn osa_run_bash_script(script: &std::path::Path, prompt: &str) -> String {
     let path = osa_escape(&script.display().to_string());
     let prompt = osa_escape(prompt);
@@ -189,6 +346,7 @@ pub fn sh_path(path: &std::path::Path) -> String {
 
 /// Launch `bin args` so it survives AppleScript `do shell script`.
 /// `nohup` fails there with "can't detach from console: Inappropriate ioctl for device".
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn bash_detach_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path) -> String {
     let mut exec = sh_path(bin);
     for arg in args {
@@ -208,6 +366,7 @@ pub fn bash_detach_script(bin: &std::path::Path, args: &[&str], log: &std::path:
 /// token there: the old supervisor then stops its sing-box but leaves the new start's hold, pid
 /// file and xray bridges alone (it used to delete them, and the new tunnel stopped seconds later
 /// with "the tunnel stopped unexpectedly").
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn bash_supervised_script(bin: &std::path::Path, args: &[&str], log: &std::path::Path, pidfile: &std::path::Path, watch_pid: u32, hold: &std::path::Path, token: &str) -> String {
     let mut exec = sh_path(bin);
     for arg in args {
@@ -460,5 +619,33 @@ mod shell_quote_tests {
         let log = std::fs::read_to_string(dir.join("out.log")).unwrap_or_default();
         assert!(log.contains("$(touch"), "{log}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod desktop_helper_tests {
+    use super::*;
+
+    #[test]
+    fn exe_names_get_exe_on_windows_only() {
+        assert_eq!(exe_name_for("xray", "windows"), "xray.exe");
+        assert_eq!(exe_name_for("sing-box.exe", "windows"), "sing-box.exe");
+        assert_eq!(exe_name_for("pingtunnel", "linux"), "pingtunnel");
+        assert_eq!(exe_name_for("dnstt", "macos"), "dnstt");
+        assert_eq!(exe_name("xray"), if cfg!(windows) { "xray.exe" } else { "xray" });
+    }
+
+    #[test]
+    fn loopback_bind_index_keeps_the_socket_usable() {
+        // Pinning a socket to an interface must not break it (macOS IP_BOUND_IF, Linux
+        // SO_BINDTODEVICE, Windows IP_UNICAST_IF, Android no-op).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        let lo = iface_index(if cfg!(target_os = "macos") { "lo0" } else { "lo" });
+        if lo != 0 {
+            bind_socket_iface(&socket, true, lo).unwrap();
+        }
+        socket.connect_timeout(&addr.into(), std::time::Duration::from_secs(2)).unwrap();
     }
 }

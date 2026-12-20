@@ -52,6 +52,10 @@ RPC coverage (one temp library per test, loopback mocks only):
 | `rpc_library_import.rs` | `import` refuses a whole library until `replace: true` (configs and settings untouched), plain links import directly, `insecure_url` |
 | `rpc_pick_best_set_many.rs` | `pick_best` (off the lock) selects the reachable loopback config, `no profile`; `set_many` writes and saves every value, `missing values` |
 | `rpc_mobile.rs` | `mobile_config`: tun-only config for libbox (no SOCKS/HTTP inbounds, Clash API on), Smart with several configs, error strings, sing-box log goes to `core.log`, `per_app_packages` → `include_package` / `exclude_package` without `process_name` rules, browser site rules (`per_app_domains` by package) → `package_name` rules after `sniff`, an excluded browser with VPN sites leaving `exclude_package`, new setting defaults, `amnezia` kept and every config passes the Mac's `sing-box check` (same extended revision as the phone), `xray_bin` fronts the profile with the Mac's xray, keeps its server out of the tun and `disconnect` stops it, `demand_action` (off, no rules, first match, SSID case, unmatched), `fake_dns` / `mux_enabled` reaching the tun config (Android Advanced page), `runtime` equal to `state.runtime` without the library and following `mark_connected` / `disconnect`, the Clash API secret in `mobile_config` |
+| `rpc_tunnel_dropped.rs` | `tunnel_dropped` streak for Android's auto-reconnect: try at once, then 5/10/20/40 s, give up after 5 with "the tunnel stopped unexpectedly"; a failed first connect and `auto_reconnect` off do not retry; `disconnect` ends the streak; `tunnel_health` with no helpers |
+| `rpc_quality.rs` | `quality` / `quality_reset` / `profile.reliability`: loopback pings to an open and a closed port build 100 % / 0 %; `quality.json` is written; connects and drops count for the running config; `profile not found` |
+| `rpc_clean_ip.rs` | `scan_clean_ips` against a local listener and a local `/cdn-cgi/trace` (`colo=TST`); closed ports and IPs without a trace are left out; bad ranges error; `clean_ip_apply` keeps the CDN domain as SNI and host |
+| `rpc_fragment.rs` | `find_fragment` against a local "filter" that drops a first read holding the whole SNI: baseline fails, a fragment candidate passes, `fragment_apply` stores it; an open server needs none; non-TLS configs and bad values error |
 | `src/zipper.rs` (unit) | in-process `.v2box` zip: round trip with and without password, wrong password, CRC / DOS date, interop with the system `zip` / `unzip` when installed |
 | `rpc_routing_dns.rs` | presets, `toggle_route`, `delete_route`, `import_routes` (replace + flags), export → import round trip, `delete_route_set` guards, `import_hosts`, DNS items (`save_dns_item`, `set_active_dns`, `delete_dns_item`), `save_xray_advanced`, Xray balancers |
 | `rpc_backup_share.rs` | backup rename / export / delete / import / restore, raw payload import, `backup_payload` + `restore_file` (Android cloud folder), `seal` / `unseal`, password `.v2box` round trip, device / allowed-ids / expiry locks, `share_locked` for one profile |
@@ -72,6 +76,8 @@ Unit tests also cover `vault.rs` (seal / open / tamper / lock hash) and `xray_ba
 | `ffi_lock_release.rs` | `update_group` waits on a slow local server while `state` and `set` are called through `v2_call`; they must answer within 1 s (the network wait runs without the core lock). |
 | `ffi_lock_release_clash.rs` | `clash_delay` waits on a slow fake Clash API while `state` is called through `v2_call`; `state` must answer within 1 s; `clash_status` while disconnected and the `missing proxy name` error. |
 | `ffi_lock_release_reload.rs` | `reload_routing` runs a slow `sing-box check` (a wrapper around the bundled binary) while `state` is called through `v2_call`; `state` must answer within 1 s. |
+| `ffi_lock_release_scan.rs` | `scan_clean_ips` waits on a slow local `/cdn-cgi/trace` while `state` answers at once through the C ABI |
+| `ffi_lock_release_fragment.rs` | `find_fragment` waits on a slow local TLS server while `state` answers at once |
 | `ffi_mtu_lock_release.rs` | `optimize_mtu` searches against a slow local target (`tests/common/mtu_server.rs`) while `state` is called through `v2_call`; it must answer within 1 s. |
 
 Fixtures are in `tests/common/e2e.rs`. E2E tests take `serial()` so they never race for ports.
@@ -169,6 +175,7 @@ Write the path you clicked in the PR template.
 
 ```bash
 ./scripts/check-docs.sh       # locales + version copies
+./desktop/scripts/check-deb-deps.sh  # Linux .deb: no hard Depends on packages new Ubuntu/Debian dropped (policykit-1)
 ./scripts/test-swift.sh       # macOS only
 ./scripts/test-e2e.sh         # loopback E2E (real sing-box)
 ./scripts/test-ui.sh          # automated UI screenshots (builds the dev app)
@@ -211,6 +218,35 @@ Manual Android checks on the emulator (loopback, no real configs): run a local s
 - Backup / Logs (Settings → Data): Create backup, Rename, Restore (confirm sheet), Delete; Export library with password `test1234` to Downloads and check it on the Mac with `unzip -P test1234 -l`; Import library with a wrong and then the right password. Connect with log level Info, open Logs: the error tab shows `core.log` with **On disk**, level filter Error keeps only ERROR lines, Clear empties it.
 
 `./scripts/test.sh` is the bar before you request review. GitHub Actions (`.github/workflows/ci.yml`) run docs checks on Ubuntu and Swift tests on macOS; `.github/workflows/android.yml` builds the APKs and runs the Android JVM unit tests (`testReleaseUnitTest`) on pull requests that touch `mobile/android`, `native`, locales or fonts.
+
+---
+
+## Desktop (Windows, Linux)
+
+The Tauri app in `desktop/` has no automated UI test yet (roadmap phase 6). Check the build and the core on those OSes:
+
+```bash
+# Core compiles for the desktop targets (from native/). A Windows check from a Mac needs cargo-xwin
+# (ring's C code needs the MSVC headers); a Linux check needs a Linux C toolchain or runs on Linux CI.
+cargo xwin check -p v2core --target x86_64-pc-windows-msvc
+cargo check -p v2core --target x86_64-unknown-linux-gnu
+cargo test -p v2core --lib desktop_os          # reg.exe / tasklist / ip-route / IP Helper parsers, GNOME + KDE proxy,
+                                               # kill-switch and PowerShell supervisor builders (any OS)
+cargo test -p v2core --lib desktop_helper openvpn_runs_in_singbox   # exe_name, bind_socket_iface, OpenVPN-in-sing-box
+cargo test -p v2core --lib wifi                 # netsh / nmcli / iwgetid Wi-Fi name parsers (On-Demand on desktop)
+
+# The Tauri crate (own Cargo.lock, not in the native/ workspace)
+cd desktop/src-tauri && cargo check            # macOS / Windows / Linux
+cargo test --lib                               # shell: save dialogs (write_text), QR SVG decoded back with rqrr,
+                                               # notifications (notify.rs: drop vs Disconnect, errors once, subscription limits, wake),
+                                               # every_app_icon_decodes (Mac app icons bundled for set_app_icon),
+                                               # only_core_files_are_revealable (reveal_path refuses other paths)
+cargo tauri dev                                # runs the app (macOS works for UI work)
+```
+
+`.github/workflows/desktop.yml` runs `cargo test -p v2core --lib desktop_os` and `cargo tauri build` on `windows-latest` and `ubuntu-22.04` for pull requests that touch `desktop/`, `native/`, locales or fonts, and uploads the bundles. The integration tests in `native/core/tests/` are Unix-only (they use `std::os::unix`), so they do not run on Windows.
+
+Manual checks on a Windows 11 / Ubuntu VM: import a loopback Shadowsocks link (local sing-box server, like the E2E tests), connect in **System proxy** mode → Internet Options (Windows) or GNOME Settings → Network → Proxy shows `127.0.0.1`; disconnect → the old values are back; kill the app while connected and start it again → `recover` restores the proxy. On KDE Plasma, System Settings → Network → Proxy shows the same values (a running Firefox / Chrome picks them up); on Windows an open Edge uses the proxy without a restart (WinINet refresh). Switch to **VPN tunnel**: on Windows without admin one UAC prompt appears (Cancel → `VPN permission was denied`), after Yes a `tun0` Wintun adapter appears (needs `wintun.dll` next to `sing-box.exe`) and disconnect removes it without a second prompt; on Linux the same with the polkit prompt. While connected in TUN mode, ping a config: the result must match the ping with the tunnel off (probes leave through the physical NIC), not ~1 ms. Kill switch on, TUN connected, kill `sing-box` from Task Manager / `sudo kill`: after the restart fails, the internet is blocked but the LAN works; disconnect (or start the app again after a crash, `recover`) lifts the block. Import an `.ovpn` and connect: it runs inside sing-box (extended build). No black console window must flash at any point (Windows). Settings → Language → فارسی mirrors the layout. On Demand: add a rule `Wi-Fi <this network's name> → Disconnect` and `Ethernet → Connect`, then switch networks with the app in the tray: it connects and disconnects within a few seconds. Configs: right-click a row → Show QR, scan it with a phone; Delete a group → Undo brings it back. Notifications: connect, kill `sing-box` with auto-reconnect off → a **Disconnected** notification (none after pressing Disconnect). Reconnect after wake on, connected, sleep the machine for a minute and wake it → the tunnel comes back. Design: put the window at 418 × 716 next to the Mac screenshots from `./scripts/test-ui.sh` (Home, Configs, Speed, Settings, Tools, Network) in English, فارسی and the light theme; Settings → Glassy cards, Connect button size, App icon (the window and tray icon change), Classic slider, Fixed connect button (next to the tab bar, hidden on Home; Home only hides it and the Configs dock), then Reset appearance. Speed → GO → the Mac gauge moves and the download / upload cards light up. Tools → click `config.json` → the file manager selects it.
 
 ---
 

@@ -1039,6 +1039,24 @@ fn parse_wg(rest: &str, name: &str) -> Result<Value, String> {
     Ok(node)
 }
 
+/// `parse_link`'s error for an `http(s)://` address that is a web page, not an HTTP proxy.
+pub const ERR_WEB_ADDRESS: &str = "a web address, not a proxy link";
+
+/// Whether an `http(s)://` link (its user part and what follows the `@`, before `?`) names an
+/// HTTP proxy: no path, and a port or a user. A web address such as `https://github.com/a/b` or
+/// `https://example.com` on the clipboard used to become an "http github.com:80" config.
+fn is_http_proxy_link(user: &str, hostport: &str) -> bool {
+    let (authority, path) = hostport.split_once('/').unwrap_or((hostport, ""));
+    if !path.is_empty() || authority.is_empty() {
+        return false;
+    }
+    let has_port = match authority.rfind(']') {
+        Some(end) => authority[end + 1..].starts_with(':'),
+        None => authority.contains(':'),
+    };
+    has_port || !user.is_empty()
+}
+
 fn parse_userpass(scheme: &str, rest: &str, name: &str) -> Result<Value, String> {
     let protocol = match scheme {
         "socks5" => "socks",
@@ -1047,6 +1065,10 @@ fn parse_userpass(scheme: &str, rest: &str, name: &str) -> Result<Value, String>
     };
     let (user, hostpart) = if let Some((u, h)) = rest.split_once('@') { (u, h) } else { ("", rest) };
     let (hostport, query) = hostpart.split_once('?').unwrap_or((hostpart, ""));
+    if protocol == "http" && !is_http_proxy_link(user, hostport) {
+        return Err(ERR_WEB_ADDRESS.into());
+    }
+    let hostport = hostport.trim_end_matches('/');
     let default_port = if protocol == "ssh" { 22 } else if protocol == "socks" { 1080 } else { 80 };
     let (host, port) = split_host_port(hostport, default_port);
     let q = qs(query);
@@ -2132,6 +2154,23 @@ pub fn parse_clash_yaml(text: &str) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn web_addresses_are_not_http_proxies() {
+        for web in ["https://github.com/user/repo", "https://example.com", "http://example.com/", "https://example.com/page?x=1", "http://example.com:8080/path"] {
+            assert_eq!(parse_link(web).unwrap_err(), ERR_WEB_ADDRESS, "{web}");
+        }
+        assert!(parse_text("Code: https://github.com/user/repo/releases").is_empty());
+        let proxy = parse_link("http://1.2.3.4:8080#Office").unwrap();
+        assert_eq!((proxy["protocol"].as_str(), proxy["address"].as_str(), proxy["port"].as_u64()), (Some("http"), Some("1.2.3.4"), Some(8080)));
+        let proxy = parse_link("https://user:pass@example.com#Auth").unwrap();
+        assert_eq!((proxy["port"].as_u64(), proxy["tls"].as_str(), proxy["username"].as_str()), (Some(80), Some("tls"), Some("user")));
+        assert_eq!(parse_link("http://[2001:db8::1]:3128/").unwrap()["port"], 3128);
+        assert!(parse_link("http://[2001:db8::1]").is_err(), "no port, no user: a web address");
+        // A proxy's own share link still round-trips.
+        let link = build_link(&proxy);
+        assert_eq!(parse_link(&link).unwrap()["address"], "example.com");
+    }
     use super::*;
 
     #[test]

@@ -4,6 +4,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$ROOT/scripts/check-docs.sh"
+"$ROOT/desktop/scripts/check-deb-deps.sh"
 if [[ "$(uname -s)" == "Darwin" ]]; then
   "$ROOT/scripts/test-swift.sh"
 else

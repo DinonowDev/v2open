@@ -491,20 +491,17 @@ fn is_server_reset(reply: &[u8]) -> bool {
 fn udp_socket(addr: std::net::SocketAddr, bind_index: Option<u32>) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::DGRAM, Some(Protocol::UDP))?;
-    #[cfg(target_os = "android")]
-    let _ = bind_index;
-    #[cfg(not(target_os = "android"))]
+    // Pinned to the physical NIC (IP_BOUND_IF / SO_BINDTODEVICE / IP_UNICAST_IF); Android keeps
+    // probes off its VPN with `protect` instead.
     if let (Some(index), false) = (bind_index, addr.ip().is_loopback()) {
-        use std::os::unix::io::AsRawFd;
-        let (level, opt) = if addr.is_ipv4() { (libc::IPPROTO_IP, libc::IP_BOUND_IF) } else { (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF) };
-        let idx = index as libc::c_uint;
-        let rc = unsafe { libc::setsockopt(socket.as_raw_fd(), level, opt, &idx as *const _ as *const libc::c_void, std::mem::size_of::<libc::c_uint>() as libc::socklen_t) };
-        if rc != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        crate::platform::bind_socket_iface(&socket, addr.is_ipv4(), index)?;
     }
-    let any: std::net::SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
-    socket.bind(&any.into())?;
+    // Linux without CAP_NET_RAW may already have bound the NIC's source address.
+    let bound = socket.local_addr().ok().and_then(|a| a.as_socket()).map(|a| a.port() != 0 || !a.ip().is_unspecified()).unwrap_or(false);
+    if !bound {
+        let any: std::net::SocketAddr = if addr.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
+        socket.bind(&any.into())?;
+    }
     Ok(socket.into())
 }
 
@@ -766,7 +763,7 @@ pub fn singbox_client(profile: &Value, tag: &str) -> Result<Value, String> {
         if let Some(v) = arg("tls-cert-profile", 0).filter(|v| matches!(v.as_str(), "legacy" | "preferred" | "insecure" | "suiteb")) {
             tls["certificate_profile"] = json!(v);
         }
-        if let Some(v) = arg("tls-cipher", 0) {
+        if let Some(v) = arg("tls-cipher", 0).and_then(|v| tls_cipher_list(&v)) {
             tls["cipher"] = json!(v);
         }
         if let Some(v) = arg("tls-groups", 0) {
@@ -866,6 +863,45 @@ pub fn singbox_client(profile: &Value, tag: &str) -> Result<Value, String> {
         node["explicit_exit_notify"] = json!(number("explicit-exit-notify", 0).unwrap_or(1));
     }
     Ok(node)
+}
+
+/// TLS 1.2 suites sing-box's OpenVPN client knows, by OpenSSL name, with OpenVPN's own (IANA)
+/// spelling of each. sing-openvpn's `tls_config.go` accepts only the OpenSSL names (or Go's), so a
+/// `.ovpn` with `tls-cipher TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256` failed to start on the phone.
+const TLS_CIPHERS: &[(&str, &str)] = &[
+    ("AES128-SHA", "TLS-RSA-WITH-AES-128-CBC-SHA"),
+    ("AES256-SHA", "TLS-RSA-WITH-AES-256-CBC-SHA"),
+    ("AES128-SHA256", "TLS-RSA-WITH-AES-128-CBC-SHA256"),
+    ("AES128-GCM-SHA256", "TLS-RSA-WITH-AES-128-GCM-SHA256"),
+    ("AES256-GCM-SHA384", "TLS-RSA-WITH-AES-256-GCM-SHA384"),
+    ("ECDHE-ECDSA-AES128-SHA", "TLS-ECDHE-ECDSA-WITH-AES-128-CBC-SHA"),
+    ("ECDHE-ECDSA-AES256-SHA", "TLS-ECDHE-ECDSA-WITH-AES-256-CBC-SHA"),
+    ("ECDHE-RSA-AES128-SHA", "TLS-ECDHE-RSA-WITH-AES-128-CBC-SHA"),
+    ("ECDHE-RSA-AES256-SHA", "TLS-ECDHE-RSA-WITH-AES-256-CBC-SHA"),
+    ("ECDHE-ECDSA-AES128-SHA256", "TLS-ECDHE-ECDSA-WITH-AES-128-CBC-SHA256"),
+    ("ECDHE-RSA-AES128-SHA256", "TLS-ECDHE-RSA-WITH-AES-128-CBC-SHA256"),
+    ("ECDHE-ECDSA-AES128-GCM-SHA256", "TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256"),
+    ("ECDHE-RSA-AES128-GCM-SHA256", "TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256"),
+    ("ECDHE-ECDSA-AES256-GCM-SHA384", "TLS-ECDHE-ECDSA-WITH-AES-256-GCM-SHA384"),
+    ("ECDHE-RSA-AES256-GCM-SHA384", "TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384"),
+    ("ECDHE-ECDSA-CHACHA20-POLY1305", "TLS-ECDHE-ECDSA-WITH-CHACHA20-POLY1305-SHA256"),
+    ("ECDHE-RSA-CHACHA20-POLY1305", "TLS-ECDHE-RSA-WITH-CHACHA20-POLY1305-SHA256"),
+];
+
+/// A `tls-cipher` list as OpenSSL names sing-box accepts: OpenVPN's IANA names (and Go's) are
+/// translated, names it does not know (`DEFAULT`, `!aNULL`, TLS 1.3 suites, …) are left out like
+/// OpenVPN skips them, and nothing left means sing-box's defaults (`None`).
+fn tls_cipher_list(value: &str) -> Option<String> {
+    let mut out: Vec<&str> = Vec::new();
+    for token in value.split(':').map(str::trim).filter(|t| !t.is_empty()) {
+        let wanted = token.replace('_', "-").to_ascii_uppercase();
+        if let Some((openssl, _)) = TLS_CIPHERS.iter().find(|(o, iana)| *o == wanted || *iana == wanted) {
+            if !out.contains(openssl) {
+                out.push(openssl);
+            }
+        }
+    }
+    (!out.is_empty()).then(|| out.join(":"))
 }
 
 #[cfg(test)]
@@ -1058,7 +1094,7 @@ mod tests {
     fn live_udp_probe() {
         let Ok(input) = std::env::var("V2OPEN_OVPN_IN") else { return };
         let node = parse_conf(&std::fs::read_to_string(input).unwrap(), "live").unwrap();
-        let bound = crate::platform::physical_iface().and_then(|n| std::ffi::CString::new(n).ok()).map(|c| unsafe { libc::if_nametoindex(c.as_ptr()) }).filter(|i| *i != 0);
+        let bound = crate::platform::physical_iface().map(|n| crate::platform::iface_index(&n)).filter(|i| *i != 0);
         println!("default route: {:?}", udp_probe_ms(&node, std::time::Duration::from_millis(2500), None));
         let ms = udp_probe_ms(&node, std::time::Duration::from_millis(2500), bound);
         println!("physical interface {bound:?}: {ms:?}");
@@ -1100,5 +1136,17 @@ mod tests {
         std::fs::write(&auth, format!("{}\n{}\n", node["username"].as_str().unwrap(), node["password"].as_str().unwrap())).unwrap();
         let rt = runtime_config(&node, &dialed, Some(&auth)).unwrap();
         std::fs::write(output, rt.config).unwrap();
+    }
+
+    #[test]
+    fn tls_cipher_names_become_ones_the_phone_accepts() {
+        use super::tls_cipher_list;
+        assert_eq!(tls_cipher_list("TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256").as_deref(), Some("ECDHE-ECDSA-AES128-GCM-SHA256"));
+        assert_eq!(
+            tls_cipher_list("TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384:ECDHE-RSA-CHACHA20-POLY1305:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384").as_deref(),
+            Some("ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-CHACHA20-POLY1305")
+        );
+        assert_eq!(tls_cipher_list("DEFAULT:!aNULL:TLS-ECDHE-RSA-WITH-AES-128-CBC-SHA").as_deref(), Some("ECDHE-RSA-AES128-SHA"));
+        assert_eq!(tls_cipher_list("DEFAULT:!EXP"), None, "nothing known: sing-box's defaults, not a start error");
     }
 }

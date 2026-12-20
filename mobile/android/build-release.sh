@@ -8,7 +8,8 @@
 #   V2OPEN_ANDROID_ALLOW_DEBUG=1  sign with the debug key instead (local test builds only)
 #   SKIP_NATIVE=1                 reuse the libv2core / libxray / libbox already built
 #   GRADLE_ARGS='-x lintVitalAnalyzeRelease'  extra Gradle arguments (e.g. where Google Maven is unreachable)
-# Output: V2Open-<version>-build<N>-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk and
+# Output: V2Open-<version>-build<N>-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk,
+# V2Open-<version>-build<N>-android.aab (Google Play; not attached to GitHub Releases) and
 # signing-report-android.txt. The app's update check picks the APK whose name ends in the phone's ABI.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -47,6 +48,13 @@ for abi in arm64-v8a armeabi-v7a x86_64 universal; do
   cp "$src" "$OUT/V2Open-$VERSION-build$BUILD-android-$abi.apk"
 done
 
+# The Play bundle: every ABI in one .aab (Play splits it per device), signed with the same key.
+# shellcheck disable=SC2086
+./gradlew --no-daemon bundleRelease ${GRADLE_ARGS:-}
+AAB="$HERE/app/build/outputs/bundle/release/app-release.aab"
+[[ -f "$AAB" ]] || { echo "build-release: missing $AAB" >&2; exit 1; }
+cp "$AAB" "$OUT/V2Open-$VERSION-build$BUILD-android.aab"
+
 APKSIGNER="$(ls -d "$SDK"/build-tools/*/apksigner | sort -V | tail -1)"
 UNIVERSAL="$OUT/V2Open-$VERSION-build$BUILD-android-universal.apk"
 {
@@ -56,4 +64,4 @@ UNIVERSAL="$OUT/V2Open-$VERSION-build$BUILD-android-universal.apk"
 for apk in "$OUT"/*-android-*.apk; do "$APKSIGNER" verify "$apk"; done
 
 echo "build-release: ok ($OUT)"
-ls -lh "$OUT"/*-android-*.apk
+ls -lh "$OUT"/*-android-*.apk "$OUT"/*-android.aab

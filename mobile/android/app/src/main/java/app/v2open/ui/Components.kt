@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,8 +54,12 @@ import app.v2open.core.ToastTone
 fun Modifier.quietClick(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    // D-pad / keyboard focus (Android TV, a keyboard on a phone): touch never focuses a clickable,
+    // so the ring only shows when moving with keys.
+    val focused by source.collectIsFocusedAsState()
     return this
         .alpha(if (pressed) 0.72f else 1f)
+        .then(if (focused) Modifier.border(2.dp, C.cyan, RoundedCornerShape(10.dp)) else Modifier)
         .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
 }
 

@@ -83,5 +83,46 @@ if n != 1:
 path.write_text(new, encoding="utf-8")
 PY
 
+# Windows / Linux app: tauri.conf.json names the release files and the in-app updater compares it.
+python3 - "$ROOT/desktop/src-tauri" "$VERSION" <<'PY'
+from pathlib import Path
+import re, sys
+root, version = Path(sys.argv[1]), sys.argv[2]
+def patch(name, pattern, repl, count=1):
+    path = root / name
+    text = path.read_text(encoding="utf-8")
+    new, n = re.subn(pattern, repl, text, count=count)
+    if n != count:
+        raise SystemExit(f"bump-version: could not patch desktop/src-tauri/{name}")
+    path.write_text(new, encoding="utf-8")
+patch("tauri.conf.json", r'("version"\s*:\s*")[^"]+(")', rf'\g<1>{version}\g<2>')
+patch("Cargo.toml", r'(?m)^version\s*=\s*"[^"]+"', f'version = "{version}"')
+patch("Cargo.lock", r'(name = "(?:v2core|v2open-desktop)"\nversion = ")[^"]+(")', rf'\g<1>{version}\g<2>', count=2)
+PY
+
+# The core's own lockfile, so `cargo … --locked` keeps working after a bump.
+python3 - "$ROOT/native/Cargo.lock" "$VERSION" <<'PY'
+from pathlib import Path
+import re, sys
+path, version = Path(sys.argv[1]), sys.argv[2]
+text = path.read_text(encoding="utf-8")
+new, n = re.subn(r'(name = "v2core"\nversion = ")[^"]+(")', rf'\g<1>{version}\g<2>', text, count=1)
+if n != 1:
+    raise SystemExit("bump-version: could not patch native/Cargo.lock")
+path.write_text(new, encoding="utf-8")
+PY
+
+# README download links (Windows / Linux tables) point at this release's files.
+for readme in "$ROOT/README.md" "$ROOT/README.fa.md"; do
+  python3 - "$readme" "$VERSION" <<'PY'
+from pathlib import Path
+import re, sys
+path, version = Path(sys.argv[1]), sys.argv[2]
+text = path.read_text(encoding="utf-8")
+new = re.sub(r'/releases/download/v\d+\.\d+\.\d+/V2Open-\d+\.\d+\.\d+-', f'/releases/download/v{version}/V2Open-{version}-', text)
+path.write_text(new, encoding="utf-8")
+PY
+done
+
 echo "bump-version: set $VERSION (build $BUILD)"
 "$ROOT/scripts/check-version.sh"

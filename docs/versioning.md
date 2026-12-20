@@ -46,6 +46,7 @@ Version-bearing commits live on `release/x.y.z` or `hotfix/x.y.z` (or inside a f
 | `native/core/Cargo.toml` | `package.version` (marketing version only) |
 | `README.md` | `**Current version**` row |
 | `README.fa.md` | `**نسخه فعلی**` row |
+| `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml` (+ its `Cargo.lock`) | `version` (Windows / Linux release file names and update check) |
 
 `CHANGELOG.md` must have a `[x.y.z]` section **before** the tag is pushed (see [release.md](release.md)).
 

@@ -420,3 +420,11 @@ html[data-glassy="1"] .tool-tile { background: color-mix(in srgb, var(--card-ele
 html[dir="rtl"] [dir="auto"]:not(input):not(textarea), html[dir="rtl"] .meta[dir="ltr"] { text-align: right; }
 html[dir="rtl"] .sel-card [dir="auto"], html[dir="rtl"] .sel-card .meta[dir="ltr"] { text-align: left; }
 .sel-card .sel-left, .sel-card .sel-meta { text-align: left !important; }
+
+/* Speed page fits the window like SpeedTestView: fixed height, the gauge takes the room that is left
+   (150–220 pt; 172 pt while the GO button shows), 8 pt spacers around it. */
+.speed-page { height: calc(100vh - 48px - 106px); min-height: 0; }
+.speed-page .grow-space { flex: 0 0 8px; min-height: 8px; }
+.sp-gauge { flex: 1 1 0; min-height: 0; justify-content: center; }
+.sp-chart { flex: 1 1 auto; height: auto; min-height: 150px; max-height: 220px; }
+.sp-chart:has(.sp-go) { min-height: 172px; }

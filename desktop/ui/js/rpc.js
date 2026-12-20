@@ -124,7 +124,12 @@ function mock(method, args) {
   switch (method) {
     case "state": return ok(s);
     case "runtime": case "tick":
-      if (s.runtime.connected) { s.runtime.download_speed = Math.round(Math.random() * 3e6); s.runtime.upload_speed = Math.round(Math.random() * 4e5); }
+      if (s.runtime.connected) {
+        s.runtime.download_speed = Math.round(Math.random() * 3e6); s.runtime.upload_speed = Math.round(Math.random() * 4e5);
+        s.runtime.download_total = (s.runtime.download_total || 184e6) + s.runtime.download_speed;
+        s.runtime.upload_total = (s.runtime.upload_total || 21e6) + s.runtime.upload_speed;
+        s.runtime.memory = 38e6;
+      }
       return ok(method === "tick" ? s : s.runtime);
     case "traffic": return ok(s.runtime);
     case "set": s.settings[args.key] = args.value; return ok(s);

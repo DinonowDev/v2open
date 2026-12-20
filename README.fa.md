@@ -1,12 +1,12 @@
 # V2Open
 
-کلاینت محلی VPN / پروکسی برای **macOS** و **اندروید**. کانفیگ‌ها، مسیرها، DNS و پشتیبان‌ها روی همین دستگاه می‌مانند مگر خودتان خروجی بگیرید یا همگام‌سازی iCloud (مک) یا پوشهٔ ابری (اندروید) را روشن کنید.
+کلاینت محلی VPN / پروکسی برای **macOS**، **اندروید**، **ویندوز** و **لینوکس**. کانفیگ‌ها، مسیرها، DNS و پشتیبان‌ها روی همین دستگاه می‌مانند مگر خودتان خروجی بگیرید یا همگام‌سازی iCloud (مک) یا پوشهٔ ابری (اندروید) را روشن کنید.
 
-V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما را اداره نمی‌کند. اپ هسته‌های [sing-box](https://github.com/SagerNet/sing-box) یا [Xray](https://github.com/XTLS/Xray-core) را روی دستگاه شما اجرا می‌کند. هر دو اپ از یک هستهٔ Rust استفاده می‌کنند، پس کانفیگ، روتینگ و پشتیبان روی هر دو یکسان کار می‌کند.
+V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما را اداره نمی‌کند. اپ هسته‌های [sing-box](https://github.com/SagerNet/sing-box) یا [Xray](https://github.com/XTLS/Xray-core) را روی دستگاه شما اجرا می‌کند. همهٔ اپ‌ها از یک هستهٔ Rust استفاده می‌کنند، پس کانفیگ، روتینگ و پشتیبان همه‌جا یکسان کار می‌کند، و اپ ویندوز و لینوکس همان طراحی اپ مک را دارد.
 
 <p align="center">
   <a href="https://github.com/DinonowDev/v2open/releases/latest">
-    <img src="docs/screenshots/download-cta-fa.png" alt="دانلود V2Open برای macOS و اندروید — آخرین نسخه در GitHub" width="640">
+    <img src="docs/screenshots/download-cta-fa.png" alt="دانلود V2Open برای macOS، اندروید، ویندوز و لینوکس — آخرین نسخه در GitHub" width="640">
   </a>
 </p>
 
@@ -14,6 +14,10 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
   <a href="#macos"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=macOS&style=for-the-badge&color=0891b2&logo=apple&logoColor=white" alt="دانلود برای macOS"></a>
   &nbsp;
   <a href="#اندروید"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Android&style=for-the-badge&color=16a34a&logo=android&logoColor=white" alt="دانلود برای اندروید"></a>
+  &nbsp;
+  <a href="#ویندوز"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Windows&style=for-the-badge&color=2563eb&logo=windows&logoColor=white" alt="دانلود برای ویندوز"></a>
+  &nbsp;
+  <a href="#لینوکس"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Linux&style=for-the-badge&color=d97706&logo=linux&logoColor=white" alt="دانلود برای لینوکس"></a>
   &nbsp;
   <a href="https://github.com/DinonowDev/v2open/releases"><img src="https://img.shields.io/github/downloads/DinonowDev/v2open/total?label=دانلودها&style=for-the-badge&color=334155&logo=github" alt="تعداد دانلود"></a>
   &nbsp;
@@ -24,7 +28,7 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 ## دانلود
 
-**[→ دریافت آخرین نسخه (zip مک و APK اندروید)](https://github.com/DinonowDev/v2open/releases/latest)**
+**[→ دریافت آخرین نسخه (zip مک، APK اندروید، نصب‌کنندهٔ ویندوز، AppImage و deb لینوکس)](https://github.com/DinonowDev/v2open/releases/latest)**
 
 ### macOS
 
@@ -46,16 +50,39 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 نیاز به اندروید ۸ (API 26) یا بالاتر. نسخه‌های بعدی روی همین اپ نصب می‌شوند (کلید امضای یکسان) و خود اپ از GitHub Releases نسخهٔ جدید و APK مناسب گوشی را پیدا می‌کند. سورس و بیلد: [mobile/android/README.md](mobile/android/README.md).
 
+### ویندوز
+
+| | x64 (بیشتر کامپیوترها) | ARM64 (Snapdragon / Copilot+) |
+| --- | --- | --- |
+| نصب‌کننده | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-x64-setup.exe) | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-arm64-setup.exe) |
+| MSI (نصب سازمانی) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-x64.msi) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-arm64.msi) |
+
+1. نصب‌کننده را دانلود و اجرا کنید. ویندوز ۱۰ (21H2 به بعد) یا ۱۱؛ WebView2 روی این نسخه‌ها از قبل هست.
+2. اگر SmartScreen گفت «Windows protected your PC»، آن بیلد هنوز امضای کد ندارد: **More info → Run anyway**.
+3. V2Open را از منوی Start باز کنید، کانفیگ وارد کنید و **اتصال** را بزنید. **پروکسی سیستم** چیز دیگری نمی‌خواهد؛ **تونل VPN** در هر اتصال یک بار دسترسی ادمین می‌خواهد (UAC). با بستن پنجره، V2Open در tray می‌ماند.
+
+### لینوکس
+
+| | x64 | ARM64 |
+| --- | --- | --- |
+| AppImage (هر توزیعی) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.AppImage) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-arm64.AppImage) |
+| دبیان / اوبونتو | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.deb) | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-arm64.deb) |
+
+- AppImage: `chmod +x V2Open-*.AppImage` و بعد اجرایش کنید.
+- دبیان / اوبونتو (اوبونتو 22.04 به بعد، دبیان ۱۲ به بعد): `sudo apt install ./V2Open-*.deb` و بعد V2Open را از منوی برنامه‌ها باز کنید.
+
+پروکسی سیستم روی GNOME و KDE Plasma کار می‌کند؛ تونل VPN در هر اتصال یک بار رمز شما را می‌خواهد (polkit). اپ خودش از GitHub Releases نسخهٔ جدید و فایل مناسب سیستم را پیدا می‌کند. وضعیت و محدودیت‌ها: [desktop/README.md](desktop/README.md).
+
 ### نسخهٔ آزمایشی
 
-هر push روی `production` هر دو پلتفرم را در [Actions](https://github.com/DinonowDev/v2open/actions) می‌سازد: **`V2Open-macos-arm64`** و **`V2Open-macos-x86_64`** ([CI](https://github.com/DinonowDev/v2open/actions/workflows/ci.yml)) و **`V2Open-android`** با چهار APK ([Android](https://github.com/DinonowDev/v2open/actions/workflows/android.yml)). artifactها ۱۴ روز می‌مانند و برای دانلود باید وارد GitHub شده باشید.
+هر push روی `production` همهٔ پلتفرم‌ها را در [Actions](https://github.com/DinonowDev/v2open/actions) می‌سازد: **`V2Open-macos-arm64`** و **`V2Open-macos-x86_64`** ([CI](https://github.com/DinonowDev/v2open/actions/workflows/ci.yml))، **`V2Open-android`** با چهار APK ([Android](https://github.com/DinonowDev/v2open/actions/workflows/android.yml))، و **`V2Open-windows-x64`**، **`V2Open-windows-arm64`**، **`V2Open-linux-x64`** و **`V2Open-linux-arm64`** ([Desktop](https://github.com/DinonowDev/v2open/actions/workflows/desktop.yml)). artifactها ۱۴ روز می‌مانند و برای دانلود باید وارد GitHub شده باشید.
 
 سند انگلیسی: [README.md](README.md)
 
 | | |
 | --- | --- |
-| **نسخه فعلی** | `1.9.0` (بیلد `17`) — فایل [`VERSION`](VERSION) |
-| **پلتفرم** | macOS ۱۳ به بالا (Apple Silicon و Intel) · اندروید ۸ به بالا (arm64، armv7، x86_64) |
+| **نسخه فعلی** | `1.10.0` (بیلد `18`) — فایل [`VERSION`](VERSION) |
+| **پلتفرم** | macOS ۱۳ به بالا (Apple Silicon و Intel) · اندروید ۸ به بالا (arm64، armv7، x86_64) · ویندوز ۱۰ و ۱۱ و لینوکس (x64 و ARM64) |
 | **منبع** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
 | **توسعه‌دهنده** | امیرحسین رضایی |
 | **مشارکت** | [CONTRIBUTING.fa.md](CONTRIBUTING.fa.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -82,6 +109,14 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 | --- | --- | --- | --- |
 | ![اندروید — صفحهٔ اصلی](docs/screenshots/android-home.png) | ![اندروید — کانفیگ‌ها](docs/screenshots/android-configs.png) | ![اندروید — تست سرعت](docs/screenshots/android-speed.png) | ![اندروید — تنظیمات](docs/screenshots/android-settings.png) |
 
+### ویندوز و لینوکس
+
+همان طراحی اپ مک، با همان تب‌ها، صفحه‌ها و گزینه‌های ظاهری.
+
+| صفحهٔ اصلی | کانفیگ‌ها | تست سرعت | تنظیمات |
+| --- | --- | --- | --- |
+| ![ویندوز و لینوکس — صفحهٔ اصلی، متصل](docs/screenshots/desktop-home.png) | ![ویندوز و لینوکس — کانفیگ‌ها](docs/screenshots/desktop-configs.png) | ![ویندوز و لینوکس — تست سرعت](docs/screenshots/desktop-speed.png) | ![ویندوز و لینوکس — تنظیمات](docs/screenshots/desktop-settings.png) |
+
 ---
 
 ## قابلیت‌ها
@@ -96,6 +131,8 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 - آیکن نوار منو برای اتصال، قطع و عوض کردن سرور، حتی وقتی پنجره بسته است
 - بررسی نسخهٔ جدید از GitHub Releases و نصب از داخل اپ
 - اندروید: همان کانفیگ‌ها، روتینگ، DNS، WARP، Xray و پشتیبان مک، به‌علاوهٔ VPN per-app، کاشی Quick Settings، ویجت صفحهٔ اصلی، میان‌برهای آیکن، Always-on VPN، اجرا با روشن شدن گوشی و اکشن‌های اتوماسیون (Tasker، MacroDroid)
+- ویندوز و لینوکس: همان صفحه‌ها و طراحی مک (خانه، کانفیگ‌ها، سرعت، تنظیمات، ابزارها، روتینگ، DNS، WARP، On Demand، لاگ، عیب‌یابی، پشتیبان)، پروکسی سیستم روی ویندوز، GNOME و KDE، تونل VPN با یک تأیید UAC / polkit در هر اتصال، kill switch، منوی tray، اجرا با ورود به سیستم، اعلان‌ها و به‌روزرسانی از GitHub Releases. وضعیت هر صفحه: [desktop/README.md](desktop/README.md)
+- گزینه‌های ظاهری روی همهٔ پلتفرم‌ها: تم روشن، تیره و سیستم، کارت شیشه‌ای، اندازهٔ دکمهٔ اتصال، آیکون برنامه، اسلایدر کلاسیک اتصال و دکمهٔ ثابت اتصال
 - ده زبان رابط از جمله فارسی
 
 مسئولیت کانفیگ‌هایی که وارد می‌کنید و رعایت قوانین کشورتان با شماست.

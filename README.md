@@ -1,12 +1,12 @@
 # V2Open
 
-Local VPN / proxy client for **macOS** and **Android**, with a **Windows and Linux** app in early development ([desktop/](desktop/README.md)). Configs, routes, DNS items, and backups stay on your device unless you export them or turn on optional iCloud sync (Mac) or a cloud folder (Android).
+Local VPN / proxy client for **macOS**, **Android**, **Windows** and **Linux**. Configs, routes, DNS items, and backups stay on your device unless you export them or turn on optional iCloud sync (Mac) or a cloud folder (Android).
 
-V2Open is **not** a VPN service. It does not sell bandwidth and does not operate the servers in your configs. It runs [sing-box](https://github.com/SagerNet/sing-box) or [Xray](https://github.com/XTLS/Xray-core) on your device and lets you manage a local catalog of share links, subscriptions, and routing rules. Both apps share the same Rust core, so configs, routing and backups work the same on both.
+V2Open is **not** a VPN service. It does not sell bandwidth and does not operate the servers in your configs. It runs [sing-box](https://github.com/SagerNet/sing-box) or [Xray](https://github.com/XTLS/Xray-core) on your device and lets you manage a local catalog of share links, subscriptions, and routing rules. Every app shares the same Rust core, so configs, routing and backups work the same everywhere, and the Windows and Linux app has the same design as the Mac app.
 
 <p align="center">
   <a href="https://github.com/DinonowDev/v2open/releases/latest">
-    <img src="docs/screenshots/download-cta.png" alt="Download V2Open for macOS and Android — latest release on GitHub" width="640">
+    <img src="docs/screenshots/download-cta.png" alt="Download V2Open for macOS, Android, Windows and Linux — latest release on GitHub" width="640">
   </a>
 </p>
 
@@ -14,6 +14,10 @@ V2Open is **not** a VPN service. It does not sell bandwidth and does not operate
   <a href="#macos"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=macOS&style=for-the-badge&color=0891b2&logo=apple&logoColor=white" alt="Download for macOS"></a>
   &nbsp;
   <a href="#android"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Android&style=for-the-badge&color=16a34a&logo=android&logoColor=white" alt="Download for Android"></a>
+  &nbsp;
+  <a href="#windows"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Windows&style=for-the-badge&color=2563eb&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  &nbsp;
+  <a href="#linux"><img src="https://img.shields.io/github/v/release/DinonowDev/v2open?label=Linux&style=for-the-badge&color=d97706&logo=linux&logoColor=white" alt="Download for Linux"></a>
   &nbsp;
   <a href="https://github.com/DinonowDev/v2open/releases"><img src="https://img.shields.io/github/downloads/DinonowDev/v2open/total?label=Downloads&style=for-the-badge&color=334155&logo=github" alt="Total downloads"></a>
   &nbsp;
@@ -24,7 +28,7 @@ V2Open is **not** a VPN service. It does not sell bandwidth and does not operate
 
 ## Download
 
-**[→ Get the latest release (macOS zip and Android APK)](https://github.com/DinonowDev/v2open/releases/latest)**
+**[→ Get the latest release (macOS zip, Android APK, Windows installer, Linux AppImage and .deb)](https://github.com/DinonowDev/v2open/releases/latest)**
 
 ### macOS
 
@@ -46,17 +50,40 @@ V2Open is **not** a VPN service. It does not sell bandwidth and does not operate
 
 Needs Android 8.0 (API 26) or later. Later updates install over the old app (same signing key); the app checks GitHub Releases and downloads the right APK for your phone. Source and build steps: [mobile/android/README.md](mobile/android/README.md).
 
+### Windows
+
+| | x64 (most PCs) | ARM64 (Snapdragon / Copilot+ PCs) |
+| --- | --- | --- |
+| Installer | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-x64-setup.exe) | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-arm64-setup.exe) |
+| MSI (managed installs) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-x64.msi) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-arm64.msi) |
+
+1. Download the installer and run it. Windows 10 (21H2+) or 11; WebView2 is already on those.
+2. If SmartScreen says "Windows protected your PC", that build is not code-signed yet: **More info → Run anyway**.
+3. Open V2Open from the Start menu, import a config and press **Connect**. **System proxy** needs nothing else; **VPN tunnel** asks for administrator rights once per connect (UAC). V2Open keeps running in the tray when you close the window.
+
+### Linux
+
+| | x64 | ARM64 |
+| --- | --- | --- |
+| AppImage (any distribution) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.AppImage) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-arm64.AppImage) |
+| Debian / Ubuntu | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.deb) | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-arm64.deb) |
+
+- AppImage: `chmod +x V2Open-*.AppImage` and run it.
+- Debian / Ubuntu (22.04+, Debian 12+): `sudo apt install ./V2Open-*.deb`, then start V2Open from the app menu.
+
+System proxy works on GNOME and KDE Plasma; VPN tunnel asks for your password once per connect (polkit). The app checks GitHub Releases for updates and downloads the right file for your system. Status and limits: [desktop/README.md](desktop/README.md).
+
 ### Pre-release builds
 
-Every push to `production` builds both platforms on [Actions](https://github.com/DinonowDev/v2open/actions): **`V2Open-macos-arm64`** and **`V2Open-macos-x86_64`** ([CI](https://github.com/DinonowDev/v2open/actions/workflows/ci.yml)), and **`V2Open-android`** with the four APKs ([Android](https://github.com/DinonowDev/v2open/actions/workflows/android.yml)). Artifacts are kept 14 days and need a GitHub login to download. Maintainers: [docs/release.md](docs/release.md).
+Every push to `production` builds every platform on [Actions](https://github.com/DinonowDev/v2open/actions): **`V2Open-macos-arm64`** and **`V2Open-macos-x86_64`** ([CI](https://github.com/DinonowDev/v2open/actions/workflows/ci.yml)), **`V2Open-android`** with the four APKs ([Android](https://github.com/DinonowDev/v2open/actions/workflows/android.yml)), and **`V2Open-windows-x64`**, **`V2Open-windows-arm64`**, **`V2Open-linux-x64`**, **`V2Open-linux-arm64`** ([Desktop](https://github.com/DinonowDev/v2open/actions/workflows/desktop.yml)). Artifacts are kept 14 days and need a GitHub login to download. Maintainers: [docs/release.md](docs/release.md).
 
 Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
-| **Current version** | `1.9.0` (build `17`) — see [`VERSION`](VERSION) |
-| **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) · Windows 10/11 and Linux x64 (Tauri, first milestone: [desktop/README.md](desktop/README.md)) |
-| **UI** | SwiftUI desktop client · Jetpack Compose Android app · Tauri 2 + plain HTML/JS on Windows and Linux |
+| **Current version** | `1.10.0` (build `18`) — see [`VERSION`](VERSION) |
+| **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) · Windows 10/11 and Linux (x64 and ARM64: [desktop/README.md](desktop/README.md)) |
+| **UI** | SwiftUI on macOS · Jetpack Compose on Android · Tauri 2 + plain HTML/JS on Windows and Linux (the Mac design) |
 | **Core** | Rust `v2core` static library |
 | **Engines** | Bundled `sing-box` and `xray` (Android: sing-box `libbox` + `libxray`) |
 | **Source** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
@@ -86,6 +113,14 @@ Persian overview: [README.fa.md](README.fa.md)
 | --- | --- | --- | --- |
 | ![Android Home — connect, live speeds, Smart Connect](docs/screenshots/android-home.png) | ![Android Configs — groups, ping, share](docs/screenshots/android-configs.png) | ![Android Speed test](docs/screenshots/android-speed.png) | ![Android Settings](docs/screenshots/android-settings.png) |
 
+### Windows and Linux
+
+The same design as the Mac app, with the same tabs, pages and appearance options.
+
+| Home | Configs | Speed | Settings |
+| --- | --- | --- | --- |
+| ![Windows and Linux Home — connected, live speeds](docs/screenshots/desktop-home.png) | ![Windows and Linux Configs — groups, ping, connect dock](docs/screenshots/desktop-configs.png) | ![Windows and Linux Speed test — gauge, exit IP](docs/screenshots/desktop-speed.png) | ![Windows and Linux Settings](docs/screenshots/desktop-settings.png) |
+
 ---
 
 ## What it does
@@ -100,6 +135,8 @@ Persian overview: [README.fa.md](README.fa.md)
 - Menu bar icon to connect, disconnect, and switch servers without keeping the window open.
 - Update check against GitHub Releases, with download and install inside the app.
 - Android: the same configs, routing, DNS, WARP, Xray and backups as the Mac, plus per-app VPN, Quick Settings tile, home-screen widget, launcher shortcuts, always-on VPN, start on boot and automation intents (Tasker, MacroDroid). Status per screen: [mobile/android/README.md](mobile/android/README.md).
+- Windows and Linux: the Mac's screens and design (Home, Configs, Speed, Settings, Tools, routing, DNS, WARP, On Demand, logs, diagnostics, backups), system proxy on Windows, GNOME and KDE, VPN tunnel with one UAC / polkit prompt per connect, kill switch, tray menu, start at login, notifications, and updates from GitHub Releases. Status per screen: [desktop/README.md](desktop/README.md).
+- Appearance options on every platform: light, dark and system themes, glassy cards, connect button size, app icon, classic slide-to-connect and a fixed connect button.
 - Ten UI languages: English, فارسی, العربية, Indonesia, Русский, Türkçe, Українська, Tiếng Việt, 中文, 简体中文.
 
 You are responsible for the configs you import and for complying with the laws of your country. See in-app Terms and Privacy under **Settings → About**.

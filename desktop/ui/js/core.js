@@ -118,6 +118,17 @@ const path = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const icons = {
   power: path('<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>'),
   ping: path('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
+  hash: path('<path d="M9 4L7 20M17 4l-2 16M4 9h16M3 15h16"/>'),
+  history: path('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>'),
+  chevronDown: path('<path d="M6 9l6 6 6-6"/>'),
+  flag: path('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  network: path('<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>'),
+  chip: path('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>'),
+  lines: path('<path d="M4 6h16M4 10h11M4 14h16M4 18h9"/>'),
+  contrast: path('<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>'),
+  circle: path('<circle cx="12" cy="12" r="8"/>'),
+  appicon: path('<rect x="4" y="4" width="16" height="16" rx="4"/>'),
+  clock: path('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   refresh: path('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
   trash: path('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/>'),
   back: path('<path d="M15 5l-7 7 7 7"/>'),
@@ -157,6 +168,11 @@ export function subHeader(title, trailing = "") {
   </div>`;
 }
 
+/** A tab's header (Mac `PageHeader`): big title, optional trailing controls. */
+export function pageTitle(title, trailing = "") {
+  return `<div class="page-header row-head"><h1 class="title">${esc(title)}</h1>${trailing ? `<div class="trail">${trailing}</div>` : ""}</div>`;
+}
+
 export const sectionTitle = text => `<div class="section-title">${esc(text)}</div>`;
 
 /** A switch row bound to a core setting (`data-setting`). */
@@ -181,9 +197,14 @@ export function selectEl(id, value, options, attrs = "") {
 }
 
 /** A select row bound to a core setting (`data-setting-select`). */
-export function selectRow(key, title, options, fallback) {
-  const value = setting(key, fallback);
-  return `<div class="row"><div class="label">${esc(title)}</div>${selectEl(`sel-${key}`, value, options, `data-setting-select="${esc(key)}"`)}</div>`;
+export function selectRow(key, title, options, fallback, icon = "") {
+  return softSelectRow(`sel-${key}`, title, setting(key, fallback), options, icon, `data-setting-select="${esc(key)}"`);
+}
+
+/** Mac `SettingsSelectRow`: small label above a full-width field-style dropdown with an icon. */
+export function softSelectRow(id, title, value, options, icon = "", attrs = "") {
+  return `<div class="row select-row"><div class="select-label">${esc(title)}</div>
+    <div class="soft-select ${icon ? "has-icon" : ""}">${icon ? `<span class="ss-icon">${icon}</span>` : ""}${selectEl(id, value, options, attrs)}<span class="ss-chev">${icons.chevronDown}</span></div></div>`;
 }
 
 export function navRow(page, title, icon, value = "", params = null) {
@@ -223,8 +244,9 @@ const $sheet = document.getElementById("sheet");
 /**
  * Shows a sheet. `fields`: [{id, label, value, placeholder, secure, multiline, latin}];
  * `actions`: [{id, label, primary, danger}]. Resolves to {action, values} or null when dismissed.
+ * `onReady(root)` wires custom controls in `body`; they call `root.close({action})`.
  */
-export function sheet({ title, subtitle = "", fields = [], actions = [], body = "", stack = false }) {
+export function sheet({ title, subtitle = "", fields = [], actions = [], body = "", stack = false, onReady = null }) {
   return new Promise(resolve => {
     const fieldHtml = fields.map(f => f.secure
       ? `<label class="field"><span class="field-label">${esc(f.label || "")}</span><input id="sf-${esc(f.id)}" type="password" value="${esc(f.value || "")}" placeholder="${esc(f.placeholder || "")}" dir="ltr"></label>`
@@ -254,6 +276,8 @@ export function sheet({ title, subtitle = "", fields = [], actions = [], body = 
     document.addEventListener("keydown", onKey, true);
     $sheet.querySelectorAll("[data-dismiss]").forEach(el => { el.onclick = () => close(null); });
     $sheet.querySelectorAll("[data-action]").forEach(el => { el.onclick = () => close({ action: el.dataset.action, values: values() }); });
+    // `onReady(root)`: wire custom controls in `body`; `root.close({action})` resolves the sheet.
+    if (onReady) { $sheet.close = close; onReady($sheet); }
     const first = $sheet.querySelector("input, textarea");
     if (first) first.focus(); else $sheet.querySelector("[data-action]")?.focus();
   });

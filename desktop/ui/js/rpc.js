@@ -103,15 +103,24 @@ const mockState = {
     { id: "r3", remark: "Google via proxy", behavior: "proxy", domains: ["geosite:google"], ips: [], enabled: false, port: "", network: "", protocol: "" },
   ],
   route_sets: [{ id: "rs1", name: "Default", rule_count: 3 }, { id: "rs2", name: "Travel", rule_count: 1 }],
-  runtime: { connected: false, phase: "idle", upload_speed: 0, download_speed: 0, connected_at: 0, profile_name: "", error: "" },
+  runtime: { connected: false, phase: "idle", upload_speed: 0, download_speed: 0, connected_at: 0, profile_name: "", error: "", network: "ethernet", config_path: "/home/user/.local/share/V2Open/config.json", log_path: "/home/user/.local/share/V2Open/core.log" },
 };
 let mockSpeed = null;
+
+// Page modules add their own mock answers (browser preview only): `registerMock((method, args,
+// state) => reply | undefined)`. The first handler that answers wins, before the built-in cases.
+const extraMocks = [];
+export function registerMock(handler) { extraMocks.push(handler); }
 
 function ok(data) { return { ok: true, data }; }
 function profileById(id) { return mockState.groups.flatMap(g => g.profiles).find(p => p.id === id); }
 
 function mock(method, args) {
   const s = mockState;
+  for (const handler of extraMocks) {
+    const reply = handler(method, args, s);
+    if (reply !== undefined) return reply;
+  }
   switch (method) {
     case "state": return ok(s);
     case "runtime": case "tick":
@@ -183,6 +192,14 @@ function mockNative(command, args) {
     case "autostart_set": mockAutostart = Boolean(args.on); return mockAutostart;
     case "set_tray_labels": return null;
     case "pick_file": return null;
+    case "save_file": return null;
+    case "save_text_file": {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([args.text], { type: "text/plain" }));
+      a.download = args.name;
+      a.click();
+      return args.name;
+    }
     case "check_update":
       return { current: "1.9.0 (17)", latest: "1.10.0", newer: new URLSearchParams(location.search).has("update"), notes: "", page: "https://github.com/DinonowDev/v2open/releases/latest", asset_name: "V2Open-1.10.0-linux-x64.AppImage", asset_url: "https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.AppImage", sha256: "" };
     case "download_update": throw new Error("update download failed");

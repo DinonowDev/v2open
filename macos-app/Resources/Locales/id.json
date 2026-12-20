@@ -840,5 +840,7 @@
   "startAtLoginHint": "Buka V2Open saat Anda masuk ke komputer ini",
   "startMinimized": "Mulai diminimalkan ke baki",
   "startMinimizedHint": "Saat mulai hanya ikon baki yang tampil; menutup jendela juga menjaga V2Open di baki",
-  "updateNoBuild": "Rilis ini tidak punya build untuk sistem ini"
+  "updateNoBuild": "Rilis ini tidak punya build untuk sistem ini",
+  "onDemandExplainerDesktop": "On-Demand menyambungkan, memutus, atau membiarkan VPN saat jaringan komputer ini berubah (Wi-Fi, Ethernet), selama V2Open berjalan (juga di tray).",
+  "ovpnFileHintDesktop": "Impor file .ovpn; menyambung meminta hak administrator"
 }

@@ -19,12 +19,13 @@ pub fn status() -> NetStatus {
     if cfg!(target_os = "android") {
         return NetStatus::default();
     }
-    // Windows / desktop Linux: only the default-route interface for now (no Wi-Fi SSID).
+    // Windows / desktop Linux: the default-route interface, plus the SSID when it is Wi-Fi.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
         let phys = crate::desktop_os::physical().unwrap_or_default();
         let kind = if phys.kind.is_empty() { "other".to_string() } else { phys.kind };
-        return NetStatus { has_wifi: kind == "wifi", has_ethernet: kind == "ethernet", kind, iface: phys.name, ..NetStatus::default() };
+        let ssid = if kind == "wifi" { crate::wifi::ssid() } else { String::new() };
+        return NetStatus { has_wifi: kind == "wifi", has_ethernet: kind == "ethernet", kind, ssid, iface: phys.name, ..NetStatus::default() };
     }
     #[allow(unreachable_code)]
     mac_status()

@@ -22,6 +22,10 @@ pub async fn pick_file(app: AppHandle, kind: String) -> Option<String> {
         let mut dialog = app.dialog().file();
         if kind == "image" {
             dialog = dialog.add_filter("Images", IMAGE_EXTS);
+        } else if kind == "backup" {
+            dialog = dialog.add_filter("V2Open backup", &["json"]).add_filter("All files", &["*"]);
+        } else if kind == "geo" {
+            dialog = dialog.add_filter("Geo assets", &["db", "dat", "srs", "json"]).add_filter("All files", &["*"]);
         } else {
             dialog = dialog
                 .add_filter("Configs", &["npvt", "npvs", "ovpn", "conf", "v2box", "v2open", "txt", "json", "yaml", "yml", "zip"])
@@ -32,6 +36,82 @@ pub async fn pick_file(app: AppHandle, kind: String) -> Option<String> {
     .await
     .ok()
     .flatten()
+}
+
+/// `save_file(name)`: the OS save dialog, suggesting `name`; the chosen path, or `None` when the
+/// user cancelled. The UI then passes the path to a core RPC that writes it (`export_backup`, …).
+#[tauri::command]
+pub async fn save_file(app: AppHandle, name: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file().set_file_name(&name);
+        if let Some(ext) = Path::new(&name).extension().and_then(|e| e.to_str()) {
+            dialog = dialog.add_filter(ext.to_uppercase(), &[ext]);
+        }
+        dialog.blocking_save_file().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Files Tools may show in the file manager (Mac `ToolsView.pathRow`): only the core's own
+/// `config.json` and `core.log`, never an arbitrary path from the page.
+pub fn revealable(path: &str) -> bool {
+    let p = Path::new(path);
+    p.is_absolute() && matches!(p.file_name().and_then(|n| n.to_str()), Some("config.json" | "core.log"))
+}
+
+/// `reveal_path(path)`: selects `config.json` / `core.log` in the file manager, or opens its folder
+/// when the file is not written yet. Error: `bad path`, or `could not open the folder`.
+#[tauri::command]
+pub fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !revealable(&path) {
+        return Err("bad path".into());
+    }
+    let p = Path::new(&path);
+    let done = if p.exists() {
+        app.opener().reveal_item_in_dir(p)
+    } else {
+        app.opener().open_path(p.parent().unwrap_or(p).display().to_string(), None::<&str>)
+    };
+    done.map_err(|_| "could not open the folder".to_string())
+}
+
+/// `save_text_file(name, text)`: asks where to save, then writes `text` there. Returns the path, or
+/// `None` when the user cancelled. Error: the OS error text when the write fails.
+#[tauri::command]
+pub async fn save_text_file(app: AppHandle, name: String, text: String) -> Result<Option<String>, String> {
+    let Some(path) = save_file(app, name).await else { return Ok(None) };
+    write_text(Path::new(&path), &text)?;
+    Ok(Some(path))
+}
+
+fn write_text(path: &Path, text: &str) -> Result<(), String> {
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+/// `qr_svg(text)`: a QR code of `text` (a share link) as an SVG document, black modules on white
+/// with a 4-module quiet zone, so it scans from the screen in either theme.
+/// Error: `data too long` when the text does not fit a QR code.
+#[tauri::command]
+pub fn qr_svg(text: String) -> Result<String, String> {
+    qr_svg_text(&text)
+}
+
+fn qr_svg_text(text: &str) -> Result<String, String> {
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).map_err(|_| "data too long".to_string())?;
+    let width = code.width();
+    let size = width + 8;
+    let mut path = String::new();
+    for (i, color) in code.to_colors().iter().enumerate() {
+        if *color == qrcode::Color::Dark {
+            path.push_str(&format!("M{} {}h1v1h-1z", i % width + 4, i / width + 4));
+        }
+    }
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {size} {size}\" shape-rendering=\"crispEdges\"><rect width=\"{size}\" height=\"{size}\" fill=\"#fff\"/><path d=\"{path}\" fill=\"#000\"/></svg>"
+    ))
 }
 
 /// `read_import_file(path)` → `{kind, text?, data?, file_name}`:
@@ -222,7 +302,53 @@ pub fn decode_qr(bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_core_files_are_revealable() {
+        let base = std::env::temp_dir();
+        assert!(revealable(&base.join("config.json").display().to_string()));
+        assert!(revealable(&base.join("core.log").display().to_string()));
+        assert!(!revealable("config.json"));
+        assert!(!revealable(&base.join("secrets.txt").display().to_string()));
+        assert!(!revealable(""));
+    }
+
     use super::*;
+
+    #[test]
+    fn qr_svg_round_trips_through_the_decoder() {
+        let link = "vless://00000000-0000-0000-0000-000000000000@example.com:443?security=tls#Test";
+        let svg = qr_svg_text(link).unwrap();
+        assert!(svg.starts_with("<svg") && svg.contains("fill=\"#000\""));
+        // Rasterise the path (one pixel per module, scaled 4x) and decode it again.
+        let code = qrcode::QrCode::with_error_correction_level(link.as_bytes(), qrcode::EcLevel::M).unwrap();
+        let w = code.width() as u32 + 8;
+        let mut img = image::GrayImage::from_pixel(w * 4, w * 4, image::Luma([255]));
+        for part in svg.split('M').skip(1) {
+            let mut nums = part.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u32>().unwrap());
+            let (x, y) = (nums.next().unwrap(), nums.next().unwrap());
+            for dx in 0..4 {
+                for dy in 0..4 {
+                    img.put_pixel(x * 4 + dx, y * 4 + dy, image::Luma([0]));
+                }
+            }
+        }
+        let mut prepared = rqrr::PreparedImage::prepare(img);
+        let grids = prepared.detect_grids();
+        assert_eq!(grids.len(), 1);
+        assert_eq!(grids[0].decode().unwrap().1, link);
+        assert_eq!(qr_svg_text(&"x".repeat(5000)), Err("data too long".to_string()));
+    }
+
+    #[test]
+    fn write_text_saves_and_reports_errors() {
+        let dir = std::env::temp_dir().join(format!("v2open-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("logs.txt");
+        write_text(&file, "hello").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello");
+        assert!(write_text(&dir.join("missing").join("x.txt"), "x").is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn ovpn_detection_matches_the_mac() {

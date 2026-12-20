@@ -840,5 +840,7 @@
   "startAtLoginHint": "Bu bilgisayarda oturum açtığınızda V2Open'ı aç",
   "startMinimized": "Sistem tepsisinde simge durumunda başlat",
   "startMinimizedHint": "Başlangıçta yalnızca tepsi simgesi görünür; pencereyi kapatmak da V2Open'ı tepside tutar",
-  "updateNoBuild": "Bu sürümde bu sistem için bir derleme yok"
+  "updateNoBuild": "Bu sürümde bu sistem için bir derleme yok",
+  "onDemandExplainerDesktop": "On-Demand, bu bilgisayarın ağı değiştiğinde (Wi-Fi, Ethernet) VPN'i bağlar, keser veya olduğu gibi bırakır; V2Open çalıştığı sürece (tepside de).",
+  "ovpnFileHintDesktop": "Bağlanırken yönetici izni isteyen .ovpn dosyalarını içe aktar"
 }

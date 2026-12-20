@@ -9,12 +9,14 @@ use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_notification::NotificationExt;
 
 mod files;
+mod notify;
 mod tray;
 mod update;
 
@@ -108,6 +110,9 @@ fn call(method: &str, args: &Value) -> Value {
 async fn rpc(app: AppHandle, method: String, args: Option<Value>) -> Value {
     let args = args.unwrap_or_else(|| json!({}));
     let changes = matches!(method.as_str(), "connect" | "disconnect" | "select");
+    if matches!(method.as_str(), "disconnect" | "select") {
+        user_stop();
+    }
     let handle = app.clone();
     let reply = tauri::async_runtime::spawn_blocking(move || {
         if !open_core(&handle) {
@@ -155,10 +160,30 @@ pub(crate) fn tray_connect(app: &AppHandle) {
 
 pub(crate) fn tray_disconnect(app: &AppHandle) {
     let app = app.clone();
+    user_stop();
     std::thread::spawn(move || {
         let _ = call("disconnect", &json!({}));
         let _ = app.emit("core-changed", ());
     });
+}
+
+/// Notification state shared by the monitor and the commands that stop the tunnel on purpose.
+static WATCHER: Mutex<Option<notify::Watcher>> = Mutex::new(None);
+
+fn watcher<R>(f: impl FnOnce(&mut notify::Watcher) -> R) -> R {
+    let mut guard = WATCHER.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(|| notify::Watcher::new(PATHS.get().map(|p| p.data.as_path()))))
+}
+
+/// Disconnect or a config switch from the user: the drop that follows is not "unexpected".
+pub(crate) fn user_stop() {
+    watcher(|w| w.user_stop());
+}
+
+fn show_notes(app: &AppHandle, notes: Vec<notify::Note>) {
+    for note in notes {
+        let _ = app.notification().builder().title(&note.title).body(&note.body).show();
+    }
 }
 
 /// The session monitor, like the Mac's tick timer (`Model.performTick`): `tick` every second while
@@ -167,14 +192,47 @@ pub(crate) fn tray_disconnect(app: &AppHandle) {
 /// Running here instead of in the page keeps it going while the window is hidden in the tray.
 /// Each tick's `runtime` goes to the UI as `core-tick`; a change of connected / phase also sends
 /// `core-changed` so the page reloads the full state.
+///
+/// It also shows the notifications (`notify.rs`: unexpected disconnect, connection errors,
+/// subscription limits every 10 minutes) and handles a wake from sleep (`stop_on_sleep`,
+/// `reconnect_after_wake`). Settings are re-read from `state` when the phase changes and every minute.
 fn start_monitor(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last = (false, String::new());
+        let mut settings = Value::Null;
+        let mut settings_at: Option<Instant> = None;
+        let mut subs_at: Option<Instant> = None;
         loop {
             let busy = last.0 || matches!(last.1.as_str(), "connecting" | "reconnecting");
-            std::thread::sleep(Duration::from_millis(if busy { 1000 } else { 4000 }));
+            let pause = if busy { 1000 } else { 4000 };
+            let before = SystemTime::now();
+            std::thread::sleep(Duration::from_millis(pause));
             if !OPENED.get().copied().unwrap_or(false) {
                 continue;
+            }
+            let elapsed = SystemTime::now().duration_since(before).map(|d| d.as_millis() as u64).unwrap_or(0);
+            if settings_at.map_or(true, |t| t.elapsed() > Duration::from_secs(60)) {
+                let state = call("state", &json!({}));
+                settings = state["data"]["settings"].clone();
+                settings_at = Some(Instant::now());
+                if subs_at.map_or(true, |t| t.elapsed() > Duration::from_secs(600)) {
+                    subs_at = Some(Instant::now());
+                    let unix = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                    show_notes(&app, watcher(|w| w.subscriptions(&state["data"], unix)));
+                }
+            }
+            if notify::woke(pause, elapsed) {
+                let (stop, connect) = notify::wake_actions(&settings, last.0);
+                if stop {
+                    user_stop();
+                    let _ = call("disconnect", &json!({}));
+                }
+                if connect {
+                    let _ = call("connect", &json!({}));
+                }
+                if stop || connect {
+                    let _ = app.emit("core-changed", ());
+                }
             }
             let reply = call("tick", &json!({}));
             let runtime = &reply["data"]["runtime"];
@@ -185,8 +243,10 @@ fn start_monitor(app: AppHandle) {
             let _ = app.emit("core-tick", runtime.clone());
             if now != last {
                 last = now;
+                settings_at = None;
                 let _ = app.emit("core-changed", ());
             }
+            show_notes(&app, watcher(|w| w.step(runtime, &settings)));
         }
     });
 }
@@ -217,6 +277,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])))
         .invoke_handler(tauri::generate_handler![
             rpc,
@@ -224,8 +285,13 @@ pub fn run() {
             autostart_get,
             autostart_set,
             tray::set_tray_labels,
+            tray::set_app_icon,
             files::pick_file,
             files::read_import_file,
+            files::save_file,
+            files::save_text_file,
+            files::qr_svg,
+            files::reveal_path,
             update::check_update,
             update::download_update,
             update::open_release_page

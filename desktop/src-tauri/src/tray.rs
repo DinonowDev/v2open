@@ -58,13 +58,15 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// `set_tray_labels({show, connect, disconnect, quit, status, connected?})` from the UI after the
-/// language loads or the connection changes. Missing keys keep their text.
+/// `set_tray_labels({show, connect, disconnect, quit, status, connected?, notices?})` from the UI after
+/// the language loads or the connection changes. Missing keys keep their text; `notices` holds the
+/// notification templates (`notify.rs`).
 #[tauri::command]
 pub fn set_tray_labels(app: AppHandle, labels: Value) {
     let Some(state) = app.try_state::<TrayState>() else { return };
     let guard = state.0.lock().unwrap_or_else(|e| e.into_inner());
     let Some(items) = guard.as_ref() else { return };
+    crate::notify::set_texts(&labels["notices"]);
     let text = |key: &str| labels[key].as_str().filter(|s| !s.is_empty()).map(String::from);
     if let Some(t) = text("status") {
         let _ = items.status.set_text(&t);
@@ -93,4 +95,40 @@ pub fn set_tray_labels(app: AppHandle, labels: Value) {
 /// Whether a tray icon exists (closing the window then hides it instead of quitting).
 pub fn has_tray(app: &AppHandle) -> bool {
     app.try_state::<TrayState>().is_some()
+}
+
+/// Icons the user can pick (Settings → App icon), the same files as the Mac (`AppIconStore`).
+fn app_icon_png(name: &str) -> &'static [u8] {
+    match name {
+        "lime" => include_bytes!("../../../macos-app/Resources/AppIcons/lime.png"),
+        "violet" => include_bytes!("../../../macos-app/Resources/AppIcons/violet.png"),
+        _ => include_bytes!("../../../macos-app/Resources/AppIcons/default.png"),
+    }
+}
+
+/// `set_app_icon({name})`: `default`, `lime` or `violet` for the window (taskbar) and the tray.
+/// Error: `bad icon`.
+#[tauri::command]
+pub fn set_app_icon(app: AppHandle, name: String) -> Result<(), String> {
+    let image = tauri::image::Image::from_bytes(app_icon_png(&name)).map_err(|_| "bad icon".to_string())?;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_icon(image.clone());
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_icon(Some(image));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::app_icon_png;
+
+    #[test]
+    fn every_app_icon_decodes() {
+        for name in ["default", "lime", "violet", "unknown"] {
+            assert!(tauri::image::Image::from_bytes(app_icon_png(name)).is_ok(), "{name}");
+        }
+        assert_ne!(app_icon_png("lime"), app_icon_png("violet"));
+    }
 }

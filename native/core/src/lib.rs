@@ -26,6 +26,7 @@ mod sidecar;
 mod ssr;
 mod vault;
 mod warp;
+mod wifi;
 mod zipper;
 mod xray;
 mod xray_balancers;

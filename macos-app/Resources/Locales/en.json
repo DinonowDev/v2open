@@ -840,5 +840,7 @@
   "startAtLoginHint": "Open V2Open when you sign in to this computer",
   "startMinimized": "Start minimized to tray",
   "startMinimizedHint": "Only the tray icon shows at start; closing the window also keeps V2Open in the tray",
-  "updateNoBuild": "This release has no build for this system"
+  "updateNoBuild": "This release has no build for this system",
+  "onDemandExplainerDesktop": "On Demand connects, disconnects or leaves the VPN alone when this computer's network changes (Wi-Fi, Ethernet), while V2Open is running (also in the tray).",
+  "ovpnFileHintDesktop": "Import .ovpn files; connecting asks for administrator rights"
 }

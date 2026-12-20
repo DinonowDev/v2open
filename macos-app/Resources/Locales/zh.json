@@ -840,5 +840,7 @@
   "startAtLoginHint": "登录此电脑时打开 V2Open",
   "startMinimized": "启动时最小化到托盘",
   "startMinimizedHint": "启动时只显示托盘图标；关闭窗口也会让 V2Open 留在托盘",
-  "updateNoBuild": "此版本没有适用于此系统的构建"
+  "updateNoBuild": "此版本没有适用于此系统的构建",
+  "onDemandExplainerDesktop": "当这台电脑的网络变化（Wi-Fi、以太网）时，按需规则会连接、断开或保持 VPN 不变；只要 V2Open 在运行（包括托盘中）。",
+  "ovpnFileHintDesktop": "导入 .ovpn 文件；连接时需要管理员权限"
 }

@@ -840,5 +840,7 @@
   "startAtLoginHint": "Mở V2Open khi bạn đăng nhập vào máy tính này",
   "startMinimized": "Khởi động thu nhỏ vào khay",
   "startMinimizedHint": "Khi khởi động chỉ hiện biểu tượng khay; đóng cửa sổ cũng giữ V2Open ở khay",
-  "updateNoBuild": "Bản phát hành này không có bản dựng cho hệ thống này"
+  "updateNoBuild": "Bản phát hành này không có bản dựng cho hệ thống này",
+  "onDemandExplainerDesktop": "On-Demand kết nối, ngắt hoặc giữ nguyên VPN khi mạng của máy tính này thay đổi (Wi-Fi, Ethernet), miễn là V2Open đang chạy (kể cả ở khay hệ thống).",
+  "ovpnFileHintDesktop": "Nhập tệp .ovpn; khi kết nối sẽ cần quyền quản trị"
 }

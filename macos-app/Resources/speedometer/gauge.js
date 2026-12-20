@@ -217,7 +217,10 @@
     render();
   };
 
+  // Resizing a drawn gauge throws inside ECharts' pointer update, which left the tick labels at the
+  // old size's positions; clear first, then resize and draw again from a clean chart.
   window.addEventListener("resize", () => {
+    chart.clear();
     chart.resize();
     render();
   });

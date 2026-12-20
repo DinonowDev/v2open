@@ -1634,6 +1634,11 @@ impl Core {
         }
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
             let url = trimmed.lines().next().unwrap_or(trimmed).trim();
+            // `http://user:pass@host:port` (no path) is an HTTP proxy's share link, not a
+            // subscription: it was fetched as one and failed with a connection error.
+            if !crate::parser::looks_like_subscription_url(url) && parse_link(url).is_ok() {
+                return self.import_nodes(trimmed, group_id);
+            }
             let name = crate::parser::subscribe_name_from_url(url);
             return self.subscribe(&name, url);
         }

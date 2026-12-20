@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate docs/screenshots/download-cta.png and download-cta-fa.png for README banners.
 
-The banner shows the macOS window (docs/screenshots/home.png) and the Android phone
-(docs/screenshots/android-home.png) with one download button per platform.
+The banner shows the macOS window (docs/screenshots/home.png), the Windows / Linux window
+(docs/screenshots/desktop-configs.png) and the Android phone (docs/screenshots/android-home.png),
+with one download button per platform.
 """
 from __future__ import annotations
 
@@ -18,10 +19,11 @@ except ImportError as exc:
 ROOT = Path(__file__).resolve().parents[1]
 SHOT_MAC = ROOT / "docs/screenshots/home.png"
 SHOT_ANDROID = ROOT / "docs/screenshots/android-home.png"
+SHOT_DESKTOP = ROOT / "docs/screenshots/desktop-configs.png"
 OUT_EN = ROOT / "docs/screenshots/download-cta.png"
 OUT_FA = ROOT / "docs/screenshots/download-cta-fa.png"
 FONT = Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
-W, H = 920, 340
+W, H = 1000, 340
 
 
 def _framed(path: Path, size: tuple[int, int], radius: int, pad: int) -> Image.Image:
@@ -51,37 +53,41 @@ def _make_banner(
     out_path: Path,
     *,
     subtitle: str,
-    mac_button: str,
-    android_button: str,
+    buttons: list[tuple[str, str]],
     footer: str,
     rtl: bool,
 ) -> None:
     img = Image.new("RGB", (W, H), "#0a1628")
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(layer).ellipse((720, -30, 920, 170), fill="#06b6d4")
+    ImageDraw.Draw(layer).ellipse((800, -30, 1000, 170), fill="#06b6d4")
     layer.putalpha(22)
     img = Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
     draw = ImageDraw.Draw(img)
 
-    mac = _framed(SHOT_MAC, (190, 300), 26, 8)
-    phone = _framed(SHOT_ANDROID, (120, 254), 20, 6)
-    img.paste(mac, (36, (H - mac.height) // 2), mac)
-    img.paste(phone, (190, H - phone.height - 14), phone)
+    mac = _framed(SHOT_MAC, (170, 280), 24, 7)
+    desktop = _framed(SHOT_DESKTOP, (160, 262), 22, 7)
+    phone = _framed(SHOT_ANDROID, (112, 238), 20, 6)
+    img.paste(mac, (28, 18), mac)
+    img.paste(desktop, (150, H - desktop.height - 14), desktop)
+    img.paste(phone, (292, H - phone.height - 26), phone)
 
     f_title = ImageFont.truetype(str(FONT), 42)
     f_sub = ImageFont.truetype(str(FONT), 18)
-    f_btn = ImageFont.truetype(str(FONT), 20)
+    f_btn = ImageFont.truetype(str(FONT), 18)
     f_foot = ImageFont.truetype(str(FONT), 14)
 
-    tx = W - 48 if rtl else 360
+    tx = W - 48 if rtl else 440
     anchor = "ra" if rtl else "la"
     draw.text((tx, 52), "V2OPEN", font=f_title, fill="#f1f5f9", anchor=anchor)
     draw.text((tx, 108), subtitle, font=f_sub, fill="#94a3b8", anchor=anchor)
 
-    by = 156
-    first = _button(draw, tx, by, mac_button, f_btn, "#0891b2", rtl)
-    second_x = tx - first - 16 if rtl else tx + first + 16
-    _button(draw, second_x, by, android_button, f_btn, "#16a34a", rtl)
+    # Two rows of two buttons: macOS, Android / Windows, Linux.
+    for row in range(2):
+        by = 148 + row * 64
+        (l1, c1), (l2, c2) = buttons[row * 2], buttons[row * 2 + 1]
+        first = _button(draw, tx, by, l1, f_btn, c1, rtl)
+        second_x = tx - first - 14 if rtl else tx + first + 14
+        _button(draw, second_x, by, l2, f_btn, c2, rtl)
 
     draw.text((tx, H - 44), footer, font=f_foot, fill="#94a3b8", anchor=anchor)
     img.save(out_path, "PNG", optimize=True)
@@ -89,7 +95,7 @@ def _make_banner(
 
 
 def main() -> None:
-    for shot in (SHOT_MAC, SHOT_ANDROID):
+    for shot in (SHOT_MAC, SHOT_ANDROID, SHOT_DESKTOP):
         if not shot.is_file():
             raise SystemExit(f"missing screenshot: {shot}")
     if not FONT.is_file():
@@ -97,18 +103,18 @@ def main() -> None:
 
     _make_banner(
         OUT_EN,
-        subtitle="Local VPN / proxy client for macOS and Android",
-        mac_button="Download for macOS",
-        android_button="Download for Android",
-        footer="Apple Silicon & Intel · Android 8+ (APK) · Free & open source · GitHub Releases",
+        subtitle="Local VPN / proxy client for macOS, Android, Windows and Linux",
+        buttons=[("Download for macOS", "#0891b2"), ("Download for Android", "#16a34a"),
+                 ("Download for Windows", "#2563eb"), ("Download for Linux", "#d97706")],
+        footer="macOS 13+ · Android 8+ · Windows 10/11 · Linux · x64 & ARM64 · Free & open source",
         rtl=False,
     )
     _make_banner(
         OUT_FA,
-        subtitle="کلاینت VPN / پروکسی برای macOS و اندروید",
-        mac_button="دانلود برای macOS",
-        android_button="دانلود برای اندروید",
-        footer="Apple Silicon و Intel · اندروید ۸ به بالا (APK) · رایگان و متن‌باز · GitHub Releases",
+        subtitle="کلاینت VPN / پروکسی برای macOS، اندروید، ویندوز و لینوکس",
+        buttons=[("دانلود برای macOS", "#0891b2"), ("دانلود برای اندروید", "#16a34a"),
+                 ("دانلود برای ویندوز", "#2563eb"), ("دانلود برای لینوکس", "#d97706")],
+        footer="رایگان و متن‌باز · دانلود از گیت‌هاب",
         rtl=True,
     )
 

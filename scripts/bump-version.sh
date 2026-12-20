@@ -112,5 +112,17 @@ if n != 1:
 path.write_text(new, encoding="utf-8")
 PY
 
+# README download links (Windows / Linux tables) point at this release's files.
+for readme in "$ROOT/README.md" "$ROOT/README.fa.md"; do
+  python3 - "$readme" "$VERSION" <<'PY'
+from pathlib import Path
+import re, sys
+path, version = Path(sys.argv[1]), sys.argv[2]
+text = path.read_text(encoding="utf-8")
+new = re.sub(r'/releases/download/v\d+\.\d+\.\d+/V2Open-\d+\.\d+\.\d+-', f'/releases/download/v{version}/V2Open-{version}-', text)
+path.write_text(new, encoding="utf-8")
+PY
+done
+
 echo "bump-version: set $VERSION (build $BUILD)"
 "$ROOT/scripts/check-version.sh"

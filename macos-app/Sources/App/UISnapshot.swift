@@ -31,7 +31,7 @@ enum UISnapshot {
     static let allStacked = [
         "routing", "geo_assets", "dns", "dns_items", "xray_advanced", "warp", "network_settings",
         "speed_settings", "on_demand", "backup_settings", "logs", "advanced", "diagnostics",
-        "about", "more", "apps", "terms", "privacy",
+        "about", "more", "apps", "terms", "privacy", "clean_ip", "fragment_finder",
     ]
 
     /// Window width for the wide passes.

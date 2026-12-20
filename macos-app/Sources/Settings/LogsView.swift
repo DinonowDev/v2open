@@ -4,6 +4,8 @@ import SwiftUI
 struct LogsView: View {
     @EnvironmentObject var model: Model
     @Environment(\.themeLight) private var themeLight
+    /// Kept in @State: a publisher made in `body` restarts on every redraw and may never fire.
+    @State private var ticker = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     @State private var text = ""
     @State private var kind = "error"
     @State private var query = ""
@@ -44,7 +46,7 @@ struct LogsView: View {
             .onAppear { reload() }
             .onChange(of: query) { _, _ in recompute() }
             .onChange(of: level) { _, _ in recompute() }
-            .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            .onReceive(ticker) { _ in
                 if live { reload() }
             }
         }
@@ -113,7 +115,7 @@ struct LogsView: View {
             .padding(14)
             HStack(spacing: 8) {
                 logStat(icon: "text.alignleft", title: model.t("logLines"), value: "\(lines)", tint: C.cyan)
-                logStat(icon: "internaldrive", title: model.t("memory"), value: size == 0 ? "—" : formatBytes(size), tint: C.speedUp)
+                logStat(icon: "internaldrive", title: model.t("logSize"), value: size == 0 ? "—" : formatBytes(size), tint: C.speedUp)
                 logStat(icon: "slider.horizontal.3", title: model.t("log"), value: logLevelLabel, tint: C.accent)
             }
             .padding(.horizontal, 12)

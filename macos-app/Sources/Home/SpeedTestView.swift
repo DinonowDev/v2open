@@ -113,7 +113,8 @@ struct SpeedTestView: View {
             if tested {
                 speedLocationCard
                     .padding(.top, PageLayout.sectionGap)
-            } else if !running {
+            } else if !running && model.runtime["connected"] as? Bool != true {
+                // "Not on V2Open VPN": only true while disconnected (it showed while connected too).
                 speedVpnHint
                     .padding(.top, PageLayout.sectionGap)
             }

@@ -147,6 +147,8 @@ struct SettingsView: View {
                         SettingsDivider()
                         SettingsToggleRow(title: model.t("reconnectWake"), hint: model.t("reconnectWakeHint"), isOn: model.settings["reconnect_after_wake"] as? Bool ?? false) { model.set("reconnect_after_wake", $0) }
                         SettingsDivider()
+                        SettingsToggleRow(title: model.t("autoReconnect"), hint: model.t("autoReconnectHint"), isOn: model.settings["auto_reconnect"] as? Bool ?? true) { model.set("auto_reconnect", $0) }
+                        SettingsDivider()
                         SettingsNavRow(icon: "number.square", title: model.t("deviceId"), value: String((model.settings["hwid"] as? String ?? "").prefix(10)), chevron: false) {
                             ShareKit.copy(model.settings["hwid"] as? String ?? "")
                             model.showToast(model.t("copied"), tone: .success)
@@ -210,6 +212,12 @@ struct SettingsView: View {
                             hint: model.t("smartConnectHint"),
                             isOn: model.settings["smart_connect"] as? Bool ?? false
                         ) { model.set("smart_connect", $0) }
+                        SettingsDivider()
+                        SettingsToggleRow(
+                            title: model.t("smartHistory"),
+                            hint: model.t("smartHistoryHint"),
+                            isOn: model.settings["smart_use_history"] as? Bool ?? true
+                        ) { model.set("smart_use_history", $0) }
                         SettingsDivider()
                         SettingsSelectRow(
                             title: model.t("smartStrategy"),

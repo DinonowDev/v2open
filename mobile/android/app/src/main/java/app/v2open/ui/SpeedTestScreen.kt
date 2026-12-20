@@ -197,7 +197,8 @@ fun SpeedTestScreen(model: Model) {
         LatencyStrip(model, Modifier.padding(top = PageLayout.headerToContent))
         if (run.tested) {
             LocationCard(model, Modifier.padding(top = PageLayout.sectionGap))
-        } else if (!run.running) {
+        } else if (!run.running && !model.runtimeConnected) {
+            // "Not on V2Open VPN": only true while disconnected (it showed while connected too).
             VpnHint(model, Modifier.padding(top = PageLayout.sectionGap))
         }
         Spacer(Modifier.weight(1f).heightIn(min = 8.dp))

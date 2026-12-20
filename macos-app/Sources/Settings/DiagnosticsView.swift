@@ -38,6 +38,8 @@ private enum DiagnosticsSheet {
 struct DiagnosticsView: View {
     @EnvironmentObject var model: Model
     @Environment(\.themeLight) private var themeLight
+    /// Kept in @State: a publisher made in `body` restarts on every redraw and may never fire.
+    @State private var ticker = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     @State private var data: [String: Any] = [:]
     @State private var loading = false
     @State private var sheet: DiagnosticsSheet?
@@ -92,7 +94,7 @@ struct DiagnosticsView: View {
                 WifiProbe.shared.request()
                 load()
             }
-            .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            .onReceive(ticker) { _ in
                 load()
             }
             .overlay {

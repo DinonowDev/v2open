@@ -140,6 +140,8 @@ struct RootView: View {
         case "editor": EditorView()
         case "more": ToolsView()
         case "apps": AppsTunnelView()
+        case "clean_ip": CleanIPView()
+        case "fragment_finder": FragmentFinderView()
         default: SettingsView()
         }
     }

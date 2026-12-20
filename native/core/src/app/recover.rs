@@ -1,5 +1,6 @@
-//! Clean-up after a crash or force quit (macOS): a system proxy that points at a dead local port,
-//! or kill-switch routes that block all traffic, are left behind when the app dies connected.
+//! Clean-up after a crash or force quit: a system proxy that points at a dead local port, or a
+//! kill-switch block (macOS / Linux blackhole routes, the Windows Firewall rule) that stops all
+//! traffic, are left behind when the app dies connected.
 
 use super::*;
 
@@ -16,7 +17,10 @@ pub(super) fn local_port_open(port: u64) -> bool {
 }
 
 pub(super) fn pid_alive(pid: i32) -> bool {
-    pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+    #[cfg(unix)]
+    return pid > 0 && unsafe { libc::kill(pid, 0) } == 0;
+    #[cfg(not(unix))]
+    return pid > 0 && crate::platform::alive(pid as u32);
 }
 
 impl Core {

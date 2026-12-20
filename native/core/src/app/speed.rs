@@ -39,6 +39,21 @@ pub(super) const SPEED_STALL_SECS: u64 = 6;
 /// Latency samples after the warm-up request.
 pub(super) const SPEED_PING_SAMPLES: usize = 4;
 pub(super) const SPEED_UPLOAD_SECS: u64 = 20;
+/// Upload posts start this small and grow up to [`UPLOAD_CHUNK_MAX`] (see [`next_upload_chunk`]).
+pub(super) const UPLOAD_CHUNK_MIN: usize = 16 * 1024;
+pub(super) const UPLOAD_CHUNK_MAX: usize = 1024 * 1024;
+
+/// The next upload post size: double after a post that took under a second, halve after one
+/// that took over three (so a post stays well inside the stall limit), within the bounds.
+pub(super) fn next_upload_chunk(chunk: usize, took: Duration) -> usize {
+    if took < Duration::from_secs(1) {
+        (chunk * 2).min(UPLOAD_CHUNK_MAX)
+    } else if took > Duration::from_secs(3) {
+        (chunk / 2).max(UPLOAD_CHUNK_MIN)
+    } else {
+        chunk
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct SpeedProgress {
@@ -402,14 +417,20 @@ pub(super) fn measure_speed(
         p.download_bps = download_bps as i64;
         p.live_bps = 0;
     });
-    let payload = vec![0u8; 64 * 1024];
     let upload_began = Instant::now();
     let upload_limit = Duration::from_secs(SPEED_UPLOAD_SECS);
     let mut upload_bytes = 0u64;
+    // Small first, then bigger while posts finish quickly: a fixed 64 KB post took longer than the
+    // stall limit on a slow uplink (~12 KB/s through some xhttp servers), so the very first one
+    // failed and Upload showed "—".
+    let mut chunk = UPLOAD_CHUNK_MIN;
     while upload_began.elapsed() < upload_limit {
+        let payload = vec![0u8; chunk];
+        let sent = Instant::now();
         match transfer.post("https://speed.cloudflare.com/__up").send_bytes(&payload) {
             Ok(_) => {
                 upload_bytes += payload.len() as u64;
+                chunk = next_upload_chunk(chunk, sent.elapsed());
                 let elapsed = upload_began.elapsed();
                 let live = rate_bps(upload_bytes, elapsed);
                 speed_touch(report, |p| {
@@ -644,5 +665,21 @@ impl Core {
 
     pub(super) fn speed_test(&mut self) -> Result<Value, String> {
         run_speed_probe(&self.speed_plan())
+    }
+}
+
+#[cfg(test)]
+mod upload_chunk_tests {
+    use super::{next_upload_chunk, UPLOAD_CHUNK_MAX, UPLOAD_CHUNK_MIN};
+    use std::time::Duration;
+
+    #[test]
+    fn upload_posts_start_small_and_follow_the_link() {
+        assert!(UPLOAD_CHUNK_MIN <= 16 * 1024, "a slow uplink must finish the first post inside the stall limit");
+        assert_eq!(next_upload_chunk(UPLOAD_CHUNK_MIN, Duration::from_millis(200)), UPLOAD_CHUNK_MIN * 2);
+        assert_eq!(next_upload_chunk(UPLOAD_CHUNK_MAX, Duration::from_millis(200)), UPLOAD_CHUNK_MAX);
+        assert_eq!(next_upload_chunk(256 * 1024, Duration::from_secs(2)), 256 * 1024);
+        assert_eq!(next_upload_chunk(256 * 1024, Duration::from_secs(4)), 128 * 1024);
+        assert_eq!(next_upload_chunk(UPLOAD_CHUNK_MIN, Duration::from_secs(5)), UPLOAD_CHUNK_MIN);
     }
 }

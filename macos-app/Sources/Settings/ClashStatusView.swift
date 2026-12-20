@@ -20,6 +20,8 @@ struct ClashStatusView: View {
     }
 
     @EnvironmentObject var model: Model
+    /// Kept in @State: a publisher made in `body` restarts on every redraw and may never fire.
+    @State private var ticker = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     @State private var data: [String: Any] = [:]
     @State private var delays: [String: Int] = [:]
     @State private var busy = ""
@@ -131,7 +133,7 @@ struct ClashStatusView: View {
             }
             .scrollIndicators(.hidden)
             .onAppear { load() }
-            .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
+            .onReceive(ticker) { _ in
                 if model.current == "clash_status" { load() }
             }
         }

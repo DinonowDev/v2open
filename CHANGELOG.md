@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-20
+
 - macOS and Android: **a web address on the clipboard is no longer imported as an HTTP proxy.** Pasting text with a link like `https://github.com/user/repo` added a bogus "http github.com:80" config; an `http(s)://` link now counts as a proxy only without a path and with a port or a user. A single `http://user:pass@host:port` proxy link is imported as a config instead of being fetched as a subscription.
 - Android: **OpenVPN configs with `tls-cipher` in OpenVPN's own spelling connect again** (e.g. `TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256`, as OpenVPN Access Server writes it). The phone's OpenVPN client only knows OpenSSL names and refused to start ("unsupported tls-cipher name"); the core now translates the names and leaves out ones it does not know (`DEFAULT`, TLS 1.3 suites), falling back to the defaults if none are left.
 - macOS and Android: **the speed test measures upload on slow uplinks** (it showed "—"). Each upload post was a fixed 64 KB, which took longer than the 6 s stall limit at ~12 KB/s, so the first post failed and nothing was counted; posts now start at 16 KB and grow up to 1 MB while they finish quickly.
@@ -385,7 +387,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/DinonowDev/v2open/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/DinonowDev/v2open/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/DinonowDev/v2open/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/DinonowDev/v2open/compare/v1.6.0...v1.7.0

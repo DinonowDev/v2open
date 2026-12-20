@@ -61,6 +61,11 @@ PY
 )"
 check "native/core/Cargo.toml version" "$CRATE" "$VERSION"
 
+DESKTOP_CONF="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/desktop/src-tauri/tauri.conf.json" | head -1)"
+check "desktop/src-tauri/tauri.conf.json version" "$DESKTOP_CONF" "$VERSION"
+DESKTOP_CRATE="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "$ROOT/desktop/src-tauri/Cargo.toml" | head -1)"
+check "desktop/src-tauri/Cargo.toml version" "$DESKTOP_CRATE" "$VERSION"
+
 # app.rs reports env!("CARGO_PKG_VERSION") and AboutView reads Info.plist, so neither keeps a copy.
 grep -q '"app_version": env!("CARGO_PKG_VERSION")' "$ROOT/native/core/src/app.rs" \
   || { echo "check-version: app.rs app_version must be env!(\"CARGO_PKG_VERSION\")" >&2; fail=1; }

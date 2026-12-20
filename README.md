@@ -54,7 +54,7 @@ Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
-| **Current version** | `1.9.0` (build `17`) — see [`VERSION`](VERSION) |
+| **Current version** | `1.10.0` (build `18`) — see [`VERSION`](VERSION) |
 | **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) · Windows 10/11 and Linux x64 (Tauri, first milestone: [desktop/README.md](desktop/README.md)) |
 | **UI** | SwiftUI desktop client · Jetpack Compose Android app · Tauri 2 + plain HTML/JS on Windows and Linux |
 | **Core** | Rust `v2core` static library |

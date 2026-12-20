@@ -9,6 +9,7 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Android: **OpenVPN configs with `tls-cipher` in OpenVPN's own spelling connect again** (e.g. `TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256`, as OpenVPN Access Server writes it). The phone's OpenVPN client only knows OpenSSL names and refused to start ("unsupported tls-cipher name"); the core now translates the names and leaves out ones it does not know (`DEFAULT`, TLS 1.3 suites), falling back to the defaults if none are left.
 - macOS and Android: **the speed test measures upload on slow uplinks** (it showed "—"). Each upload post was a fixed 64 KB, which took longer than the 6 s stall limit at ~12 KB/s, so the first post failed and nothing was counted; posts now start at 16 KB and grow up to 1 MB while they finish quickly.
 - macOS and Android: the speed test's **"Not on V2Open VPN" hint only shows while disconnected** (it showed while connected too), and the Logs page labels the log's file size **Size** instead of "Memory Usage" (new locale key `logSize`).
 - Android: **switching configs while connected takes about 2 s instead of ~18 s, and the notification keeps live speeds meanwhile.** Planning the new config first killed the running tunnel's xray, so the old tunnel was dead while the new config's addresses were probed through it (each probe waited out its timeout) and the notification showed frozen speeds. The old tunnel's helpers now run until the new tunnel is up (`mark_connected`), and the new xray listens on the other local port range (18180+ / 18080+).

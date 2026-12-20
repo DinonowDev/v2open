@@ -763,7 +763,7 @@ pub fn singbox_client(profile: &Value, tag: &str) -> Result<Value, String> {
         if let Some(v) = arg("tls-cert-profile", 0).filter(|v| matches!(v.as_str(), "legacy" | "preferred" | "insecure" | "suiteb")) {
             tls["certificate_profile"] = json!(v);
         }
-        if let Some(v) = arg("tls-cipher", 0) {
+        if let Some(v) = arg("tls-cipher", 0).and_then(|v| tls_cipher_list(&v)) {
             tls["cipher"] = json!(v);
         }
         if let Some(v) = arg("tls-groups", 0) {
@@ -863,6 +863,45 @@ pub fn singbox_client(profile: &Value, tag: &str) -> Result<Value, String> {
         node["explicit_exit_notify"] = json!(number("explicit-exit-notify", 0).unwrap_or(1));
     }
     Ok(node)
+}
+
+/// TLS 1.2 suites sing-box's OpenVPN client knows, by OpenSSL name, with OpenVPN's own (IANA)
+/// spelling of each. sing-openvpn's `tls_config.go` accepts only the OpenSSL names (or Go's), so a
+/// `.ovpn` with `tls-cipher TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256` failed to start on the phone.
+const TLS_CIPHERS: &[(&str, &str)] = &[
+    ("AES128-SHA", "TLS-RSA-WITH-AES-128-CBC-SHA"),
+    ("AES256-SHA", "TLS-RSA-WITH-AES-256-CBC-SHA"),
+    ("AES128-SHA256", "TLS-RSA-WITH-AES-128-CBC-SHA256"),
+    ("AES128-GCM-SHA256", "TLS-RSA-WITH-AES-128-GCM-SHA256"),
+    ("AES256-GCM-SHA384", "TLS-RSA-WITH-AES-256-GCM-SHA384"),
+    ("ECDHE-ECDSA-AES128-SHA", "TLS-ECDHE-ECDSA-WITH-AES-128-CBC-SHA"),
+    ("ECDHE-ECDSA-AES256-SHA", "TLS-ECDHE-ECDSA-WITH-AES-256-CBC-SHA"),
+    ("ECDHE-RSA-AES128-SHA", "TLS-ECDHE-RSA-WITH-AES-128-CBC-SHA"),
+    ("ECDHE-RSA-AES256-SHA", "TLS-ECDHE-RSA-WITH-AES-256-CBC-SHA"),
+    ("ECDHE-ECDSA-AES128-SHA256", "TLS-ECDHE-ECDSA-WITH-AES-128-CBC-SHA256"),
+    ("ECDHE-RSA-AES128-SHA256", "TLS-ECDHE-RSA-WITH-AES-128-CBC-SHA256"),
+    ("ECDHE-ECDSA-AES128-GCM-SHA256", "TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256"),
+    ("ECDHE-RSA-AES128-GCM-SHA256", "TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256"),
+    ("ECDHE-ECDSA-AES256-GCM-SHA384", "TLS-ECDHE-ECDSA-WITH-AES-256-GCM-SHA384"),
+    ("ECDHE-RSA-AES256-GCM-SHA384", "TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384"),
+    ("ECDHE-ECDSA-CHACHA20-POLY1305", "TLS-ECDHE-ECDSA-WITH-CHACHA20-POLY1305-SHA256"),
+    ("ECDHE-RSA-CHACHA20-POLY1305", "TLS-ECDHE-RSA-WITH-CHACHA20-POLY1305-SHA256"),
+];
+
+/// A `tls-cipher` list as OpenSSL names sing-box accepts: OpenVPN's IANA names (and Go's) are
+/// translated, names it does not know (`DEFAULT`, `!aNULL`, TLS 1.3 suites, …) are left out like
+/// OpenVPN skips them, and nothing left means sing-box's defaults (`None`).
+fn tls_cipher_list(value: &str) -> Option<String> {
+    let mut out: Vec<&str> = Vec::new();
+    for token in value.split(':').map(str::trim).filter(|t| !t.is_empty()) {
+        let wanted = token.replace('_', "-").to_ascii_uppercase();
+        if let Some((openssl, _)) = TLS_CIPHERS.iter().find(|(o, iana)| *o == wanted || *iana == wanted) {
+            if !out.contains(openssl) {
+                out.push(openssl);
+            }
+        }
+    }
+    (!out.is_empty()).then(|| out.join(":"))
 }
 
 #[cfg(test)]
@@ -1097,5 +1136,17 @@ mod tests {
         std::fs::write(&auth, format!("{}\n{}\n", node["username"].as_str().unwrap(), node["password"].as_str().unwrap())).unwrap();
         let rt = runtime_config(&node, &dialed, Some(&auth)).unwrap();
         std::fs::write(output, rt.config).unwrap();
+    }
+
+    #[test]
+    fn tls_cipher_names_become_ones_the_phone_accepts() {
+        use super::tls_cipher_list;
+        assert_eq!(tls_cipher_list("TLS-ECDHE-ECDSA-WITH-AES-128-GCM-SHA256").as_deref(), Some("ECDHE-ECDSA-AES128-GCM-SHA256"));
+        assert_eq!(
+            tls_cipher_list("TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384:ECDHE-RSA-CHACHA20-POLY1305:TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384").as_deref(),
+            Some("ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-CHACHA20-POLY1305")
+        );
+        assert_eq!(tls_cipher_list("DEFAULT:!aNULL:TLS-ECDHE-RSA-WITH-AES-128-CBC-SHA").as_deref(), Some("ECDHE-RSA-AES128-SHA"));
+        assert_eq!(tls_cipher_list("DEFAULT:!EXP"), None, "nothing known: sing-box's defaults, not a start error");
     }
 }

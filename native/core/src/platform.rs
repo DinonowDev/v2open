@@ -649,3 +649,132 @@ mod desktop_helper_tests {
         socket.connect_timeout(&addr.into(), std::time::Duration::from_secs(2)).unwrap();
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Who holds a local TCP port (a "port already in use" connect error names the program)
+// ---------------------------------------------------------------------------------------------
+
+/// Pid that listens on TCP `port` in `netstat -ano -p TCP` output (Windows):
+/// `  TCP    127.0.0.1:10808    0.0.0.0:0    LISTENING    1234`. The state word is localized on
+/// some Windows languages, so any row whose foreign address is a wildcard counts.
+#[allow(dead_code)]
+pub fn parse_netstat_listener(out: &str, port: u16) -> Option<u32> {
+    let suffix = format!(":{port}");
+    out.lines().find_map(|line| {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 5 || !cols[0].eq_ignore_ascii_case("TCP") || !cols[1].ends_with(&suffix) {
+            return None;
+        }
+        let foreign = cols[2];
+        if !(foreign.ends_with(":0") || foreign.ends_with(":*")) {
+            return None;
+        }
+        cols[cols.len() - 1].parse().ok().filter(|pid: &u32| *pid > 0)
+    })
+}
+
+/// First pid in `lsof -t` output (one pid per line).
+#[allow(dead_code)]
+pub fn parse_lsof_pid(out: &str) -> Option<u32> {
+    out.lines().find_map(|l| l.trim().parse().ok().filter(|pid: &u32| *pid > 0))
+}
+
+/// The process listening on local TCP `port`, as far as the OS tools tell. Best effort: `None`
+/// when the tool is missing or the owner is hidden from this user.
+#[allow(dead_code)]
+pub fn port_owner(port: u16) -> Option<u32> {
+    #[cfg(target_os = "windows")]
+    {
+        let out = cmd("netstat").args(["-ano", "-p", "TCP"]).output().ok()?;
+        return parse_netstat_listener(&String::from_utf8_lossy(&out.stdout), port);
+    }
+    #[cfg(all(unix, not(target_os = "android")))]
+    {
+        let out = cmd("lsof").args(["-nP", "-t", &format!("-iTCP:{port}"), "-sTCP:LISTEN"]).output().ok()?;
+        return parse_lsof_pid(&String::from_utf8_lossy(&out.stdout));
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = port;
+        None
+    }
+}
+
+/// Full path of process `pid`'s program (just its name when the path is hidden). Best effort.
+#[allow(dead_code)]
+pub fn process_path(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let ps = format!("(Get-Process -Id {pid} -ErrorAction SilentlyContinue).Path");
+        let out = cmd("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &ps]).output().ok()?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !path.is_empty() {
+            return Some(path);
+        }
+        let out = cmd("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output().ok()?;
+        return crate::desktop_os::tasklist_names(&String::from_utf8_lossy(&out.stdout)).into_iter().next();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(path) = std::fs::read_link(format!("/proc/{pid}/exe")) {
+            return Some(path.display().to_string());
+        }
+    }
+    #[cfg(all(unix, not(target_os = "android")))]
+    {
+        let out = cmd("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return (!name.is_empty()).then_some(name);
+    }
+    #[allow(unreachable_code)]
+    {
+        None
+    }
+}
+
+/// Whether `found` (a [`process_path`] result) is the program at `ours`: the same path (case
+/// ignored on Windows), not just the same file name, so another app's sing-box is never ours.
+pub fn same_program(found: &str, ours: &std::path::Path, windows: bool) -> bool {
+    let ours = ours.display().to_string();
+    let norm = |s: &str| {
+        let s = s.trim().trim_start_matches(r"\\?\");
+        if windows { s.replace('/', "\\").to_lowercase() } else { s.to_string() }
+    };
+    !found.trim().is_empty() && norm(found) == norm(&ours)
+}
+
+#[cfg(test)]
+mod port_owner_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn netstat_finds_the_listener_of_a_port() {
+        let out = "\r\nActive Connections\r\n\r\n  Proto  Local Address          Foreign Address        State           PID\r\n  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1100\r\n  TCP    127.0.0.1:10808        127.0.0.1:52000        ESTABLISHED     4321\r\n  TCP    127.0.0.1:108080       0.0.0.0:0              LISTENING       9\r\n  TCP    127.0.0.1:10808        0.0.0.0:0              LISTENING       7788\r\n";
+        assert_eq!(parse_netstat_listener(out, 10808), Some(7788));
+        assert_eq!(parse_netstat_listener(out, 135), Some(1100));
+        assert_eq!(parse_netstat_listener(out, 10807), None);
+        // A localized state word ("ABHÖREN") still counts: the wildcard foreign address decides.
+        assert_eq!(parse_netstat_listener("  TCP    [::]:10808    [::]:0    ABHÖREN    55", 10808), Some(55));
+    }
+
+    #[test]
+    fn lsof_takes_the_first_pid() {
+        assert_eq!(parse_lsof_pid("812\n813\n"), Some(812));
+        assert_eq!(parse_lsof_pid(""), None);
+    }
+
+    #[test]
+    fn same_program_needs_the_same_path() {
+        let ours = Path::new(r"C:\Program Files\V2Open\binaries\sing-box.exe");
+        assert!(same_program(r"c:\program files\v2open\binaries\SING-BOX.exe", ours, true));
+        assert!(!same_program(r"C:\Hiddify\sing-box.exe", ours, true));
+        assert!(!same_program("sing-box.exe", ours, true));
+        assert!(!same_program("", ours, true));
+        assert!(same_program("/opt/V2Open/sing-box", Path::new("/opt/V2Open/sing-box"), false));
+        assert!(!same_program("/opt/V2Open/Sing-box", Path::new("/opt/V2Open/sing-box"), false));
+    }
+}

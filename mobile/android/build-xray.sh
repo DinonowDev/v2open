@@ -11,9 +11,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="${XRAY_VERSION:-26.10.21}"
 SRC="$HERE/.libbox/Xray-core-$VERSION"
 API=26
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+# Default SDK folder: Android Studio's on macOS (~/Library/Android/sdk) and Linux (~/Android/Sdk).
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$( [[ "$(uname -s)" == Darwin ]] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}"
 NDK="${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
-CLANG_DIR="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+# The NDK's host folder is darwin-x86_64 on macOS (both arches) and linux-x86_64 on Linux.
+CLANG_DIR="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)"
+[[ -x "$CLANG_DIR/clang" ]] || { echo "$(basename "$0"): NDK clang not found under $NDK" >&2; exit 1; }
 
 if [[ ! -d "$SRC" ]]; then
   mkdir -p "$HERE/.libbox"

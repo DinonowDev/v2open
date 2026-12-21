@@ -43,7 +43,7 @@ docker run --rm --platform "linux/$ARCH" \
     mkdir -p /work && cd /src
     tar -cf - --exclude=target --exclude=desktop/src-tauri/binaries --exclude=desktop/ui/assets \
       --exclude=desktop/dist VERSION native desktop assets macos-app/Resources/Locales \
-      macos-app/Resources/AppIcons/default.png | tar -xf - -C /work
+      macos-app/Resources/AppIcons macos-app/Resources/speedometer | tar -xf - -C /work
     mkdir -p /work/desktop/src-tauri/binaries && cp /engines/* /work/desktop/src-tauri/binaries/
     cp /src/desktop/src-tauri/binaries/README.md /work/desktop/src-tauri/binaries/ 2>/dev/null || true
     cd /work/desktop/src-tauri

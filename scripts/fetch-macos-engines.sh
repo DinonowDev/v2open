@@ -73,7 +73,7 @@ need() {
     return 0
   fi
   local info
-  info="$(file "$path")"
+  info="$(file -b "$path")"
   case "$ARCH" in
     arm64) [[ "$info" == *"arm64"* || "$info" == *"universal"* ]] || return 0 ;;
     x86_64) [[ "$info" == *"x86_64"* || "$info" == *"universal"* ]] || return 0 ;;
@@ -106,9 +106,13 @@ fi
 if need "$DEST/dnstt-client"; then
   if command -v go >/dev/null 2>&1; then
     echo "fetch-macos-engines: dnstt-client via go ($GOARCH)"
-    GOBIN="$DEST" GOOS=darwin GOARCH="$GOARCH" CGO_ENABLED=0 \
+    # `go install` refuses GOBIN for a cross-compiled binary (arm64 runner → amd64), so install
+    # into a scratch GOPATH: the binary lands in bin/ or bin/darwin_<arch>/.
+    modcache="$(go env GOMODCACHE)"
+    GOBIN="" GOPATH="$TMP/gopath" GOMODCACHE="$modcache" GOOS=darwin GOARCH="$GOARCH" CGO_ENABLED=0 \
       go install www.bamsoftware.com/git/dnstt.git/dnstt-client@latest
-    chmod +x "$DEST/dnstt-client" 2>/dev/null || true
+    cp "$(find "$TMP/gopath/bin" -type f -name dnstt-client | head -n 1)" "$DEST/dnstt-client"
+    chmod +x "$DEST/dnstt-client"
   else
     echo "fetch-macos-engines: go is not installed; dnstt-client skipped" >&2
   fi

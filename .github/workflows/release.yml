@@ -106,9 +106,18 @@ jobs:
   android:
     name: Android
     needs: verify
-    runs-on: macos-latest
+    # Linux, not macOS: a shortage of GitHub's macOS arm64 runners must not hold back the Android
+    # build (and with it the whole GitHub Release); nothing in the build needs a Mac.
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      # Ubuntu runners start with ~14 GB free; the Rust, Go (xray, helpers, libbox) and Gradle builds
+      # for three ABIs need more headroom, so drop toolchains this job never uses.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable

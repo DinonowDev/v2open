@@ -178,3 +178,61 @@ fn e2e_reload_routing_applies_changes_live() {
     core.call("disconnect", &json!({})).unwrap();
     cleanup(&dir);
 }
+
+/// Another program on the SOCKS port: connect fails with the stable "port already in use" error
+/// naming the port (instead of sing-box's coloured bind error), and nothing is left running.
+#[test]
+fn e2e_connect_reports_a_port_held_by_another_program() {
+    if !singbox_available() {
+        eprintln!("skip: no bundled sing-box");
+        return;
+    }
+    let _serial = serial();
+    let (mut core, dir) = open_core();
+    let server = SsServer::start(&dir);
+    configure(&mut core);
+    let squatter = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = squatter.local_addr().unwrap().port();
+    core.call("set", &json!({"key": "socks_port", "value": port})).unwrap();
+    let ids = import_links(&mut core, &[&server.link("E2E Busy")]);
+
+    let err = core.call("connect", &json!({"id": ids[0]})).expect_err("port is taken");
+    assert!(err.starts_with(&format!("port already in use: {port}")), "{err}");
+    assert!(!err.contains('\u{1b}'), "no colour codes: {err:?}");
+    let st = state(&mut core);
+    assert_eq!(st["runtime"]["connected"].as_bool(), Some(false));
+    assert_eq!(st["runtime"]["phase"].as_str(), Some("error"));
+
+    // The other program quits: the same connect now works.
+    drop(squatter);
+    let st = core.call("connect", &json!({"id": ids[0]})).expect("connect once the port is free");
+    assert_eq!(st["runtime"]["connected"].as_bool(), Some(true));
+    core.call("disconnect", &json!({})).unwrap();
+    cleanup(&dir);
+}
+
+/// Connecting again while connected (switching configs, or a mode change applied by reconnect)
+/// stops the old engine first and the new one gets the same ports.
+#[test]
+fn e2e_connect_while_connected_reuses_the_ports() {
+    if !singbox_available() {
+        eprintln!("skip: no bundled sing-box");
+        return;
+    }
+    let _serial = serial();
+    let (mut core, dir) = open_core();
+    let server = SsServer::start(&dir);
+    let target = start_http_target();
+    let (socks, _, _) = configure(&mut core);
+    let ids = import_links(&mut core, &[&server.link("E2E A"), &server.link("E2E B")]);
+
+    core.call("connect", &json!({"id": ids[0]})).expect("first connect");
+    assert!(wait_port(socks, Duration::from_secs(10)));
+    let st = core.call("connect", &json!({"id": ids[1]})).expect("switch while connected");
+    assert_eq!(st["runtime"]["connected"].as_bool(), Some(true));
+    assert!(wait_port(socks, Duration::from_secs(10)));
+    let body = retry(|| socks5_get(socks, "127.0.0.1", target)).expect("traffic after the switch");
+    assert!(body.contains(TARGET_BODY), "{body}");
+    core.call("disconnect", &json!({})).unwrap();
+    cleanup(&dir);
+}

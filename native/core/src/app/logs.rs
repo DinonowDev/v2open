@@ -2,24 +2,25 @@
 
 use super::*;
 
-pub(super) fn strip_ansi(text: &str) -> String {
+/// `text` without ANSI escape sequences (sing-box colours its log levels: `\x1b[31mFATAL\x1b[0m`).
+/// Works on characters, so non-ASCII text (a localized Windows error) stays intact.
+pub(crate) fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
-            i += 2;
-            while i < bytes.len() {
-                let c = bytes[i];
-                i += 1;
-                if (b'@'..=b'~').contains(&c) {
-                    break;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                // Parameters and intermediates, up to the final byte (@ through ~).
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
                 }
             }
             continue;
         }
-        out.push(bytes[i] as char);
-        i += 1;
+        out.push(c);
     }
     out
 }
@@ -198,6 +199,14 @@ fn read_tail(path: &Path, max: u64) -> String {
 #[cfg(test)]
 mod tail_tests {
     use super::*;
+
+    #[test]
+    fn strip_ansi_removes_colours_and_keeps_unicode() {
+        let line = "\u{1b}[31mFATAL\u{1b}[0m[0000] start service: listen tcp 127.0.0.1:10808: bind: Only one usage";
+        assert_eq!(strip_ansi(line), "FATAL[0000] start service: listen tcp 127.0.0.1:10808: bind: Only one usage");
+        assert_eq!(strip_ansi("\u{1b}[1;33mWARN\u{1b}[0m فقط یک بار"), "WARN فقط یک بار");
+        assert_eq!(strip_ansi("plain"), "plain");
+    }
 
     #[test]
     fn tail_reads_only_the_end_from_a_line_start() {

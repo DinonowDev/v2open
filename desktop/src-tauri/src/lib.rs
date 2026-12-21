@@ -74,10 +74,56 @@ fn singbox_path(app: &AppHandle) -> PathBuf {
     candidates.iter().find(|p| p.is_file()).cloned().unwrap_or_else(|| candidates[0].clone())
 }
 
+/// AppImage only: the bundle is a FUSE mount that only this user can read, so the root TUN
+/// supervisor (pkexec) gets "Permission denied" on the engines inside it. Runs the engines from a
+/// copy in the library folder instead (made once per app version). `None` outside an AppImage.
+fn appimage_engines(singbox: &Path, data: &Path) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_none() {
+        return None;
+    }
+    let src = singbox.parent()?;
+    let name = singbox.file_name()?;
+    match copy_engines(src, &data.join("engines").join("appimage"), env!("CARGO_PKG_VERSION")) {
+        Ok(dir) => Some(dir.join(name)),
+        Err(err) => {
+            eprintln!("V2Open: could not copy the engines out of the AppImage: {err}");
+            None
+        }
+    }
+}
+
+/// Copies the files of `src` into `dest` (permissions kept) unless `dest` already holds this
+/// `version`. Writes to a temporary folder first, so a half-done copy is never used.
+fn copy_engines(src: &Path, dest: &Path, version: &str) -> std::io::Result<PathBuf> {
+    let stamp = dest.join(".version");
+    if std::fs::read_to_string(&stamp).ok().as_deref() == Some(version) {
+        return Ok(dest.to_path_buf());
+    }
+    let mut tmp = dest.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            std::fs::copy(entry.path(), tmp.join(entry.file_name()))?;
+        }
+    }
+    std::fs::write(tmp.join(".version"), version)?;
+    let _ = std::fs::remove_dir_all(dest);
+    std::fs::rename(&tmp, dest)?;
+    Ok(dest.to_path_buf())
+}
+
 /// Opens the core once. Returns false when it could not open (the UI then shows the error).
 fn open_core(app: &AppHandle) -> bool {
     *OPENED.get_or_init(|| {
-        let paths = PATHS.get_or_init(|| Paths { data: data_dir(), singbox: singbox_path(app) });
+        let paths = PATHS.get_or_init(|| {
+            let data = data_dir();
+            let singbox = singbox_path(app);
+            Paths { singbox: appimage_engines(&singbox, &data).unwrap_or(singbox), data }
+        });
         let _ = std::fs::create_dir_all(&paths.data);
         let rules = paths.data.join("rulesets");
         let (Ok(d), Ok(b), Ok(r)) = (
@@ -343,4 +389,43 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_engines;
+    use std::fs;
+
+    #[test]
+    fn copy_engines_copies_once_per_version_and_keeps_exec_bits() {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("v2o-engines-{}-{nanos}", std::process::id()));
+        let src = root.join("mount/binaries");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("sing-box"), b"v1").unwrap();
+        fs::write(src.join("geoip.dat"), b"geo").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(src.join("sing-box"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let dest = root.join("data/engines/appimage");
+        let out = copy_engines(&src, &dest, "1.0.0").unwrap();
+        assert_eq!(out, dest);
+        assert_eq!(fs::read(dest.join("sing-box")).unwrap(), b"v1");
+        assert_eq!(fs::read(dest.join("geoip.dat")).unwrap(), b"geo");
+        assert!(!dest.join("sub").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(dest.join("sing-box")).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        // Same version: left alone. New version: replaced.
+        fs::write(src.join("sing-box"), b"v2").unwrap();
+        copy_engines(&src, &dest, "1.0.0").unwrap();
+        assert_eq!(fs::read(dest.join("sing-box")).unwrap(), b"v1");
+        copy_engines(&src, &dest, "1.1.0").unwrap();
+        assert_eq!(fs::read(dest.join("sing-box")).unwrap(), b"v2");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

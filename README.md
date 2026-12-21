@@ -54,8 +54,8 @@ Needs Android 8.0 (API 26) or later. Later updates install over the old app (sam
 
 | | x64 (most PCs) | ARM64 (Snapdragon / Copilot+ PCs) |
 | --- | --- | --- |
-| Installer | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-x64-setup.exe) | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-arm64-setup.exe) |
-| MSI (managed installs) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-x64.msi) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-arm64.msi) |
+| Installer | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-windows-x64-setup.exe) | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-windows-arm64-setup.exe) |
+| MSI (managed installs) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-windows-x64.msi) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-windows-arm64.msi) |
 
 1. Download the installer and run it. Windows 10 (21H2+) or 11; WebView2 is already on those.
 2. If SmartScreen says "Windows protected your PC", that build is not code-signed yet: **More info → Run anyway**.
@@ -65,8 +65,8 @@ Needs Android 8.0 (API 26) or later. Later updates install over the old app (sam
 
 | | x64 | ARM64 |
 | --- | --- | --- |
-| AppImage (any distribution) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-x64.AppImage) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-arm64.AppImage) |
-| Debian / Ubuntu | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-x64.deb) | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-arm64.deb) |
+| AppImage (any distribution) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-linux-x64.AppImage) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-linux-arm64.AppImage) |
+| Debian / Ubuntu | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-linux-x64.deb) | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.2/V2Open-1.10.2-linux-arm64.deb) |
 
 - AppImage: `chmod +x V2Open-*.AppImage` and run it.
 - Debian / Ubuntu (22.04+, Debian 12+): `sudo apt install ./V2Open-*.deb`, then start V2Open from the app menu.
@@ -81,7 +81,7 @@ Persian overview: [README.fa.md](README.fa.md)
 
 | | |
 | --- | --- |
-| **Current version** | `1.10.1` (build `19`) — see [`VERSION`](VERSION) |
+| **Current version** | `1.10.2` (build `20`) — see [`VERSION`](VERSION) |
 | **Platform** | macOS 13+ (Apple Silicon and Intel) · Android 8.0+ (arm64, armv7, x86_64) · Windows 10/11 and Linux (x64 and ARM64: [desktop/README.md](desktop/README.md)) |
 | **UI** | SwiftUI on macOS · Jetpack Compose on Android · Tauri 2 + plain HTML/JS on Windows and Linux (the Mac design) |
 | **Core** | Rust `v2core` static library |

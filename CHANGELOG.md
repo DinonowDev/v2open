@@ -9,6 +9,9 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-21
+
+- Windows, Linux and macOS: **switching between VPN (TUN) and proxy mode no longer fails with a port error.** The next connect could start sing-box while the previous engine (the elevated TUN one stops on its supervisor's next half-second check), a leftover sing-box from a crash, or another app such as v2rayN still listened on 10808, and it died with a raw, coloured `FATAL … bind: Only one usage of each socket address` error. `connect` now waits up to 3 s for the SOCKS, HTTP and Clash API ports to free up, stops a leftover V2Open sing-box (same binary path only) that holds them, and otherwise fails with `port already in use: 10808 (v2rayN.exe)`. Errors read from sing-box no longer carry its colour codes (`[31mFATAL[0m`), and the log cleaner keeps non-ASCII text intact.
 - Linux: **VPN (TUN) mode works from the AppImage.** The AppImage's files sit on a FUSE mount that only the user can read, so the root (pkexec) tunnel got "Permission denied" starting sing-box and VPN mode, the default, never connected. The AppImage now runs its engines from a copy in `~/.local/share/V2Open/engines/appimage`, made once per version. The `.deb` was not affected.
 - Windows and Linux: **Connect works again after the kill switch has blocked traffic.** The block (blackhole routes, or the Windows Firewall rule) also stopped sing-box from reaching the server, and pressing Connect did not lift it, so every try failed until Disconnect. `connect` now lifts the block for the attempt and puts it back if the attempt fails.
 - Linux and macOS: **proxy mode starts after a VPN (TUN) session.** The root tunnel created `core.log` (and the FakeIP cache) owned by root, so the next proxy-mode connect failed with "Permission denied (os error 13)" and Clear logs did nothing. The core now creates the log as the user before the root tunnel starts, and replaces files it cannot write.
@@ -396,7 +399,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/DinonowDev/v2open/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/DinonowDev/v2open/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/DinonowDev/v2open/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/DinonowDev/v2open/compare/v1.7.0...v1.8.0

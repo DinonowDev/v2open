@@ -54,8 +54,8 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 | | x64 (بیشتر کامپیوترها) | ARM64 (Snapdragon / Copilot+) |
 | --- | --- | --- |
-| نصب‌کننده | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-x64-setup.exe) | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-arm64-setup.exe) |
-| MSI (نصب سازمانی) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-x64.msi) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-windows-arm64.msi) |
+| نصب‌کننده | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-x64-setup.exe) | [setup.exe](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-arm64-setup.exe) |
+| MSI (نصب سازمانی) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-x64.msi) | [.msi](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-windows-arm64.msi) |
 
 1. نصب‌کننده را دانلود و اجرا کنید. ویندوز ۱۰ (21H2 به بعد) یا ۱۱؛ WebView2 روی این نسخه‌ها از قبل هست.
 2. اگر SmartScreen گفت «Windows protected your PC»، آن بیلد هنوز امضای کد ندارد: **More info → Run anyway**.
@@ -65,8 +65,8 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 | | x64 | ARM64 |
 | --- | --- | --- |
-| AppImage (هر توزیعی) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.AppImage) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-arm64.AppImage) |
-| دبیان / اوبونتو | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-x64.deb) | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.0/V2Open-1.10.0-linux-arm64.deb) |
+| AppImage (هر توزیعی) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-x64.AppImage) | [.AppImage](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-arm64.AppImage) |
+| دبیان / اوبونتو | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-x64.deb) | [.deb](https://github.com/DinonowDev/v2open/releases/download/v1.10.1/V2Open-1.10.1-linux-arm64.deb) |
 
 - AppImage: `chmod +x V2Open-*.AppImage` و بعد اجرایش کنید.
 - دبیان / اوبونتو (اوبونتو 22.04 به بعد، دبیان ۱۲ به بعد): `sudo apt install ./V2Open-*.deb` و بعد V2Open را از منوی برنامه‌ها باز کنید.
@@ -81,7 +81,7 @@ V2Open سرویس VPN نمی‌فروشد و سرورهای کانفیگ شما 
 
 | | |
 | --- | --- |
-| **نسخه فعلی** | `1.10.0` (بیلد `18`) — فایل [`VERSION`](VERSION) |
+| **نسخه فعلی** | `1.10.1` (بیلد `19`) — فایل [`VERSION`](VERSION) |
 | **پلتفرم** | macOS ۱۳ به بالا (Apple Silicon و Intel) · اندروید ۸ به بالا (arm64، armv7، x86_64) · ویندوز ۱۰ و ۱۱ و لینوکس (x64 و ARM64) |
 | **منبع** | [github.com/DinonowDev/v2open](https://github.com/DinonowDev/v2open) |
 | **توسعه‌دهنده** | امیرحسین رضایی |

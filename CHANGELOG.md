@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-21
+
 - Linux: **VPN (TUN) mode works from the AppImage.** The AppImage's files sit on a FUSE mount that only the user can read, so the root (pkexec) tunnel got "Permission denied" starting sing-box and VPN mode, the default, never connected. The AppImage now runs its engines from a copy in `~/.local/share/V2Open/engines/appimage`, made once per version. The `.deb` was not affected.
 - Windows and Linux: **Connect works again after the kill switch has blocked traffic.** The block (blackhole routes, or the Windows Firewall rule) also stopped sing-box from reaching the server, and pressing Connect did not lift it, so every try failed until Disconnect. `connect` now lifts the block for the attempt and puts it back if the attempt fails.
 - Linux and macOS: **proxy mode starts after a VPN (TUN) session.** The root tunnel created `core.log` (and the FakeIP cache) owned by root, so the next proxy-mode connect failed with "Permission denied (os error 13)" and Clear logs did nothing. The core now creates the log as the user before the root tunnel starts, and replaces files it cannot write.
@@ -396,7 +398,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/DinonowDev/v2open/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/DinonowDev/v2open/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/DinonowDev/v2open/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/DinonowDev/v2open/compare/v1.7.0...v1.8.0

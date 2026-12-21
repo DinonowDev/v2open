@@ -9,6 +9,11 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-21
+
+- **v1.10.1 was tagged but never published,** so this is the first release with its fixes: VPN (TUN) mode in the Linux AppImage, Connect after the kill switch, proxy mode after a TUN session, engines in the Intel macOS zip, and the port-in-use fix. See [1.10.1] below.
+- CI: **the Android builds run on Ubuntu instead of macOS.** The v1.10.1 release stayed unpublished because GitHub had no macOS arm64 runner free for its Android job, which the GitHub Release waits for. The `Android` job in `release.yml` and the `Android` workflow now use `ubuntu-latest`, and the Android build scripts find the NDK's compilers and the default SDK folder on Linux as well as macOS (they hard-coded `darwin-x86_64` and `~/Library/Android/sdk`).
+
 ## [1.10.1] - 2026-12-21
 
 - Windows, Linux and macOS: **switching between VPN (TUN) and proxy mode no longer fails with a port error.** The next connect could start sing-box while the previous engine (the elevated TUN one stops on its supervisor's next half-second check), a leftover sing-box from a crash, or another app such as v2rayN still listened on 10808, and it died with a raw, coloured `FATAL … bind: Only one usage of each socket address` error. `connect` now waits up to 3 s for the SOCKS, HTTP and Clash API ports to free up, stops a leftover V2Open sing-box (same binary path only) that holds them, and otherwise fails with `port already in use: 10808 (v2rayN.exe)`. Errors read from sing-box no longer carry its colour codes (`[31mFATAL[0m`), and the log cleaner keeps non-ASCII text intact.
@@ -399,7 +404,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.2...HEAD
+[1.10.2]: https://github.com/DinonowDev/v2open/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/DinonowDev/v2open/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/DinonowDev/v2open/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/DinonowDev/v2open/compare/v1.8.0...v1.9.0

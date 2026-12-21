@@ -15,9 +15,12 @@ MASTERDNS_REPO="${MASTERDNS_REPO:-https://github.com/masterking32/MasterDnsVPN.g
 MASTERDNS_REF="${MASTERDNS_REF:-v2026.10.26.100415-5f83ee9}"
 DNSTT_REPO="${DNSTT_REPO:-https://www.bamsoftware.com/git/dnstt.git}"
 DNSTT_REF="${DNSTT_REF:-master}"
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+# Default SDK folder: Android Studio's on macOS (~/Library/Android/sdk) and Linux (~/Android/Sdk).
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$( [[ "$(uname -s)" == Darwin ]] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}"
 NDK="${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
-CLANG_DIR="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+# The NDK's host folder is darwin-x86_64 on macOS (both arches) and linux-x86_64 on Linux.
+CLANG_DIR="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)"
+[[ -x "$CLANG_DIR/clang" ]] || { echo "$(basename "$0"): NDK clang not found under $NDK" >&2; exit 1; }
 ABIS=("arm64-v8a arm64 aarch64-linux-android" "armeabi-v7a arm armv7a-linux-androideabi" "x86_64 amd64 x86_64-linux-android")
 
 clone() { # dir repo ref

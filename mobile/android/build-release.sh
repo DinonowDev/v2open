@@ -29,7 +29,7 @@ fi
 
 VERSION="$(sed -n '1p' "$ROOT/VERSION" | tr -d '[:space:]')"
 BUILD="$(sed -n '2p' "$ROOT/VERSION" | tr -d '[:space:]')"
-SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$( [[ "$(uname -s)" == Darwin ]] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}"
 
 cd "$HERE"
 if [[ "${SKIP_NATIVE:-}" != 1 ]]; then

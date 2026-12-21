@@ -22,9 +22,18 @@ jobs:
     # Tier promotion PRs (dev -> stage, stage -> production) carry code already tested on dev; skip.
     if: ${{ !(github.event_name == 'pull_request' && ((github.head_ref == 'dev' && github.base_ref == 'stage') || (github.head_ref == 'stage' && github.base_ref == 'production'))) }}
     name: Android APKs
-    runs-on: macos-latest
+    # Linux, not macOS: a shortage of GitHub's macOS arm64 runners must not hold back the Android
+    # build (and with it the whole GitHub Release); nothing in the build needs a Mac.
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      # Ubuntu runners start with ~14 GB free; the Rust, Go (xray, helpers, libbox) and Gradle builds
+      # for three ABIs need more headroom, so drop toolchains this job never uses.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
@@ -83,7 +92,7 @@ jobs:
             echo '```'
             echo
             for apk in dist/*.apk; do
-              echo "- \`$(basename "$apk")\` ($(du -h "$apk" | cut -f1)) \`$(shasum -a 256 "$apk" | cut -d' ' -f1)\`"
+              echo "- \`$(basename "$apk")\` ($(du -h "$apk" | cut -f1)) \`$(sha256sum "$apk" | cut -d' ' -f1)\`"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -476,6 +476,29 @@ fn defaults() -> Value {
     })
 }
 
+/// Creates (truncates) `path` as this user. A file left read-only for us (e.g. root-owned after
+/// an elevated TUN run wrote to it) is removed first: the folder is ours, so unlinking works.
+pub(crate) fn create_user_file(path: &Path) -> std::io::Result<File> {
+    match File::create(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            fs::remove_file(path)?;
+            File::create(path)
+        }
+        other => other,
+    }
+}
+
+/// Removes `path` when it exists but this user cannot write it (sing-box would fail to start).
+pub(crate) fn drop_unwritable(path: &Path) {
+    if path.exists() {
+        if let Err(err) = fs::OpenOptions::new().append(true).open(path) {
+            if err.kind() == std::io::ErrorKind::PermissionDenied {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+
 impl Core {
     pub fn open(data_dir: PathBuf, singbox: PathBuf, rules: PathBuf) -> Self {
         let _ = fs::create_dir_all(&data_dir);
@@ -2437,15 +2460,29 @@ impl Core {
         let cfg = self.prepare_files(id, smart, &mode, true, group_id, false)?;
         self.runtime.phase = "connecting".into();
         self.runtime.error.clear();
+        // An armed kill switch also blocks sing-box's own connection to the server (blackhole
+        // routes on Linux and macOS, a firewall block rule on Windows): lift it for the attempt
+        // and put it back if the attempt fails.
+        let blocked = self.runtime.blackhole;
+        if blocked {
+            self.clear_blackhole();
+        }
+        let rearm = |core: &mut Self| {
+            if blocked {
+                core.arm_blackhole();
+            }
+        };
         if mode == "tun" {
             self.disable_proxy();
             if let Err(err) = self.start_tun(&cfg) {
                 crate::sidecar::stop(&mut self.bridges);
+                rearm(self);
                 return Err(err);
             }
             self.runtime.elevated = true;
         } else if let Err(err) = self.start_user(&cfg) {
             crate::sidecar::stop(&mut self.bridges);
+            rearm(self);
             return Err(err);
         } else {
             self.runtime.elevated = false;
@@ -2532,8 +2569,11 @@ impl Core {
     }
 
     fn start_user(&mut self, cfg: &Path) -> Result<(), String> {
-        let log_path = self.path.parent().unwrap_or(Path::new(".")).join("core.log");
-        let log = File::create(&log_path).map_err(|e| e.to_string())?;
+        let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let log_path = dir.join("core.log");
+        let log = create_user_file(&log_path).map_err(|e| e.to_string())?;
+        // A root TUN run may have left its FakeIP cache behind: the user's sing-box cannot open it.
+        drop_unwritable(&dir.join("rulesets").join("fakeip.cache"));
         let err = log.try_clone().map_err(|e| e.to_string())?;
         let child = crate::platform::quiet(&mut Command::new(&self.singbox))
             .args(["run", "-c"])
@@ -2559,6 +2599,10 @@ impl Core {
         let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let log = dir.join("core.log");
         let pidfile = dir.join("core.pid");
+        // Create the log as the user: the root supervisor's `>>` would otherwise make it
+        // root-owned, and a later proxy-mode connect could not open it.
+        #[cfg(not(target_os = "android"))]
+        let _ = create_user_file(&log);
         #[cfg(target_os = "macos")]
         {
             let script = dir.join("tun.sh");
@@ -3849,5 +3893,61 @@ mod traffic_tests {
     fn statm_resident_pages() {
         assert_eq!(statm_rss_bytes("51234 12000 3000 10 0 9000 0"), 12000 * 4096);
         assert_eq!(statm_rss_bytes(""), 0);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod user_file_tests {
+    use super::{create_user_file, drop_unwritable};
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn temp(tag: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("v2o-{tag}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn read_only(path: &std::path::Path) {
+        fs::write(path, b"old").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o444)).unwrap();
+    }
+
+    #[test]
+    fn create_user_file_replaces_a_file_we_cannot_write() {
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root can write anything; nothing to check
+        }
+        let dir = temp("userfile");
+        let log = dir.join("core.log");
+        read_only(&log);
+        assert!(fs::File::create(&log).is_err());
+        let mut f = create_user_file(&log).expect("replaced");
+        f.write_all(b"new").unwrap();
+        assert_eq!(fs::read_to_string(&log).unwrap(), "new");
+        // A writable file is just truncated.
+        assert!(create_user_file(&log).is_ok());
+        assert_eq!(fs::read_to_string(&log).unwrap(), "");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drop_unwritable_removes_only_read_only_files() {
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let dir = temp("unwritable");
+        let ok = dir.join("ok.cache");
+        fs::write(&ok, b"x").unwrap();
+        drop_unwritable(&ok);
+        assert!(ok.exists());
+        let bad = dir.join("fakeip.cache");
+        read_only(&bad);
+        drop_unwritable(&bad);
+        assert!(!bad.exists());
+        drop_unwritable(&dir.join("missing")); // no panic
+        let _ = fs::remove_dir_all(&dir);
     }
 }

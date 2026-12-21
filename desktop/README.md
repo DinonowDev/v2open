@@ -58,14 +58,14 @@ On macOS, `cargo tauri dev` works for development (it uses the repo's `binaries/
 separate `~/Library/Application Support/V2Open-Desktop-Dev` folder); the Mac product is still the
 SwiftUI app.
 
-Environment overrides: `V2OPEN_DATA_DIR` (library folder), `V2OPEN_SINGBOX` (engine path).
+Environment overrides: `V2OPEN_DATA_DIR` (library folder), `V2OPEN_SINGBOX` (engine path). On Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` unless it is already set (blank windows on NVIDIA / some Wayland setups).
 
 ## Where things live
 
 | | Windows | Linux |
 | --- | --- | --- |
 | Library, logs, configs | `%APPDATA%\V2Open` | `$XDG_DATA_HOME/V2Open` (default `~/.local/share/V2Open`) |
-| Engines | `<install dir>\binaries\sing-box.exe`, `xray.exe` | `<install dir>/binaries/sing-box`, `xray` |
+| Engines | `<install dir>\binaries\sing-box.exe`, `xray.exe` | `<install dir>/binaries/sing-box`, `xray`; the AppImage copies them to `$XDG_DATA_HOME/V2Open/engines/appimage` once per version (root, for TUN, cannot read the AppImage's FUSE mount) |
 
 ## Status
 

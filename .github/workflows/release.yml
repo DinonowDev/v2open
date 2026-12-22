@@ -288,6 +288,7 @@ jobs:
             dist/*.msi
             dist/*.deb
             dist/*.AppImage
+            dist/*.AppImage.zsync
           body_path: release-notes.md
           draft: false
           prerelease: false

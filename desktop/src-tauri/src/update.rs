@@ -246,8 +246,10 @@ mod tests {
             "V2Open-2.0.0-windows-x64-setup.exe",
             "V2Open-2.0.0-windows-arm64-setup.exe",
             "V2Open-2.0.0-windows-x64.msi",
+            "V2Open-2.0.0-linux-x64.AppImage.zsync",
             "V2Open-2.0.0-linux-x64.AppImage",
             "V2Open-2.0.0-linux-arm64.AppImage",
+            "V2Open-2.0.0-linux-arm64.AppImage.zsync",
             "V2Open-2.0.0-linux-x64.deb",
             "V2Open-2.0.0-linux-arm64.deb",
             "V2Open-2.0.0-build20-macos-arm64.zip",
@@ -266,6 +268,9 @@ mod tests {
         assert_eq!(pick_asset(&n, "linux", "x86_64", true).unwrap(), "V2Open-2.0.0-linux-x64.deb");
         assert_eq!(pick_asset(&n, "linux", "aarch64", false).unwrap(), "V2Open-2.0.0-linux-arm64.AppImage");
         assert!(pick_asset(&n, "macos", "aarch64", false).is_none());
+        // The AppImageUpdate metadata next to each AppImage is never the download.
+        let zsync_only = vec!["V2Open-2.0.0-linux-x64.AppImage.zsync".to_string()];
+        assert!(pick_asset(&zsync_only, "linux", "x86_64", false).is_none());
         let msi_only = vec!["V2Open-2.0.0-windows-x64.msi".to_string()];
         assert_eq!(pick_asset(&msi_only, "windows", "x86_64", false).unwrap(), "V2Open-2.0.0-windows-x64.msi");
     }

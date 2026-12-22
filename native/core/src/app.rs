@@ -11,6 +11,7 @@ mod fragment;
 mod quality;
 mod scanner;
 mod recover;
+mod ports;
 mod speed;
 pub(crate) use offlock::Plan;
 pub use speed::{run_speed_probe, speed_progress_value, speed_start_probe};
@@ -165,7 +166,7 @@ impl ReloadJob {
         let check = crate::platform::cmd(&self.singbox).args(["check", "-c"]).arg(&self.next).output().map_err(|e| e.to_string())?;
         if !check.status.success() {
             let _ = fs::remove_file(&self.next);
-            let err = String::from_utf8_lossy(&check.stderr);
+            let err = logs::strip_ansi(&String::from_utf8_lossy(&check.stderr));
             return Err(err.lines().last().unwrap_or("invalid configuration").to_string());
         }
         fs::rename(&self.next, self.dir.join("config.json")).map_err(|e| e.to_string())?;
@@ -270,7 +271,7 @@ pub(crate) fn tunnel_exit_reason(log: &str) -> Option<String> {
         .rev()
         .take(400)
         .find(|l| l.contains("v2open: sing-box exited") || l.contains("FATAL") || l.contains("panic:"))
-        .map(|l| l.trim().chars().take(300).collect())
+        .map(|l| logs::strip_ansi(l.trim()).chars().take(300).collect())
 }
 
 /// A library profile for a parsed node, with a new id and no test results yet.
@@ -2353,7 +2354,7 @@ impl Core {
         }
         let check = crate::platform::cmd(&self.singbox).args(["check", "-c"]).arg(&cfg).output().map_err(|e| e.to_string())?;
         if !check.status.success() {
-            let err = String::from_utf8_lossy(&check.stderr);
+            let err = logs::strip_ansi(&String::from_utf8_lossy(&check.stderr));
             crate::sidecar::stop(&mut self.bridges);
             return Err(err.lines().last().unwrap_or("invalid configuration").to_string());
         }
@@ -2472,18 +2473,26 @@ impl Core {
                 core.arm_blackhole();
             }
         };
+        // The previous engine may still hold the SOCKS / HTTP / Clash ports for a moment (or a
+        // leftover or another app for good): sing-box would die with a bind error.
+        #[cfg(not(target_os = "android"))]
+        if let Err(err) = self.free_engine_ports() {
+            crate::sidecar::stop(&mut self.bridges);
+            rearm(self);
+            return Err(err);
+        }
         if mode == "tun" {
             self.disable_proxy();
             if let Err(err) = self.start_tun(&cfg) {
                 crate::sidecar::stop(&mut self.bridges);
                 rearm(self);
-                return Err(err);
+                return Err(logs::strip_ansi(&err));
             }
             self.runtime.elevated = true;
         } else if let Err(err) = self.start_user(&cfg) {
             crate::sidecar::stop(&mut self.bridges);
             rearm(self);
-            return Err(err);
+            return Err(logs::strip_ansi(&err));
         } else {
             self.runtime.elevated = false;
             if self.settings["apply_system_proxy"].as_bool().unwrap_or(true) {

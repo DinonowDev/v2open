@@ -9,6 +9,10 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-22
+
+- Linux: **the AppImage carries update metadata for AppImage managers and AppImageUpdate** ([#65](https://github.com/DinonowDev/v2open/issues/65)). Its desktop entry now has `X-AppImage-Name`, `X-AppImage-Version` (the app version, written at build time by `desktop/scripts/sync-assets.sh`), `X-AppImage-Arch`, `X-AppImage-Homepage` and `X-AppImage-UpdateURL`, and the AppImage embeds the update information `gh-releases-zsync|DinonowDev|v2open|latest|V2Open-*-linux-<x64|arm64>.AppImage.zsync`. Each release also ships `V2Open-<version>-linux-<x64|arm64>.AppImage.zsync`, so tools such as AppManager and AppImageUpdate can find new releases and download only the changed blocks. The `.deb`'s desktop entry gets the same keys (Tauri uses one template for both; other tools ignore them). Building the Linux bundles now needs `zsyncmake` (`apt install zsync`); the Docker build image is rebuilt with it. AppImages up to 1.10.2 carry no update information, so moving from them to 1.10.3 is one manual download; later releases update in place.
+
 ## [1.10.2] - 2026-12-21
 
 - **v1.10.1 was tagged but never published,** so this is the first release with its fixes: VPN (TUN) mode in the Linux AppImage, Connect after the kill switch, proxy mode after a TUN session, engines in the Intel macOS zip, and the port-in-use fix. See [1.10.1] below.
@@ -404,7 +408,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.2...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.3...HEAD
+[1.10.3]: https://github.com/DinonowDev/v2open/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/DinonowDev/v2open/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/DinonowDev/v2open/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/DinonowDev/v2open/compare/v1.9.0...v1.10.0

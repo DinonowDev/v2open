@@ -1,6 +1,6 @@
 [package]
 name = "v2open-desktop"
-version = "1.10.2"
+version = "1.10.3"
 description = "V2Open for Windows and Linux (Tauri shell over the shared Rust core)"
 edition = "2021"
 license = "MIT"

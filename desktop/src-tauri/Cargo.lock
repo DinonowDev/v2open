@@ -4699,7 +4699,7 @@ dependencies = [
 
 [[package]]
 name = "v2core"
-version = "1.10.2"
+version = "1.10.3"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4729,7 +4729,7 @@ dependencies = [
 
 [[package]]
 name = "v2open-desktop"
-version = "1.10.2"
+version = "1.10.3"
 dependencies = [
  "base64 0.22.1",
  "image",

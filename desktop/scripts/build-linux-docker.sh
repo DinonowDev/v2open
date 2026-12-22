@@ -13,7 +13,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 ARCH="${1:-amd64}"
 OUT="${2:-$ROOT/desktop/dist}"
-IMAGE="v2open-linux-build:$ARCH"
+REPO="${GITHUB_REPOSITORY:-DinonowDev/v2open}"
+case "$ARCH" in arm64) A=arm64 ;; *) A=x64 ;; esac
+UPDATE_INFO="gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|V2Open-*-linux-$A.AppImage.zsync"
+IMAGE="v2open-linux-build:$ARCH-2"  # -2: adds zsync (zsyncmake)
 ENGINES="$(mktemp -d)"
 trap 'rm -rf "$ENGINES"' EXIT
 
@@ -24,7 +27,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential curl wget file git pkg-config ca-certificates libssl-dev \
     libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
-    patchelf xdg-utils squashfs-tools desktop-file-utils && rm -rf /var/lib/apt/lists/*
+    patchelf xdg-utils squashfs-tools desktop-file-utils zsync && rm -rf /var/lib/apt/lists/*
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ENV PATH=/root/.cargo/bin:$PATH
 RUN cargo install tauri-cli --version "^2" --locked
@@ -39,11 +42,12 @@ docker run --rm --platform "linux/$ARCH" \
   -v "v2open-cargo-registry-$ARCH:/root/.cargo/registry" \
   -v "v2open-linux-target-$ARCH:/target" \
   -e CARGO_TARGET_DIR=/target -e APPIMAGE_EXTRACT_AND_RUN=1 -e NO_STRIP=true \
+  -e GITHUB_REPOSITORY="$REPO" -e LDAI_UPDATE_INFORMATION="$UPDATE_INFO" \
   "$IMAGE" bash -euo pipefail -c '
     mkdir -p /work && cd /src
     tar -cf - --exclude=target --exclude=desktop/src-tauri/binaries --exclude=desktop/ui/assets \
       --exclude=desktop/dist VERSION native desktop assets macos-app/Resources/Locales \
-      macos-app/Resources/AppIcons/default.png | tar -xf - -C /work
+      macos-app/Resources/AppIcons macos-app/Resources/speedometer | tar -xf - -C /work
     mkdir -p /work/desktop/src-tauri/binaries && cp /engines/* /work/desktop/src-tauri/binaries/
     cp /src/desktop/src-tauri/binaries/README.md /work/desktop/src-tauri/binaries/ 2>/dev/null || true
     cd /work/desktop/src-tauri

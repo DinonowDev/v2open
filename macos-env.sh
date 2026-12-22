@@ -105,7 +105,10 @@ v2open_codesign_helper() {
 v2open_engine_matches_arch() {
   local path="$1"
   local info
-  info="$(file "$path" 2>/dev/null || true)"
+  # A missing file must not match: `file`'s error message repeats the path, and the Intel engine
+  # folder is called macos-x86_64, so v1.10.0 shipped an Intel app with no engines at all.
+  [[ -f "$path" ]] || return 1
+  info="$(file -b "$path" 2>/dev/null || true)"
   case "$V2OPEN_TARGET_ARCH" in
     arm64) [[ "$info" == *"arm64"* || "$info" == *"universal"* ]] ;;
     x86_64) [[ "$info" == *"x86_64"* || "$info" == *"universal"* ]] ;;

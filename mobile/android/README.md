@@ -7,6 +7,8 @@ colours from `macos-app/Sources/Design/Theme.swift`, Inter/Vazir from `assets/fo
 ## Build
 
 Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targets (`build-core.sh` adds them).
+Builds on macOS or Linux; without `ANDROID_HOME` the scripts look in Android Studio's default SDK folder
+(`~/Library/Android/sdk` on macOS, `~/Android/Sdk` on Linux).
 
 ```bash
 ./build-core.sh            # builds libv2core.so into app/src/main/jniLibs (arm64-v8a, armeabi-v7a, x86_64)
@@ -17,7 +19,7 @@ Needs the Android SDK (API 36), the NDK, JDK 17+ and Rust with the Android targe
 ./build-release.sh         # signed release APKs (per ABI + universal) and the Play .aab in dist/, as the release workflow builds them
 ```
 
-Releases: the `Android` job in `.github/workflows/release.yml` runs `build-release.sh` on each `v*` tag and
+Releases: the `Android` job in `.github/workflows/release.yml` runs `build-release.sh` on an Ubuntu runner on each `v*` tag and
 attaches `V2Open-<version>-build<N>-android-<abi>.apk` to the GitHub Release. The signing key comes from
 repository secrets ([docs/release.md](../../docs/release.md#android-signing-on-ci)).
 The `Android` workflow (`.github/workflows/android.yml`) runs the same script on pull requests that touch the app or the

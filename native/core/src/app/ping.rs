@@ -335,12 +335,28 @@ mod ping_measure_tests {
         let started = Instant::now();
         let _ = ("localhost", 1u16).to_socket_addrs();
         let dns_ms = started.elapsed().as_millis();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        // Listen on every address "localhost" resolves to (127.0.0.1 and/or ::1, which differs
+        // between machines and CI runners), all on one port, so whichever one the ping tries answers.
+        let addrs: Vec<SocketAddr> = match ("localhost", 0u16).to_socket_addrs() {
+            Ok(a) => a.filter(|a| a.ip().is_loopback()).collect(),
+            Err(_) => return,
+        };
+        let Some(first) = addrs.first() else { return };
+        let listener = TcpListener::bind(first).unwrap();
         let port = listener.local_addr().unwrap().port();
-        thread::spawn(move || {
-            let _ = listener.accept();
-        });
-        let ms = tcp_connect_ms("localhost", port, Duration::from_secs(2), false).expect("localhost ping");
+        let mut listeners = vec![listener];
+        for addr in addrs.iter().skip(1) {
+            if let Ok(l) = TcpListener::bind(SocketAddr::new(addr.ip(), port)) {
+                listeners.push(l);
+            }
+        }
+        for listener in listeners {
+            thread::spawn(move || {
+                let _ = listener.accept();
+            });
+        }
+        let ms = tcp_connect_ms("localhost", port, Duration::from_secs(2), false)
+            .unwrap_or_else(|| panic!("localhost ping failed (localhost resolves to {addrs:?})"));
         assert!(ms >= 1);
         if dns_ms > 20 {
             assert!(u128::from(ms) < dns_ms, "ping {ms} included dns {dns_ms}");

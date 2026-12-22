@@ -9,6 +9,22 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+- Linux: **the AppImage carries update metadata for AppImage managers and AppImageUpdate** ([#65](https://github.com/DinonowDev/v2open/issues/65)). Its desktop entry now has `X-AppImage-Name`, `X-AppImage-Version` (the app version, written at build time by `desktop/scripts/sync-assets.sh`), `X-AppImage-Arch`, `X-AppImage-Homepage` and `X-AppImage-UpdateURL`, and the AppImage embeds the update information `gh-releases-zsync|DinonowDev|v2open|latest|V2Open-*-linux-<x64|arm64>.AppImage.zsync`. Each release also ships `V2Open-<version>-linux-<x64|arm64>.AppImage.zsync`, so tools such as AppManager and AppImageUpdate can find new releases and download only the changed blocks. The `.deb`'s desktop entry gets the same keys (Tauri uses one template for both; other tools ignore them). Building the Linux bundles now needs `zsyncmake` (`apt install zsync`); the Docker build image is rebuilt with it.
+
+## [1.10.2] - 2026-12-21
+
+- **v1.10.1 was tagged but never published,** so this is the first release with its fixes: VPN (TUN) mode in the Linux AppImage, Connect after the kill switch, proxy mode after a TUN session, engines in the Intel macOS zip, and the port-in-use fix. See [1.10.1] below.
+- CI: **the Android builds run on Ubuntu instead of macOS.** The v1.10.1 release stayed unpublished because GitHub had no macOS arm64 runner free for its Android job, which the GitHub Release waits for. The `Android` job in `release.yml` and the `Android` workflow now use `ubuntu-latest`, and the Android build scripts find the NDK's compilers and the default SDK folder on Linux as well as macOS (they hard-coded `darwin-x86_64` and `~/Library/Android/sdk`).
+
+## [1.10.1] - 2026-12-21
+
+- Windows, Linux and macOS: **switching between VPN (TUN) and proxy mode no longer fails with a port error.** The next connect could start sing-box while the previous engine (the elevated TUN one stops on its supervisor's next half-second check), a leftover sing-box from a crash, or another app such as v2rayN still listened on 10808, and it died with a raw, coloured `FATAL … bind: Only one usage of each socket address` error. `connect` now waits up to 3 s for the SOCKS, HTTP and Clash API ports to free up, stops a leftover V2Open sing-box (same binary path only) that holds them, and otherwise fails with `port already in use: 10808 (v2rayN.exe)`. Errors read from sing-box no longer carry its colour codes (`[31mFATAL[0m`), and the log cleaner keeps non-ASCII text intact.
+- Linux: **VPN (TUN) mode works from the AppImage.** The AppImage's files sit on a FUSE mount that only the user can read, so the root (pkexec) tunnel got "Permission denied" starting sing-box and VPN mode, the default, never connected. The AppImage now runs its engines from a copy in `~/.local/share/V2Open/engines/appimage`, made once per version. The `.deb` was not affected.
+- Windows and Linux: **Connect works again after the kill switch has blocked traffic.** The block (blackhole routes, or the Windows Firewall rule) also stopped sing-box from reaching the server, and pressing Connect did not lift it, so every try failed until Disconnect. `connect` now lifts the block for the attempt and puts it back if the attempt fails.
+- Linux and macOS: **proxy mode starts after a VPN (TUN) session.** The root tunnel created `core.log` (and the FakeIP cache) owned by root, so the next proxy-mode connect failed with "Permission denied (os error 13)" and Clear logs did nothing. The core now creates the log as the user before the root tunnel starts, and replaces files it cannot write.
+- macOS (Intel): **the x86_64 release zip has its engines again.** Since v1.8.0 the Intel `V2Open-…-macos-x86_64.zip` shipped without sing-box, Xray or any helper, so it could not connect. The build's architecture check read `file`'s error message for the missing engine, which repeats the path `binaries/macos-x86_64/…` and so "matched" x86_64; the engine download was skipped. A missing file no longer matches, and `scripts/verify-macos-bundle.sh` fails a release whose app has no `sing-box` or `xray`. `scripts/fetch-macos-engines.sh` could not have filled the gap anyway: its `go install` of dnstt-client stopped with "cannot install cross-compiled binaries when GOBIN is set" on the arm64 runner; it now installs into a scratch GOPATH.
+- Linux: `desktop/scripts/build-linux-docker.sh` builds again (it did not copy `macos-app/Resources/speedometer`, which `sync-assets.sh` needs for the Speed tab, or the app icons other than `default.png`, which the tray embeds).
+- Linux: the window no longer comes up blank on NVIDIA and some Wayland setups (WebKitGTK's DMA-BUF renderer is turned off unless `WEBKIT_DISABLE_DMABUF_RENDERER` is already set).
 - README (English and Persian): Windows and Linux download tables (x64 and ARM64 installer, MSI, AppImage, .deb) with install steps, Windows and Linux screenshots, and a download banner with all four platforms. `bump-version.sh` now moves those download links to the new version and `check-version.sh` fails on a stale one.
 - Windows and Linux: the Speed page fits the window like on the Mac. After a test, the download and upload cards sat under the tab bar; the gauge now shrinks (150–220 pt) to make room.
 
@@ -390,7 +406,9 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.2...HEAD
+[1.10.2]: https://github.com/DinonowDev/v2open/compare/v1.10.1...v1.10.2
+[1.10.1]: https://github.com/DinonowDev/v2open/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/DinonowDev/v2open/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/DinonowDev/v2open/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/DinonowDev/v2open/compare/v1.7.0...v1.8.0

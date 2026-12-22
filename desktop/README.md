@@ -26,7 +26,7 @@ desktop/
     build-windows-cross.sh  NSIS installer from macOS / Linux (cargo-xwin + makensis)
     build-linux-docker.sh   .deb + .AppImage in an Ubuntu 22.04 container (any Docker host)
     check-deb-deps.sh       the .deb installs on Ubuntu 24.04+ / Debian 13 (pkexec is a Recommends, not policykit-1)
-    name-bundles.sh     copies bundles to the release names V2Open-<version>-<os>-<x64|arm64>…
+    name-bundles.sh     copies bundles to the release names V2Open-<version>-<os>-<x64|arm64>…, writes the AppImage's .zsync
 ```
 
 ## Build and run
@@ -58,14 +58,14 @@ On macOS, `cargo tauri dev` works for development (it uses the repo's `binaries/
 separate `~/Library/Application Support/V2Open-Desktop-Dev` folder); the Mac product is still the
 SwiftUI app.
 
-Environment overrides: `V2OPEN_DATA_DIR` (library folder), `V2OPEN_SINGBOX` (engine path).
+Environment overrides: `V2OPEN_DATA_DIR` (library folder), `V2OPEN_SINGBOX` (engine path). On Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` unless it is already set (blank windows on NVIDIA / some Wayland setups).
 
 ## Where things live
 
 | | Windows | Linux |
 | --- | --- | --- |
 | Library, logs, configs | `%APPDATA%\V2Open` | `$XDG_DATA_HOME/V2Open` (default `~/.local/share/V2Open`) |
-| Engines | `<install dir>\binaries\sing-box.exe`, `xray.exe` | `<install dir>/binaries/sing-box`, `xray` |
+| Engines | `<install dir>\binaries\sing-box.exe`, `xray.exe` | `<install dir>/binaries/sing-box`, `xray`; the AppImage copies them to `$XDG_DATA_HOME/V2Open/engines/appimage` once per version (root, for TUN, cannot read the AppImage's FUSE mount) |
 
 ## Status
 
@@ -82,7 +82,7 @@ Environment overrides: `V2OPEN_DATA_DIR` (library folder), `V2OPEN_SINGBOX` (eng
 | Proxy mode + system proxy | yes (registry `HKCU\…\Internet Settings`, WinINet refresh) | GNOME (`gsettings`), KDE (`kioslaverc`) | restored on disconnect, exit and next launch (`recover`) |
 | TUN mode | one UAC prompt per connect (PowerShell supervisor; cancel → `VPN permission was denied`) | `pkexec` prompt per connect, or run as root | sing-box `tun` inbound (wintun / kernel tun) |
 | Tray: status, open, connect, disconnect, quit (localized) | yes | where an AppIndicator host exists | closing the window keeps the app in the tray when a tray icon exists; a second launch shows the running window |
-| Update check (GitHub Releases) | yes: downloads `V2Open-<v>-windows-<x64\|arm64>-setup.exe`, checks its SHA-256, runs it and quits | yes: `V2Open-<v>-linux-<arch>.AppImage` (made executable and shown in the file manager), or the `.deb` when installed from it (opened with the package installer) | no update signing keys; SHA-256 from the release's asset digest |
+| Update check (GitHub Releases) | yes: downloads `V2Open-<v>-windows-<x64\|arm64>-setup.exe`, checks its SHA-256, runs it and quits | yes: `V2Open-<v>-linux-<arch>.AppImage` (made executable and shown in the file manager), or the `.deb` when installed from it (opened with the package installer). The AppImage also carries `X-AppImage-*` desktop keys and `gh-releases-zsync` update information, with a `.AppImage.zsync` per release, for AppImage managers and AppImageUpdate | no update signing keys; SHA-256 from the release's asset digest |
 | Kill switch | yes (Windows Firewall rule, LAN reachable) | yes (blackhole routes) | strict route in TUN; block when the tunnel dies, cleared on disconnect / `recover` |
 | OpenVPN, DNSTT, MasterDNS, ping tunnel | yes (OpenVPN inside sing-box; ping tunnel needs the app elevated) | yes (ping tunnel unprivileged via `ping_group_range`) | NaiveProxy not built for desktop; per-app rules: roadmap |
 | Logs, diagnostics, backup and restore | yes | yes | save dialogs through the shell (`save_text_file`, `save_file`) |

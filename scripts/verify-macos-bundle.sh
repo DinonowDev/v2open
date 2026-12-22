@@ -9,6 +9,14 @@ if [[ -z "$APP" || ! -d "$APP" ]]; then
   exit 1
 fi
 
+# The app cannot connect without its engines (v1.8.0–v1.10.0 shipped Intel zips without them).
+for tool in sing-box xray; do
+  if [[ ! -x "$APP/Contents/MacOS/$tool" ]]; then
+    echo "verify-macos-bundle: $APP/Contents/MacOS/$tool is missing" >&2
+    exit 1
+  fi
+done
+
 AUTHORITY="$(codesign -dv --verbose=4 "$APP" 2>&1 | awk -F= '/Authority=/{print $2; exit}')"
 TEAM="$(codesign -dv --verbose=4 "$APP" 2>&1 | awk -F= '/TeamIdentifier=/{print $2; exit}')"
 SIGNED="$(codesign --verify --deep --strict "$APP" 2>&1 && echo ok || echo fail)"

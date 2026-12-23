@@ -33,6 +33,11 @@ struct HomeViewBody: View {
                     .padding(.top, 8)
                     .lineLimit(2)
             }
+            ForEach(MovedPorts.lines(runtime, text: { model.t($0, vars: $1) }), id: \.self) { line in
+                Mix(text: line, size: 12, color: C.muted)
+                    .padding(.top, 6)
+                    .lineLimit(3)
+            }
 
             Spacer(minLength: 6)
 

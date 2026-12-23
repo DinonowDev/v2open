@@ -203,6 +203,8 @@
   "lock": "Kunci grup",
   "unlock": "Buka grup",
   "ssid": "Jaringan saat ini",
+  "portMoved": "Port {from} sedang dipakai oleh {app}. V2Open memakai {to} untuk koneksi ini.",
+  "portMovedOtherApp": "aplikasi lain",
   "expired": "Kedaluwarsa",
   "expiresToday": "Kedaluwarsa hari ini",
   "daysLeft": "Hari tersisa",

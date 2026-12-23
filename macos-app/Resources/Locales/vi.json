@@ -203,6 +203,8 @@
   "lock": "Khóa nhóm",
   "unlock": "Mở khóa nhóm",
   "ssid": "Mạng hiện tại",
+  "portMoved": "Cổng {from} đang được {app} sử dụng. V2Open dùng cổng {to} cho kết nối này.",
+  "portMovedOtherApp": "ứng dụng khác",
   "expired": "Hết hạn",
   "expiresToday": "Hết hạn hôm nay",
   "daysLeft": "Ngày còn lại",

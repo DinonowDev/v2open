@@ -203,6 +203,8 @@
   "lock": "Grubu kilitle",
   "unlock": "Grubun kilidini aç",
   "ssid": "Geçerli ağ",
+  "portMoved": "{from} portu kullanımda ({app}). V2Open bu bağlantı için {to} portunu kullanıyor.",
+  "portMovedOtherApp": "başka bir uygulama",
   "expired": "Süresi doldu",
   "expiresToday": "Bugün bitiyor",
   "daysLeft": "Kalan gün",

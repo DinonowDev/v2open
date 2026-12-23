@@ -646,11 +646,11 @@ impl Core {
     pub fn speed_plan(&self) -> SpeedPlan {
         SpeedPlan {
             connected: self.runtime.connected,
-            http_port: self.settings["http_port"].as_u64().unwrap_or(10807).min(65535) as u16,
+            http_port: self.engine_port("http_port"),
             socks_port: if self.direct_bridge > 0 {
                 self.direct_bridge
             } else {
-                self.settings["socks_port"].as_u64().unwrap_or(10808).min(65535) as u16
+                self.engine_port("socks_port")
             },
             http_enabled: self.settings["http_enabled"].as_bool().unwrap_or(true),
             socks_enabled: self.settings["socks_enabled"].as_bool().unwrap_or(true),

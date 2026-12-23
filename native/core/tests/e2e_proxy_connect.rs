@@ -179,10 +179,11 @@ fn e2e_reload_routing_applies_changes_live() {
     cleanup(&dir);
 }
 
-/// Another program on the SOCKS port: connect fails with the stable "port already in use" error
-/// naming the port (instead of sing-box's coloured bind error), and nothing is left running.
+/// Another program (v2rayN's xray, say) on the SOCKS and HTTP ports: connect moves to free ports
+/// for this connection, traffic flows there, the program is left alone, `runtime.moved_ports`
+/// tells the UI, and the saved settings keep their ports for the next connect.
 #[test]
-fn e2e_connect_reports_a_port_held_by_another_program() {
+fn e2e_connect_moves_off_ports_held_by_another_program() {
     if !singbox_available() {
         eprintln!("skip: no bundled sing-box");
         return;
@@ -190,23 +191,75 @@ fn e2e_connect_reports_a_port_held_by_another_program() {
     let _serial = serial();
     let (mut core, dir) = open_core();
     let server = SsServer::start(&dir);
+    let target = start_http_target();
     configure(&mut core);
-    let squatter = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = squatter.local_addr().unwrap().port();
-    core.call("set", &json!({"key": "socks_port", "value": port})).unwrap();
+    let hold = || std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let (socks_holder, http_holder) = (hold(), hold());
+    let port = |l: &std::net::TcpListener| l.local_addr().unwrap().port();
+    let (socks, http) = (port(&socks_holder), port(&http_holder));
+    core.call("set_many", &json!({"values": {"socks_port": socks, "http_port": http}})).unwrap();
     let ids = import_links(&mut core, &[&server.link("E2E Busy")]);
 
-    let err = core.call("connect", &json!({"id": ids[0]})).expect_err("port is taken");
-    assert!(err.starts_with(&format!("port already in use: {port}")), "{err}");
-    assert!(!err.contains('\u{1b}'), "no colour codes: {err:?}");
-    let st = state(&mut core);
-    assert_eq!(st["runtime"]["connected"].as_bool(), Some(false));
-    assert_eq!(st["runtime"]["phase"].as_str(), Some("error"));
-
-    // The other program quits: the same connect now works.
-    drop(squatter);
-    let st = core.call("connect", &json!({"id": ids[0]})).expect("connect once the port is free");
+    let started = std::time::Instant::now();
+    let st = core.call("connect", &json!({"id": ids[0]})).expect("connect on other ports");
+    assert!(started.elapsed() < Duration::from_secs(10), "no long wait for a port that will not free up");
     assert_eq!(st["runtime"]["connected"].as_bool(), Some(true));
+    assert_eq!(st["settings"]["socks_port"].as_u64(), Some(socks as u64), "the setting is not changed");
+    let moved = st["runtime"]["moved_ports"].as_array().unwrap().clone();
+    let to = |key: &str, from: u16| {
+        let row = moved.iter().find(|m| m["key"] == key).unwrap_or_else(|| panic!("{key} moved: {moved:?}"));
+        assert_eq!(row["from"].as_u64(), Some(from as u64));
+        assert!(row["program"].is_string());
+        row["to"].as_u64().unwrap() as u16
+    };
+    assert_eq!(moved.len(), 2, "the free Clash API port stays: {moved:?}");
+    let (new_socks, new_http) = (to("socks_port", socks), to("http_port", http));
+    assert!(new_socks != new_http && new_socks != socks && new_http != http);
+    assert!(wait_port(new_socks, Duration::from_secs(10)));
+    let body = retry(|| socks5_get(new_socks, "127.0.0.1", target)).expect("traffic on the new SOCKS port");
+    assert!(body.contains(TARGET_BODY), "{body}");
+    let body = retry(|| http_proxy_get(new_http, "127.0.0.1", target)).expect("traffic on the new HTTP port");
+    assert!(body.contains(TARGET_BODY), "{body}");
+
+    // A live routing reload keeps the ports of the running connection.
+    core.call("reload_routing", &json!({})).expect("reload");
+    let body = retry(|| socks5_get(new_socks, "127.0.0.1", target)).expect("traffic after the reload");
+    assert!(body.contains(TARGET_BODY), "{body}");
+
+    let st = core.call("disconnect", &json!({})).unwrap();
+    assert_eq!(st["runtime"]["moved_ports"], json!([]));
+
+    // The other program quits: the next connect is back on the configured ports.
+    drop((socks_holder, http_holder));
+    let st = core.call("connect", &json!({"id": ids[0]})).expect("connect once the ports are free");
+    assert_eq!(st["runtime"]["moved_ports"], json!([]));
+    assert!(wait_port(socks, Duration::from_secs(10)));
+    core.call("disconnect", &json!({})).unwrap();
+    cleanup(&dir);
+}
+
+/// `prepare` (the Mac's Packet Tunnel) writes and returns the moved port too.
+/// TUIC runs in sing-box itself; an xray profile hands the extension its own bridge port.
+#[test]
+fn e2e_prepare_avoids_a_port_held_by_another_program() {
+    if !singbox_available() {
+        eprintln!("skip: no bundled sing-box");
+        return;
+    }
+    let _serial = serial();
+    let (mut core, dir) = open_core();
+    configure(&mut core);
+    let holder = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let socks = holder.local_addr().unwrap().port();
+    core.call("set", &json!({"key": "socks_port", "value": socks})).unwrap();
+    let ids = import_links(&mut core, &["tuic://b1a2c3d4-1111-2222-3333-444455556666:pass@127.0.0.1:443?congestion_control=bbr&alpn=h3&sni=example.com#E2E%20Prepare"]);
+
+    let reply = core.call("prepare", &json!({"id": ids[0]})).expect("prepare");
+    let port = reply["socks_port"].as_u64().unwrap();
+    assert_ne!(port, socks as u64);
+    let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(reply["sing_path"].as_str().unwrap()).unwrap()).unwrap();
+    let inbound = config["inbounds"].as_array().unwrap().iter().find(|i| i["tag"] == "socks-in").unwrap();
+    assert_eq!(inbound["listen_port"].as_u64(), Some(port), "the config listens where the extension connects");
     core.call("disconnect", &json!({})).unwrap();
     cleanup(&dir);
 }

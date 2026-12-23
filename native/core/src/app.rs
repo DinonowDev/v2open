@@ -147,6 +147,8 @@ pub struct Core {
     /// What the running sing-box config was built from, so `reload_routing` can rebuild it
     /// with new settings without restarting Xray/bridge sidecars.
     last_build: Option<LastBuild>,
+    /// Listeners this connection moved because another program holds their port (`app/ports.rs`).
+    moved_ports: Vec<ports::MovedPort>,
 }
 
 /// A `reload_routing` call's slow half, copied out of `Core` (see `offlock.rs`).
@@ -539,6 +541,7 @@ impl Core {
             direct_bridge: 0,
             bypass: Vec::new(),
             last_build: None,
+            moved_ports: Vec::new(),
         };
         core.load();
         crate::migrate::migrate_settings(&mut core.settings);
@@ -755,6 +758,7 @@ impl Core {
             "tunnel": self.runtime.tunnel,
             "engine": self.runtime.engine,
             "connected_at": self.runtime.connected_at,
+            "moved_ports": self.moved_ports_json(),
             "config_path": self.path.parent().unwrap_or(Path::new(".")).join("config.json"),
             "log_path": self.path.parent().unwrap_or(Path::new(".")).join("core.log")
         })
@@ -2221,10 +2225,18 @@ impl Core {
 
     fn prepare(&mut self, id: &str, smart: bool, group_id: &str, keep_alive: bool) -> Result<Value, String> {
         let cfg = self.prepare_files(id, smart, "proxy", true, group_id, keep_alive)?;
+        let use_xray = self.settings["use_xray_tun"].as_bool().unwrap_or(false);
+        // Only when the extension will run this sing-box config, and not over a running tunnel.
+        #[cfg(not(target_os = "android"))]
+        if !keep_alive && !use_xray && self.direct_bridge == 0 {
+            if let Err(err) = self.avoid_foreign_ports(&cfg) {
+                crate::sidecar::stop(&mut self.bridges);
+                return Err(err);
+            }
+        }
         let dns = self.settings["remote_dns"].as_str().unwrap_or("1.1.1.1");
         let host = dns.trim_start_matches("https://").trim_start_matches("tls://").split('/').next().unwrap_or(dns).split(':').next().unwrap_or(dns);
         let xray = cfg.with_file_name("xray.json");
-        let use_xray = self.settings["use_xray_tun"].as_bool().unwrap_or(false);
         Ok(json!({
             "path": if use_xray { xray.display().to_string() } else { cfg.display().to_string() },
             "sing_path": cfg.display().to_string(),
@@ -2235,7 +2247,7 @@ impl Core {
             } else if use_xray {
                 10809
             } else {
-                self.settings["socks_port"].as_u64().unwrap_or(10808)
+                self.engine_port("socks_port") as u64
             },
             "tun_type": if use_xray { "gvisor" } else { "system" },
             "launch_core": self.direct_bridge == 0,
@@ -2474,9 +2486,10 @@ impl Core {
             }
         };
         // The previous engine may still hold the SOCKS / HTTP / Clash ports for a moment (or a
-        // leftover or another app for good): sing-box would die with a bind error.
+        // leftover or another app for good): sing-box would die with a bind error. A port another
+        // app keeps is swapped for a free one in `cfg`.
         #[cfg(not(target_os = "android"))]
-        if let Err(err) = self.free_engine_ports() {
+        if let Err(err) = self.free_engine_ports(&cfg) {
             crate::sidecar::stop(&mut self.bridges);
             rearm(self);
             return Err(err);
@@ -2516,6 +2529,9 @@ impl Core {
     /// The sing-box config for `last`'s profiles with the current settings, routes and rule sets.
     fn build_singbox(&self, last: &LastBuild) -> Result<Value, String> {
         let mut build_settings = self.settings.clone();
+        for moved in &self.moved_ports {
+            build_settings[moved.key] = json!(moved.to);
+        }
         if let Some(link) = &last.warp_chain {
             build_settings["_warp_chain"] = link.clone();
         }
@@ -2722,6 +2738,7 @@ impl Core {
         self.runtime.upload_speed = 0;
         self.runtime.download_speed = 0;
         self.bypass.clear();
+        self.moved_ports.clear();
         if !self.hold_routes {
             self.clear_blackhole();
         }
@@ -2734,7 +2751,7 @@ impl Core {
         *self.stop_traffic.lock().unwrap() = true;
         self.stop_traffic = Arc::new(Mutex::new(false));
         *self.traffic.lock().unwrap() = None;
-        let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
+        let port = self.engine_port("clash_port");
         let flag = self.stop_traffic.clone();
         let sink = self.traffic.clone();
         thread::spawn(move || {
@@ -2806,8 +2823,11 @@ impl Core {
     #[cfg_attr(target_os = "android", allow(unused_variables))]
     fn enable_proxy(&self) {
         let host = "127.0.0.1";
-        let socks = self.settings["socks_port"].as_u64().unwrap_or(10808).to_string();
-        let http = self.settings["http_port"].as_u64().unwrap_or(10807).to_string();
+        // After a crash `recover` checks these ports, not the settings: this connection may have moved.
+        let used = json!([self.engine_port("socks_port"), self.engine_port("http_port")]);
+        let _ = fs::write(self.support_dir().join(ports::PROXY_PORTS), used.to_string());
+        let socks = self.engine_port("socks_port").to_string();
+        let http = self.engine_port("http_port").to_string();
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         crate::desktop_os::enable_system_proxy(&self.support_dir(), host, &socks, &http, self.settings["socks_enabled"].as_bool().unwrap_or(true), self.settings["http_enabled"].as_bool().unwrap_or(true));
         #[cfg(target_os = "macos")]
@@ -2844,6 +2864,7 @@ impl Core {
     }
 
     fn disable_proxy(&self) {
+        let _ = fs::remove_file(self.support_dir().join(ports::PROXY_PORTS));
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         crate::desktop_os::disable_system_proxy(&self.support_dir());
         #[cfg(target_os = "macos")]
@@ -3064,7 +3085,7 @@ impl Core {
         MtuProbe {
             url: self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204").to_string(),
             timeout: Duration::from_secs(self.settings["speed_timeout"].as_u64().unwrap_or(8)),
-            http_port: use_proxy.then(|| self.settings["http_port"].as_u64().unwrap_or(10807)),
+            http_port: use_proxy.then(|| self.engine_port("http_port") as u64),
         }
     }
 

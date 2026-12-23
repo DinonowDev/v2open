@@ -305,6 +305,16 @@ failed += check("select: switches a running tunnel", SelectSwitch.shouldSwitch(c
 failed += check("select: not connected", !SelectSwitch.shouldSwitch(connected: false, smart: false, current: "a", picked: "b"))
 failed += check("select: smart connect keeps its pick", !SelectSwitch.shouldSwitch(connected: true, smart: true, current: "a", picked: "b"))
 failed += check("select: same config", !SelectSwitch.shouldSwitch(connected: true, smart: false, current: "a", picked: "a"))
+        let portText: (String, [String: String]) -> String = { key, vars in
+            key == "portMovedOtherApp" ? "another app" : "\(vars["from"] ?? "")>\(vars["to"] ?? "") \(vars["app"] ?? "")"
+        }
+        let moved: [String: Any] = ["moved_ports": [
+            ["key": "socks_port", "from": 10808, "to": 10810, "program": "xray"],
+            ["key": "http_port", "from": 10807, "to": 10811, "program": ""],
+            ["key": "clash_port", "from": 9097, "to": 9098, "program": "x"],
+        ] as [[String: Any]]]
+        failed += check("moved ports: SOCKS and HTTP lines", MovedPorts.lines(moved, text: portText) == ["10808>10810 xray", "10807>10811 another app"])
+        failed += check("moved ports: none", MovedPorts.lines([:], text: portText).isEmpty)
         return failed
     }
 

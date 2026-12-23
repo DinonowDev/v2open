@@ -36,7 +36,9 @@ impl Core {
         let mut kill_switch = false;
         if !self.runtime.connected {
             let dir = self.support_dir();
-            let ports = [self.settings["socks_port"].as_u64().unwrap_or(10808), self.settings["http_port"].as_u64().unwrap_or(10807)];
+            // The ports the proxy was set to: another program may listen on the configured ones.
+            let used = fs::read_to_string(dir.join(ports::PROXY_PORTS)).ok().and_then(|t| serde_json::from_str::<Vec<u64>>(&t).ok());
+            let ports = used.unwrap_or_else(|| vec![self.engine_port("socks_port") as u64, self.engine_port("http_port") as u64]);
             if dir.join("proxy-backup.json").exists() && !ports.iter().any(|p| local_port_open(*p)) {
                 self.disable_proxy();
                 proxy = true;

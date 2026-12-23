@@ -188,6 +188,7 @@ function renderHome() {
       </header>
       ${updateBanner()}
       <div class="home-error" id="homeError"></div>
+      <div class="home-notice" id="homeNotice" hidden></div>
       <div class="home-spacer"></div>
       <div class="home-power">
         <div class="conn-timer" id="timer" hidden>00:00:00</div>
@@ -284,6 +285,14 @@ function macBytes(bytes) {
   return u === 0 ? `${v} bytes` : `${n >= 100 ? n.toFixed(0) : n.toFixed(1).replace(/\.0$/, "")} ${units[u]}`;
 }
 
+/** The SOCKS / HTTP ports this connection moved because another program holds them (Mac `MovedPorts`). */
+function movedPortsText(rt) {
+  return (rt.moved_ports || [])
+    .filter(m => m.key !== "clash_port")
+    .map(m => t("portMoved", { from: m.from, to: m.to, app: m.program || t("portMovedOtherApp") }))
+    .join("\n");
+}
+
 function renderHomeLive() {
   const rt = app.runtime || {};
   const on = Boolean(rt.connected);
@@ -306,6 +315,9 @@ function renderHomeLive() {
   const err = document.getElementById("homeError");
   err.textContent = rt.error || "";
   err.hidden = !rt.error;
+  const notice = document.getElementById("homeNotice");
+  notice.textContent = movedPortsText(rt);
+  notice.hidden = !notice.textContent;
   const cap = document.getElementById("ssidCap");
   cap.textContent = rt.ssid ? `${t("ssid")}: ${rt.ssid}` : "";
   cap.hidden = !rt.ssid;

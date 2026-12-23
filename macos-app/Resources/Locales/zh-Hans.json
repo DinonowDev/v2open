@@ -203,6 +203,8 @@
   "lock": "锁定分组",
   "unlock": "解锁分组",
   "ssid": "当前网络",
+  "portMoved": "端口 {from} 已被 {app} 占用，V2Open 本次连接使用 {to}。",
+  "portMovedOtherApp": "其他应用",
   "expired": "已过期",
   "expiresToday": "今天到期",
   "daysLeft": "剩余天数",

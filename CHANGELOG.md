@@ -9,6 +9,8 @@ How to edit this file: [docs/versioning.md](docs/versioning.md).
 
 ## [Unreleased]
 
+## [1.10.4] - 2026-12-23
+
 - Windows, Linux and macOS: **V2Open connects while another VPN client is using its ports.** With v2rayN open, connect failed with `port already in use: 10808 (xray.exe)`. V2Open now leaves the other app alone, uses the next free port for that connection (sing-box, the system proxy, tests and the Clash page all follow it) and says so on Home. The saved SOCKS / HTTP / Clash API ports do not change, so the next connect goes back to them once they are free. A port known to belong to another program is no longer waited on for 3 s, and crash clean-up checks the ports the system proxy was really set to. Core: `runtime.moved_ports`. Not on Android, whose tunnel opens no local SOCKS / HTTP ports.
 
 ## [1.10.3] - 2026-12-22
@@ -410,7 +412,8 @@ Build `1`.
 
 - Initial macOS SwiftUI client, Rust `v2core`, bundled `sing-box` / Xray, routing presets, and local library.
 
-[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.3...HEAD
+[Unreleased]: https://github.com/DinonowDev/v2open/compare/v1.10.4...HEAD
+[1.10.4]: https://github.com/DinonowDev/v2open/compare/v1.10.3...v1.10.4
 [1.10.3]: https://github.com/DinonowDev/v2open/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/DinonowDev/v2open/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/DinonowDev/v2open/compare/v1.10.0...v1.10.1

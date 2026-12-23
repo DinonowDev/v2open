@@ -203,6 +203,8 @@
   "lock": "Lock group",
   "unlock": "Unlock group",
   "ssid": "Current network",
+  "portMoved": "Port {from} is in use by {app}. V2Open is using {to} for this connection.",
+  "portMovedOtherApp": "another app",
   "expired": "Expired",
   "expiresToday": "Expires today",
   "daysLeft": "days left",

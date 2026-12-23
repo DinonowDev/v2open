@@ -42,3 +42,21 @@ fn recover_leaves_a_live_session_alone() {
     drop(live);
     cleanup(&dir);
 }
+
+/// The crashed connection had moved off its configured ports because another program holds them:
+/// that program's listener must not pass for V2Open's, or the dead proxy would stay set.
+#[test]
+fn recover_checks_the_ports_the_proxy_really_used() {
+    let (mut core, dir) = open_core();
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = other.local_addr().unwrap().port();
+    core.call("set_many", &json!({"values": {"socks_port": port, "http_port": port}})).unwrap();
+    std::fs::write(dir.join("proxy-backup.json"), "{}").unwrap();
+    let used = dir.join("proxy-ports.json");
+    std::fs::write(&used, json!([free_port(), free_port()]).to_string()).unwrap();
+    let reply = core.call("recover", &json!({})).unwrap();
+    assert_eq!(reply["proxy"], true);
+    assert!(!used.exists());
+    drop(other);
+    cleanup(&dir);
+}

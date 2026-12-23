@@ -412,7 +412,7 @@ impl Core {
     }
 
     pub(super) fn ping_via_local_proxy(&self) -> i64 {
-        let http = self.settings["http_port"].as_u64().unwrap_or(10807);
+        let http = self.engine_port("http_port");
         let url = self.settings["speed_endpoint"].as_str().unwrap_or("https://www.gstatic.com/generate_204");
         let Ok(proxy) = ureq::Proxy::new(&format!("http://127.0.0.1:{http}")) else {
             return -1;
@@ -503,7 +503,7 @@ impl Core {
             "https://www.instagram.com/",
             "https://telegram.org/",
         ];
-        let http = self.settings["http_port"].as_u64().unwrap_or(10807);
+        let http = self.engine_port("http_port");
         let Ok(proxy) = ureq::Proxy::new(&format!("http://127.0.0.1:{http}")) else {
             return (0, 0);
         };

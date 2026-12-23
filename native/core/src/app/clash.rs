@@ -143,7 +143,7 @@ pub(super) fn clash_status_at(port: u16, connected: bool) -> Value {
 impl Core {
     /// Plans `clash_status` / `clash_select` / `clash_close` / `clash_delay` (same args and errors as before).
     pub(super) fn clash_call(&self, method: &str, args: &Value) -> Result<ClashCall, String> {
-        let port = self.settings["clash_port"].as_u64().unwrap_or(9097) as u16;
+        let port = self.engine_port("clash_port");
         let mut call = ClashCall { port, connected: self.runtime.connected, action: None, delay: None };
         match method {
             "clash_select" => {

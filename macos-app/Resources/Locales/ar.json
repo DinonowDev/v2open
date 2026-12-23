@@ -203,6 +203,8 @@
   "lock": "قفل المجموعة",
   "unlock": "فتح المجموعة",
   "ssid": "الشبكة الحالية",
+  "portMoved": "المنفذ {from} مستخدم من {app}. يستخدم V2Open المنفذ {to} لهذا الاتصال.",
+  "portMovedOtherApp": "تطبيق آخر",
   "expired": "منتهٍ",
   "expiresToday": "ينتهي اليوم",
   "daysLeft": "الأيام المتبقية",

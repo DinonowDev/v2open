@@ -203,6 +203,8 @@
   "lock": "قفل گروه",
   "unlock": "باز کردن گروه",
   "ssid": "شبکه فعلی",
+  "portMoved": "پورت {from} در اختیار {app} است. V2Open در این اتصال از {to} استفاده می‌کند.",
+  "portMovedOtherApp": "یک برنامهٔ دیگر",
   "expired": "منقضی شده",
   "expiresToday": "امروز منقضی می‌شود",
   "daysLeft": "روز مانده",

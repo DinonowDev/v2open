@@ -275,8 +275,21 @@ fn leave_android_vpn(socket: &socket2::Socket) -> bool {
 #[cfg(test)]
 mod ping_measure_tests {
     use super::*;
+    use std::io::Read;
     use std::net::TcpListener;
     use std::thread;
+
+    /// Accepts one connection and keeps it open until the client closes it. A server that drops
+    /// the connection right after `accept` races the client: if its FIN lands before the
+    /// client's `poll`, socket2's `connect_timeout` reports "no error set after POLLHUP" and a
+    /// completed handshake reads as a failed ping (seen under parallel load and on CI runners).
+    fn hold_one(listener: TcpListener) {
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.read(&mut [0u8; 1]);
+            }
+        });
+    }
 
     #[test]
     fn icmp_reply_skips_macos_ip_header() {
@@ -322,9 +335,7 @@ mod ping_measure_tests {
     fn loopback_tcp_ping_measures_handshake_only() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        thread::spawn(move || {
-            let _ = listener.accept();
-        });
+        hold_one(listener);
         let ms = tcp_connect_ms("127.0.0.1", port, Duration::from_secs(2), false).expect("loopback ping");
         assert!(ms >= 1);
         assert!(ms < 100, "loopback handshake was {ms} ms");
@@ -351,9 +362,7 @@ mod ping_measure_tests {
             }
         }
         for listener in listeners {
-            thread::spawn(move || {
-                let _ = listener.accept();
-            });
+            hold_one(listener);
         }
         let ms = tcp_connect_ms("localhost", port, Duration::from_secs(2), false)
             .unwrap_or_else(|| panic!("localhost ping failed (localhost resolves to {addrs:?})"));
@@ -368,9 +377,7 @@ mod ping_measure_tests {
     fn remote_tcp_ping_is_not_loopback_fast() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        thread::spawn(move || {
-            let _ = listener.accept();
-        });
+        hold_one(listener);
         let timeout = Duration::from_secs(3);
         let Some(loop_us) = tcp_connect_us("127.0.0.1", port, timeout, false) else {
             return;
